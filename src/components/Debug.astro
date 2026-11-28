@@ -1318,8 +1318,38 @@
 	}
 	@media (max-width: 640px) {
 		.webgpu-specs-grid {
-			grid-template-columns: 1fr;
-			gap: 0.75em;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 0.5em;
+		}
+		.webgpu-dialog {
+			width: calc(100vw - 1.5rem);
+			max-width: 480px;
+			max-height: 86dvh;
+			border-radius: 14px;
+			margin: auto;
+		}
+		.webgpu-body-wrap {
+			padding: 0.75em;
+			max-height: calc(86dvh - 90px);
+			overflow-y: auto;
+			-webkit-overflow-scrolling: touch;
+		}
+		.webgpu-specs-grid :global(.webgpu-tile) {
+			padding: 0.55em 0.7em;
+			min-height: 54px;
+			justify-content: flex-start;
+		}
+		.webgpu-specs-grid :global(.webgpu-tile-label) {
+			font-size: 0.64em;
+			letter-spacing: 0.03em;
+			margin-bottom: 0.25em;
+		}
+		.webgpu-specs-grid :global(.webgpu-tile-val) {
+			font-size: 0.84em;
+			line-height: 1.28;
+		}
+		.webgpu-specs-grid :global(.webgpu-tile-sub) {
+			font-size: 0.85em;
 		}
 	}
 	:global(.webgpu-tile) {
@@ -2171,9 +2201,8 @@
 			align-items: stretch !important;
 			justify-content: flex-start !important;
 		}
-		.map-applet-dialog,
-		.codec-dialog,
-		.webgpu-dialog {
+		.map-applet-dialog:not(.webgpu-dialog),
+		.codec-dialog {
 			width: 100vw !important;
 			max-width: 100vw !important;
 			height: 100% !important;
@@ -2192,6 +2221,9 @@
 			padding: calc(0.5em + env(safe-area-inset-top, 0px)) 0.75em 0.5em 0.75em !important;
 			border-bottom: 1px solid var(--border-color) !important;
 		}
+		.webgpu-dialog .map-applet-header {
+			padding: 0.55em 0.85em !important;
+		}
 		.wm-btn { width: 34px !important; height: 32px !important; }
 		.wm-min, .wm-max { display: none !important; }
 		.codec-body-wrap {
@@ -2202,14 +2234,6 @@
 			-webkit-overflow-scrolling: touch !important;
 			padding: 0.65em 0.65em calc(4.5em + env(safe-area-inset-bottom, 0px)) 0.65em !important;
 			gap: 0.65em !important;
-		}
-		.webgpu-body-wrap {
-			flex: 1 1 auto !important;
-			max-height: none !important;
-			height: auto !important;
-			overflow-y: auto !important;
-			-webkit-overflow-scrolling: touch !important;
-			padding: 0.75em 0.75em calc(4.5em + env(safe-area-inset-bottom, 0px)) 0.75em !important;
 		}
 		.map-applet-frame-wrap { flex: 1 1 auto !important; height: auto !important; }
 		.codec-rack { padding: 0.55em 0.65em !important; gap: 0.5em !important; }

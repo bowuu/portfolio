@@ -513,6 +513,61 @@ details.card.section-accordion:not([open]) .card-chevron-btn svg {
   animation: sectionExpand 0.2s ease-out;
 }
 
+@media (max-width: 640px) {
+  .card.section-accordion > .card-header-summary,
+  .card.section-accordion[data-open="false"] > .card-header-summary,
+  details.card.section-accordion:not([open]) > summary.card-header-summary {
+    padding: 0.9em 1em;
+    gap: 0.6em;
+  }
+
+  .card-summary-left {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.42em 0.65em;
+    width: 100%;
+  }
+
+  .card-summary-left .card-chevron-btn {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .card-summary-left .card-title {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .card-summary-left .section-summary-badge {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  #input-lab[data-open="false"] .card-summary-right,
+  #keyboard-lab[data-open="false"] .card-summary-right {
+    display: none;
+  }
+
+  .section-content {
+    padding: 1em;
+  }
+}
+
+@media (max-width: 520px) {
+  #input-lab[data-open="true"] .card-summary-right,
+  #keyboard-lab[data-open="true"] .card-summary-right {
+    width: 100%;
+  }
+
+  #input-lab[data-open="true"] .telemetry-btn,
+  #keyboard-lab[data-open="true"] .telemetry-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
 @keyframes sectionExpand {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }

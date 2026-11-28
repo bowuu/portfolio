@@ -2341,6 +2341,12 @@
 			grid-template-columns: 1fr;
 			gap: 1.1em;
 		}
+		.audio-col.controls-col {
+			background: transparent;
+			border: none;
+			padding: 0;
+			gap: 0.85em;
+		}
 	}
 
 	.audio-col {
@@ -3112,8 +3118,13 @@
 	}
 
 	@media (max-width: 380px) {
-		.freq-buttons-grid {
-			grid-template-columns: 1fr;
+		.freq-buttons-grid .tone-btn {
+			padding: 0.38em 0.25em;
+			gap: 0.25em;
+		}
+		.freq-buttons-grid .tone-pill,
+		.freq-buttons-grid .tone-name {
+			font-size: 0.74em;
 		}
 	}
 
@@ -3147,6 +3158,54 @@
 		}
 	}
 
+	@media (max-width: 640px) {
+		.audio-test-card .card-summary-left {
+			display: grid;
+			grid-template-columns: auto minmax(0, 1fr);
+			align-items: center;
+			gap: 0.42em 0.65em;
+			width: 100%;
+		}
+		.audio-test-card .card-summary-left .card-chevron-btn {
+			grid-column: 1;
+			grid-row: 1;
+		}
+		.audio-test-card .card-summary-left .card-title {
+			grid-column: 2;
+			grid-row: 1;
+		}
+		.audio-test-card .header-hud-badge {
+			grid-column: 2;
+			grid-row: 2;
+			justify-self: start;
+		}
+	}
+
+	@media (max-width: 520px) {
+		.audio-test-card .tone-buttons-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 0.45em;
+		}
+		.audio-test-card .tone-buttons-grid .tone-btn {
+			padding: 0.48em 0.55em;
+			gap: 0.45em;
+			min-height: 40px;
+		}
+		.audio-test-card .tone-buttons-grid .tone-pill {
+			width: 24px;
+			height: 20px;
+			font-size: 0.74em;
+		}
+		.audio-test-card .tone-buttons-grid .tone-pill.warn,
+		.audio-test-card .tone-buttons-grid .tone-pill.green {
+			width: 30px;
+		}
+		.audio-test-card .tone-buttons-grid .tone-name {
+			font-size: 0.76em;
+			line-height: 1.15;
+		}
+	}
+
 	@media (max-width: 440px) {
 		.audio-test-card .source-control .seg-btn {
 			padding: 0.25em 0.45em;
@@ -3154,9 +3213,6 @@
 		}
 		.audio-test-card .vol-slider {
 			width: 65px;
-		}
-		.audio-test-card .tone-buttons-grid {
-			grid-template-columns: 1fr;
 		}
 	}
 </style>

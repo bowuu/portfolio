@@ -64,7 +64,7 @@ export function setSectionOpen(el: Element | null, open: boolean): void {
 			if (content.hidden) {
 				content.hidden = false;
 				// Commit the collapsed 0fr/opacity:0 frame before flipping data-open so CSS transitions run smoothly
-				void (el as HTMLElement).offsetHeight;
+				void content.offsetHeight;
 			}
 		}
 		el.setAttribute('data-open', 'true');
@@ -94,7 +94,7 @@ export function setSectionOpen(el: Element | null, open: boolean): void {
 
 			const onTransitionEnd = (e: Event) => {
 				const te = e as TransitionEvent;
-				if (te.target === el && te.propertyName === 'grid-template-rows') {
+				if (te.target === content && te.propertyName === 'grid-template-rows') {
 					finishCollapse();
 				}
 			};
@@ -104,15 +104,15 @@ export function setSectionOpen(el: Element | null, open: boolean): void {
 					window.clearTimeout(timerId);
 					timerId = undefined;
 				}
-				el.removeEventListener('transitionend', onTransitionEnd);
+				content.removeEventListener('transitionend', onTransitionEnd);
 				if (collapseCleanups.get(el) === cleanup) {
 					collapseCleanups.delete(el);
 				}
 			};
 
 			collapseCleanups.set(el, cleanup);
-			el.addEventListener('transitionend', onTransitionEnd);
-			timerId = window.setTimeout(finishCollapse, reducedMotion ? 20 : 380);
+			content.addEventListener('transitionend', onTransitionEnd);
+			timerId = window.setTimeout(finishCollapse, reducedMotion ? 20 : 340);
 		}
 	}
 

@@ -1895,6 +1895,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 				if (parentAccordion && parentAccordion !== el) {
 					openSection(parentAccordion);
 				}
+				(window as any).__lockScrollSpy?.(id);
 				el.scrollIntoView({ behavior: 'smooth' });
 			}
 		}

@@ -152,24 +152,64 @@ import ThemeToggle from './ThemeToggle.astro';
 			});
 		}
 
+		let scrollSpyLocked = false;
+		let scrollSpyNoScrollTimer: number | null = null;
+		let scrollSpyMaxTimer: number | null = null;
+		let scrollSpyDidScroll = false;
+
+		function unlockScrollSpy() {
+			scrollSpyLocked = false;
+			scrollSpyDidScroll = false;
+			if (scrollSpyNoScrollTimer !== null) {
+				clearTimeout(scrollSpyNoScrollTimer);
+				scrollSpyNoScrollTimer = null;
+			}
+			if (scrollSpyMaxTimer !== null) {
+				clearTimeout(scrollSpyMaxTimer);
+				scrollSpyMaxTimer = null;
+			}
+			window.removeEventListener('scrollend', unlockScrollSpy);
+		}
+
+		function lockScrollSpy(targetId: string) {
+			unlockScrollSpy();
+			setActive(targetId);
+			scrollSpyLocked = true;
+			scrollSpyDidScroll = false;
+
+			window.addEventListener('scrollend', unlockScrollSpy, { once: true });
+			scrollSpyNoScrollTimer = window.setTimeout(() => {
+				if (!scrollSpyDidScroll) {
+					unlockScrollSpy();
+				}
+			}, 160);
+			scrollSpyMaxTimer = window.setTimeout(unlockScrollSpy, 1100);
+		}
+
+		(window as any).__lockScrollSpy = lockScrollSpy;
+
+		window.addEventListener('wheel', unlockScrollSpy, { passive: true });
+		window.addEventListener('touchstart', unlockScrollSpy, { passive: true });
+
 		navLinks.forEach((link) => {
 			link.addEventListener('click', () => {
 				const href = link.getAttribute('href') || '';
 				const match = href.match(/#([\w-]+)$/);
 				if (match && match[1]) {
-					setActive(match[1]);
+					lockScrollSpy(match[1]);
 					const targetEl = document.getElementById(match[1]);
 					if (targetEl) {
 						(window as any).__openSection?.(targetEl);
 					}
 				} else {
-					setActive('about');
+					lockScrollSpy('about');
 				}
 			});
 		});
 
 		const observer = new IntersectionObserver(
 			(entries) => {
+				if (scrollSpyLocked) return;
 				entries.forEach((entry) => {
 					if (entry.isIntersecting && sectionIds.includes(entry.target.id)) {
 						setActive(entry.target.id);
@@ -187,9 +227,14 @@ import ThemeToggle from './ThemeToggle.astro';
 		// Ensure bottom-most #debug highlights on tall 1440p/4K monitors where rootMargin band cannot be crossed
 		let scrollRaf: number | null = null;
 		window.addEventListener('scroll', () => {
+			if (scrollSpyLocked) {
+				scrollSpyDidScroll = true;
+				return;
+			}
 			if (scrollRaf !== null) return;
 			scrollRaf = requestAnimationFrame(() => {
 				scrollRaf = null;
+				if (scrollSpyLocked) return;
 				if (window.scrollY <= 40) {
 					setActive('about');
 				} else if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40) {
@@ -253,7 +298,7 @@ import ThemeToggle from './ThemeToggle.astro';
 		border-bottom: 4px solid transparent;
 		text-decoration: none;
 		font-weight: 500;
-		transition: border-color 0.15s ease, color 0.15s ease;
+		transition: border-color 0.12s ease, color 0.12s ease;
 		cursor: pointer;
 	}
 	.nav-link:hover {

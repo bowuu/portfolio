@@ -378,13 +378,11 @@ html[data-theme="dark"] .card:hover {
 .card-summary-left:hover .card-chevron-btn,
 .card-summary-left:focus-visible .card-chevron-btn,
 .card-chevron-btn:hover {
-  color: #d9480f;
+  color: #c2410c;
   border-color: #ea580c;
-  background: rgba(234, 88, 12, 0.16);
-  box-shadow:
-    0 0 12px rgba(234, 88, 12, 0.45),
-    inset 0 0 6px rgba(234, 88, 12, 0.14);
-  transform: scale(1.06);
+  background: #ffffff;
+  box-shadow: 0 0 10px rgba(234, 88, 12, 0.34);
+  transform: scale(1.04);
 }
 
 .card.section-accordion > .card-header-summary:hover:not(:has(.card-summary-right :hover)) .card-chevron-btn svg,
@@ -392,7 +390,7 @@ html[data-theme="dark"] .card:hover {
 .card-summary-left:hover .card-chevron-btn svg,
 .card-summary-left:focus-visible .card-chevron-btn svg,
 .card-chevron-btn:hover svg {
-  filter: drop-shadow(0 0 4px rgba(234, 88, 12, 0.55));
+  filter: drop-shadow(0 0 2px rgba(234, 88, 12, 0.32));
 }
 
 html[data-theme="dark"] .card.section-accordion > .card-header-summary:hover:not(:has(.card-summary-right :hover)) .card-chevron-btn,
@@ -400,14 +398,11 @@ html[data-theme="dark"] .card.section-accordion[data-open="false"]:hover:not(:ha
 html[data-theme="dark"] .card-summary-left:hover .card-chevron-btn,
 html[data-theme="dark"] .card-summary-left:focus-visible .card-chevron-btn,
 html[data-theme="dark"] .card-chevron-btn:hover {
-  color: #ff944d;
+  color: #ff9d4d;
   border-color: #ff7a2f;
-  background: rgba(255, 107, 24, 0.24);
-  box-shadow:
-    0 0 15px rgba(255, 107, 24, 0.72),
-    0 0 5px rgba(255, 148, 77, 0.45),
-    inset 0 0 8px rgba(255, 107, 24, 0.24);
-  transform: scale(1.06);
+  background: var(--bg-control);
+  box-shadow: 0 0 11px rgba(255, 107, 24, 0.52);
+  transform: scale(1.04);
 }
 
 html[data-theme="dark"] .card.section-accordion > .card-header-summary:hover:not(:has(.card-summary-right :hover)) .card-chevron-btn svg,
@@ -415,7 +410,7 @@ html[data-theme="dark"] .card.section-accordion[data-open="false"]:hover:not(:ha
 html[data-theme="dark"] .card-summary-left:hover .card-chevron-btn svg,
 html[data-theme="dark"] .card-summary-left:focus-visible .card-chevron-btn svg,
 html[data-theme="dark"] .card-chevron-btn:hover svg {
-  filter: drop-shadow(0 0 6px rgba(255, 130, 50, 0.95));
+  filter: drop-shadow(0 0 4px rgba(255, 122, 47, 0.65));
 }
 
 .card-summary-left:active .card-chevron-btn {

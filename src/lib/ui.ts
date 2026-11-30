@@ -6,6 +6,7 @@ const FOCUSABLE_SELECTOR =
 
 const openerStack: Array<{ modal: HTMLElement; opener: HTMLElement | null }> = [];
 const hiddenClassModals = new WeakSet<HTMLElement>();
+const collapseCleanups = new WeakMap<Element, () => void>();
 let focusTrapBound = false;
 
 export function escapeHtml(value: unknown): string {
@@ -24,6 +25,19 @@ export function isSectionOpen(el: Element | null): boolean {
 	return el.getAttribute('data-open') === 'true';
 }
 
+function ensureSectionInner(content: HTMLElement): void {
+	const first = content.firstElementChild;
+	if (first && content.children.length === 1 && first.classList.contains('section-content-inner')) {
+		return;
+	}
+	const inner = document.createElement('div');
+	inner.className = 'section-content-inner';
+	while (content.firstChild) {
+		inner.appendChild(content.firstChild);
+	}
+	content.appendChild(inner);
+}
+
 export function setSectionOpen(el: Element | null, open: boolean): void {
 	if (!el) return;
 	if (el instanceof HTMLDetailsElement) {
@@ -31,15 +45,77 @@ export function setSectionOpen(el: Element | null, open: boolean): void {
 		return;
 	}
 	const prev = el.getAttribute('data-open') === 'true';
-	el.setAttribute('data-open', open ? 'true' : 'false');
 	const toggleBtn = el.querySelector(':scope > .card-header-summary > .card-summary-toggle');
-	if (toggleBtn) {
-		toggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-	}
 	const content = el.querySelector(':scope > .section-content') as HTMLElement | null;
-	if (content) {
-		content.hidden = !open;
+
+	const prevCleanup = collapseCleanups.get(el);
+	if (prevCleanup) {
+		prevCleanup();
+		collapseCleanups.delete(el);
 	}
+
+	if (content) {
+		ensureSectionInner(content);
+	}
+
+	if (open) {
+		if (content) {
+			content.inert = false;
+			if (content.hidden) {
+				content.hidden = false;
+				// Commit the collapsed 0fr/opacity:0 frame before flipping data-open so CSS transitions run smoothly
+				void (el as HTMLElement).offsetHeight;
+			}
+		}
+		el.setAttribute('data-open', 'true');
+		if (toggleBtn) {
+			toggleBtn.setAttribute('aria-expanded', 'true');
+		}
+	} else {
+		el.setAttribute('data-open', 'false');
+		if (toggleBtn) {
+			toggleBtn.setAttribute('aria-expanded', 'false');
+		}
+		if (content && !content.hidden) {
+			content.inert = true;
+			const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+			let finished = false;
+			let timerId: number | undefined;
+
+			const finishCollapse = () => {
+				if (finished) return;
+				finished = true;
+				cleanup();
+				if (!isSectionOpen(el)) {
+					content.hidden = true;
+					content.inert = false;
+				}
+			};
+
+			const onTransitionEnd = (e: Event) => {
+				const te = e as TransitionEvent;
+				if (te.target === el && te.propertyName === 'grid-template-rows') {
+					finishCollapse();
+				}
+			};
+
+			const cleanup = () => {
+				if (timerId !== undefined) {
+					window.clearTimeout(timerId);
+					timerId = undefined;
+				}
+				el.removeEventListener('transitionend', onTransitionEnd);
+				if (collapseCleanups.get(el) === cleanup) {
+					collapseCleanups.delete(el);
+				}
+			};
+
+			collapseCleanups.set(el, cleanup);
+			el.addEventListener('transitionend', onTransitionEnd);
+			timerId = window.setTimeout(finishCollapse, reducedMotion ? 20 : 380);
+		}
+	}
+
 	if (prev !== open) {
 		el.dispatchEvent(new CustomEvent('section-toggle', { detail: { open } }));
 	}
@@ -58,7 +134,11 @@ export function initSectionAccordions(): void {
 		const content = section.querySelector(':scope > .section-content') as HTMLElement | null;
 		const toggleBtn = section.querySelector(':scope > .card-header-summary > .card-summary-toggle') as HTMLButtonElement | null;
 
-		if (content) content.hidden = !isOpen;
+		if (content) {
+			ensureSectionInner(content);
+			content.hidden = !isOpen;
+			content.inert = false;
+		}
 		if (toggleBtn) {
 			toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
 			toggleBtn.addEventListener('click', () => {

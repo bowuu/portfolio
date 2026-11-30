@@ -312,19 +312,11 @@ html {
    ========================================================================== */
 .card.section-accordion {
   padding: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto 0fr;
+  display: block;
   transition:
-    grid-template-rows 0.34s cubic-bezier(0.22, 1, 0.36, 1),
     background-color 0.2s ease,
     border-color 0.15s ease,
     box-shadow 0.15s ease;
-}
-
-.card.section-accordion[data-open="true"],
-details.card.section-accordion[open] {
-  grid-template-rows: auto 1fr;
 }
 
 .card.section-accordion > .card-header-summary {
@@ -354,13 +346,13 @@ details.card.section-accordion[open] {
   background: var(--border-color);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.14s ease 0.16s, background-color 0.2s ease;
+  transition: opacity 0.14s ease 0.14s, background-color 0.2s ease;
 }
 
 .card.section-accordion[data-open="true"] > .card-header-summary::after,
 details.card.section-accordion[open] > summary.card-header-summary::after {
   opacity: 1;
-  transition: opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1) 0s, background-color 0.2s ease;
+  transition: opacity 0.16s cubic-bezier(0.25, 0.8, 0.25, 1) 0s, background-color 0.2s ease;
 }
 
 .card.section-accordion[data-open="false"],
@@ -532,29 +524,51 @@ details.card.section-accordion:not([open]) .card-chevron-btn svg {
 }
 
 .card-chevron-btn svg {
-  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.28s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
 .section-content {
-  min-height: 0;
-  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 0fr;
   padding: 0;
+  overflow-anchor: none;
+  transition: grid-template-rows 0.28s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
-.section-content[hidden] {
+.card.section-accordion[data-open="true"] > .section-content,
+details.card.section-accordion[open] > .section-content {
+  grid-template-rows: 1fr;
+}
+
+.card.section-accordion > .section-content[hidden] {
   display: none;
 }
 
 .section-content-inner {
-  padding: 1.2em clamp(1.2em, 3vw, 2em) clamp(1.2em, 3vw, 2em);
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 clamp(1.2em, 3vw, 2em);
   opacity: 0;
-  transition: opacity 0.18s ease;
+  transition: opacity 0.16s ease;
+}
+
+.section-content-inner::before {
+  content: "";
+  display: block;
+  height: 1.2em;
+}
+
+.section-content-inner::after {
+  content: "";
+  display: block;
+  height: clamp(1.2em, 3vw, 2em);
 }
 
 .card.section-accordion[data-open="true"] > .section-content > .section-content-inner,
 details.card.section-accordion[open] > .section-content > .section-content-inner {
   opacity: 1;
-  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.04s;
+  transition: opacity 0.24s cubic-bezier(0.25, 0.8, 0.25, 1) 0.04s;
 }
 
 @media (max-width: 640px) {
@@ -573,7 +587,12 @@ details.card.section-accordion[open] > .section-content > .section-content-inner
   }
 
   .section-content-inner {
-    padding: 1em;
+    padding: 0 1em;
+  }
+
+  .section-content-inner::before,
+  .section-content-inner::after {
+    height: 1em;
   }
 }
 
@@ -657,6 +676,12 @@ details.card.section-accordion[open] > .section-content > .section-content-inner
   #projects > .section-content > .section-content-inner {
     opacity: 1 !important;
     padding: 0 !important;
+  }
+  #skills > .section-content > .section-content-inner::before,
+  #skills > .section-content > .section-content-inner::after,
+  #projects > .section-content > .section-content-inner::before,
+  #projects > .section-content > .section-content-inner::after {
+    display: none !important;
   }
   #skills .card-header-summary::after,
   #projects .card-header-summary::after {

@@ -378,19 +378,13 @@ html[data-theme="dark"] .card:hover {
 .card-summary-left:hover .card-chevron-btn,
 .card-summary-left:focus-visible .card-chevron-btn,
 .card-chevron-btn:hover {
-  color: #c2410c;
+  color: #ffffff;
   border-color: #ea580c;
-  background: #ffffff;
-  box-shadow: 0 0 10px rgba(234, 88, 12, 0.34);
-  transform: scale(1.04);
-}
-
-.card.section-accordion > .card-header-summary:hover:not(:has(.card-summary-right :hover)) .card-chevron-btn svg,
-.card.section-accordion[data-open="false"]:hover:not(:has(.card-summary-right :hover)) .card-chevron-btn svg,
-.card-summary-left:hover .card-chevron-btn svg,
-.card-summary-left:focus-visible .card-chevron-btn svg,
-.card-chevron-btn:hover svg {
-  filter: drop-shadow(0 0 2px rgba(234, 88, 12, 0.32));
+  background: var(--accent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 0 12px rgba(var(--accent-rgb), 0.36);
+  transform: scale(1.05);
 }
 
 html[data-theme="dark"] .card.section-accordion > .card-header-summary:hover:not(:has(.card-summary-right :hover)) .card-chevron-btn,
@@ -398,22 +392,17 @@ html[data-theme="dark"] .card.section-accordion[data-open="false"]:hover:not(:ha
 html[data-theme="dark"] .card-summary-left:hover .card-chevron-btn,
 html[data-theme="dark"] .card-summary-left:focus-visible .card-chevron-btn,
 html[data-theme="dark"] .card-chevron-btn:hover {
-  color: #ff9d4d;
-  border-color: #ff7a2f;
-  background: var(--bg-control);
-  box-shadow: 0 0 11px rgba(255, 107, 24, 0.52);
-  transform: scale(1.04);
+  color: #ffffff;
+  border-color: #fb923c;
+  background: var(--accent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 0 12px rgba(var(--accent-rgb), 0.52);
+  transform: scale(1.05);
 }
 
-html[data-theme="dark"] .card.section-accordion > .card-header-summary:hover:not(:has(.card-summary-right :hover)) .card-chevron-btn svg,
-html[data-theme="dark"] .card.section-accordion[data-open="false"]:hover:not(:has(.card-summary-right :hover)) .card-chevron-btn svg,
-html[data-theme="dark"] .card-summary-left:hover .card-chevron-btn svg,
-html[data-theme="dark"] .card-summary-left:focus-visible .card-chevron-btn svg,
-html[data-theme="dark"] .card-chevron-btn:hover svg {
-  filter: drop-shadow(0 0 4px rgba(255, 122, 47, 0.65));
-}
-
-.card-summary-left:active .card-chevron-btn {
+.card-summary-left:active .card-chevron-btn,
+.card-chevron-btn:active {
   transform: scale(0.95);
 }
 
@@ -551,7 +540,7 @@ details.card.section-accordion:not([open]) .card-chevron-btn svg {
 }
 
 .card-chevron-btn svg {
-  transition: transform 0.28s cubic-bezier(0.25, 0.8, 0.25, 1), filter 0.18s ease;
+  transition: transform 0.28s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
 .section-content {

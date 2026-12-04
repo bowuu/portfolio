@@ -53,6 +53,8 @@
 			</div>
 		</details>
 
+		<!-- 2x2 TELEMETRY BENTO QUADRANT -->
+		<div class="telemetry-groups-grid">
 		<!-- SUBSECTION 1: NETWORK -->
 		<div class="telemetry-group">
 			<div class="telemetry-group-header">
@@ -212,6 +214,7 @@
 					<span id="t-drm" class="t-val loc-clickable">Probing CDM modules...</span>
 				</div>
 			</div>
+		</div>
 		</div>
 		</div>
 	</div>
@@ -719,13 +722,22 @@
 		to { opacity: 1; transform: translateY(0); }
 	}
 
-	/* SUBSECTIONS (INSET PANELS) */
+	/* SUBSECTIONS (2x2 BENTO QUADRANT OF INSET PANELS) */
+	.telemetry-groups-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.95em;
+		align-items: stretch;
+	}
 	.telemetry-group {
 		background: var(--bg-panel);
-		border: 1px solid var(--border-color);
+		border: 1px solid var(--border-subtle);
+		box-shadow: var(--panel-shadow);
 		border-radius: 10px;
 		padding: 0.85em 0.95em 0.9em 0.95em;
-		margin-bottom: 0.95em;
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
 		transition: border-color 0.15s ease, background 0.15s ease;
 	}
 	:global(html[data-theme="dark"]) .telemetry-group {
@@ -736,9 +748,6 @@
 	}
 	:global(html[data-theme="dark"]) .telemetry-group:hover {
 		border-color: rgba(var(--accent-rgb), 0.3);
-	}
-	.telemetry-group:last-child {
-		margin-bottom: 0;
 	}
 	.telemetry-group-header {
 		display: flex;
@@ -760,8 +769,10 @@
 	}
 	.telemetry-grid {
 		display: grid;
-		grid-template-columns: repeat(4, 1fr);
-		gap: 0.5em 0.65em;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.55em 0.65em;
+		flex: 1;
+		align-content: start;
 	}
 	.telemetry-item {
 		display: flex;
@@ -884,9 +895,9 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.35em;
-		background: rgba(var(--accent-rgb), 0.12);
-		border: 1px solid rgba(var(--accent-rgb), 0.42);
-		color: var(--accent-text);
+		background: var(--bg-control);
+		border: 1px solid var(--border-color);
+		color: rgb(var(--gray));
 		border-radius: 999px;
 		padding: 0.08em 0.5em;
 		font-size: 0.76em;
@@ -899,8 +910,15 @@
 		font-family: inherit;
 		white-space: nowrap;
 	}
+	.t-subhead-pill-btn svg {
+		flex-shrink: 0;
+		color: var(--accent-text);
+		opacity: 0.85;
+		transition: color 0.15s ease, opacity 0.15s ease;
+	}
 	.t-subhead-pill-btn.interactive {
 		cursor: pointer;
+		color: rgb(var(--gray-dark));
 	}
 	.t-subhead-pill-btn.interactive:hover {
 		background: var(--accent-fill);
@@ -909,8 +927,10 @@
 		transform: translateY(-1px);
 		box-shadow: 0 2px 8px rgba(var(--accent-rgb), 0.3);
 	}
-	.t-subhead-pill-btn svg {
-		flex-shrink: 0;
+	.t-subhead-pill-btn.interactive:hover svg,
+	.telemetry-item-clickable:hover .t-subhead-pill-btn.interactive svg {
+		color: #ffffff;
+		opacity: 1;
 	}
 	.t-subhead-pill-btn.hidden {
 		display: none !important;
@@ -2190,10 +2210,10 @@
 	}
 	@media (max-width: 860px) {
 		.codec-metrics-grid { grid-template-columns: repeat(2, 1fr); }
-		.telemetry-grid { grid-template-columns: repeat(2, 1fr); }
+		.telemetry-groups-grid { grid-template-columns: minmax(0, 1fr); }
 	}
 	@media (max-width: 520px) {
-		.telemetry-grid { grid-template-columns: 1fr; }
+		.telemetry-grid { grid-template-columns: minmax(0, 1fr); }
 	}
 
 	/* MOBILE APPLET DIALOGS & SAFE-AREA FIX */

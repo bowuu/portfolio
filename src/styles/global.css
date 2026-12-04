@@ -18,10 +18,15 @@
   --bg-well: #d9dee5;
   --bg-control: #f8fafb;
   --bg-control-hover: #ffffff;
-  --border-color: rgba(15, 23, 42, 0.14);
-  --border-strong: rgba(15, 23, 42, 0.24);
+  --border-subtle: rgba(15, 23, 42, 0.07);
+  --border-color: rgba(15, 23, 42, 0.10);
+  --border-strong: rgba(15, 23, 42, 0.17);
   --header-bg: rgba(236, 239, 243, 0.94);
-  --box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.05);
+  --box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 4px 14px -2px rgba(15, 23, 42, 0.07),
+    0 1px 3px rgba(15, 23, 42, 0.04);
+  --panel-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
 }
 
 html[data-theme="dark"] {
@@ -40,10 +45,15 @@ html[data-theme="dark"] {
   --bg-well: #090a0d;
   --bg-control: #232730;
   --bg-control-hover: #2c313d;
-  --border-color: rgba(255, 255, 255, 0.14);
-  --border-strong: rgba(255, 255, 255, 0.22);
+  --border-subtle: rgba(255, 255, 255, 0.055);
+  --border-color: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
   --header-bg: rgba(16, 17, 22, 0.94);
-  --box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+  --box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 1px rgba(0, 0, 0, 0.45),
+    0 8px 24px -4px rgba(0, 0, 0, 0.55);
+  --panel-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
 }
 
 @font-face {
@@ -297,7 +307,7 @@ html {
   font-weight: 700;
   margin: 0 0 1.2em 0;
   padding-bottom: 0.5em;
-  border-bottom: 1.5px solid var(--border-color);
+  border-bottom: 1px solid var(--border-subtle);
   color: rgb(var(--black));
   letter-spacing: -0.01em;
 }
@@ -343,7 +353,7 @@ html {
   right: 0;
   bottom: 0;
   height: 1px;
-  background: var(--border-color);
+  background: var(--border-subtle);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.14s ease 0.14s, background-color 0.2s ease;
@@ -360,16 +370,18 @@ details.card.section-accordion:not([open]) {
   cursor: pointer;
 }
 
-/* Section Card Hover Lighting Effect (matches Debug telemetry box glow across collapsed & uncollapsed states) */
-.card.section-accordion:hover,
-.card:hover {
-  border-color: rgba(var(--accent-rgb), 0.38);
+/* Section Card Hover Lighting Effect (calm when expanded so inner hover states stand out) */
+.card.section-accordion[data-open="false"]:hover,
+details.card.section-accordion:not([open]):hover,
+.card:not(.section-accordion):hover {
+  border-color: rgba(var(--accent-rgb), 0.34);
   box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.08), var(--box-shadow);
 }
 
-html[data-theme="dark"] .card.section-accordion:hover,
-html[data-theme="dark"] .card:hover {
-  border-color: rgba(var(--accent-rgb), 0.45);
+html[data-theme="dark"] .card.section-accordion[data-open="false"]:hover,
+html[data-theme="dark"] details.card.section-accordion:not([open]):hover,
+html[data-theme="dark"] .card:not(.section-accordion):hover {
+  border-color: rgba(var(--accent-rgb), 0.38);
   box-shadow: 0 0 20px rgba(var(--accent-rgb), 0.12), var(--box-shadow);
 }
 
@@ -497,7 +509,7 @@ html[data-theme="dark"] .telemetry-btn:hover {
   background: var(--bg-panel);
   padding: 0.15em 0.6em;
   border-radius: 999px;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--border-subtle);
   letter-spacing: -0.01em;
 }
 

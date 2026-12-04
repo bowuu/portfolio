@@ -770,9 +770,9 @@
 	.telemetry-grid {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
+		grid-template-rows: repeat(2, minmax(0, 1fr));
 		gap: 0.55em 0.65em;
 		flex: 1;
-		align-content: start;
 	}
 	.telemetry-item {
 		display: flex;
@@ -820,11 +820,16 @@
 		color: var(--accent-text);
 	}
 	.t-label {
+		display: inline-flex;
+		align-items: center;
 		font-size: 0.76em;
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: rgb(var(--gray));
+		line-height: 1.35;
+		padding: 0.08em 0;
+		border: 1px solid transparent;
 		margin-bottom: 0.1em;
 	}
 	.t-val {
@@ -872,6 +877,7 @@
 		font-style: normal;
 		font-weight: 500 !important;
 		font-family: inherit;
+		white-space: nowrap;
 	}
 	.sr-only {
 		position: absolute;
@@ -2213,7 +2219,10 @@
 		.telemetry-groups-grid { grid-template-columns: minmax(0, 1fr); }
 	}
 	@media (max-width: 520px) {
-		.telemetry-grid { grid-template-columns: minmax(0, 1fr); }
+		.telemetry-grid {
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-rows: auto;
+		}
 	}
 
 	/* MOBILE APPLET DIALOGS & SAFE-AREA FIX */

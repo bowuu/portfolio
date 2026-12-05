@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 
 export const prerender = false;
 
-export const GET: APIRoute = async ({ request, locals }) => {
+export const GET: APIRoute = async ({ request }) => {
 	// 1. Client IP
 	const cfIp = request.headers.get('cf-connecting-ip');
 	const xForwardedFor = request.headers.get('x-forwarded-for');
@@ -10,7 +10,7 @@ export const GET: APIRoute = async ({ request, locals }) => {
 	const ip = rawIp === '::1' || rawIp === '127.0.0.1' ? '127.0.0.1 (Localhost)' : rawIp;
 
 	// 2. Cloudflare Edge Geolocation & Network
-	const cf = (request as any)?.cf || (locals as any)?.cfContext?.cf || {};
+	const cf = (request as Request & { cf?: Record<string, any> }).cf || {};
 	const city = cf.city || request.headers.get('cf-ipcity') || '';
 	const region = cf.region || cf.regionCode || request.headers.get('cf-region') || '';
 	const country = cf.country || request.headers.get('cf-ipcountry') || '';

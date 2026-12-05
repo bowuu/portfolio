@@ -19,28 +19,29 @@ const PRODUCTION_HOSTS = new Set(['brob.uk', 'www.brob.uk']);
 
 let tablesEnsured = false;
 
-function getEnvVar(locals: any, key: string): string | undefined {
+function getEnvVar(key: string): string | undefined {
 	try {
-		return (env as any)?.[key] || (locals as any)?.cfContext?.env?.[key];
+		const value = (env as unknown as Record<string, unknown> | undefined)?.[key];
+		return typeof value === 'string' ? value : undefined;
 	} catch (_) {
-		return (locals as any)?.cfContext?.env?.[key];
+		return undefined;
 	}
 }
 
-function getDB(locals: any): D1Database | undefined {
+function getDB(): D1Database | undefined {
 	try {
-		return (env as any)?.DB || (locals as any)?.cfContext?.env?.DB;
+		return (env as Env | undefined)?.DB;
 	} catch (_) {
-		return (locals as any)?.cfContext?.env?.DB;
+		return undefined;
 	}
 }
 
-function getVisitorSalt(locals: any): string {
-	return getEnvVar(locals, 'VISITOR_SALT') || 'brob-local-dev-salt';
+function getVisitorSalt(): string {
+	return getEnvVar('VISITOR_SALT') || 'brob-local-dev-salt';
 }
 
-function getOwnerIpHashes(locals: any): Set<string> {
-	const raw = getEnvVar(locals, 'OWNER_IP_HASHES') || '';
+function getOwnerIpHashes(): Set<string> {
+	const raw = getEnvVar('OWNER_IP_HASHES') || '';
 	if (!raw) return new Set();
 	return new Set(
 		raw
@@ -161,8 +162,8 @@ async function ensureTables(db: D1Database): Promise<void> {
 }
 
 // GET: Read current visitor count without incrementing
-export const GET: APIRoute = async ({ locals }) => {
-	const db = getDB(locals);
+export const GET: APIRoute = async () => {
+	const db = getDB();
 
 	if (!db) {
 		return new Response(JSON.stringify({ count: BASELINE_COUNT, mode: 'local' }), {
@@ -187,7 +188,7 @@ export const GET: APIRoute = async ({ locals }) => {
 			},
 		});
 	} catch (err: any) {
-		console.error('Failed to read visitor count from D1:', err);
+		console.error(JSON.stringify({ message: 'Failed to read visitor count from D1', error: err instanceof Error ? err.message : String(err) }));
 		return new Response(JSON.stringify({ error: 'Database read error' }), {
 			status: 503,
 			headers: {
@@ -200,7 +201,7 @@ export const GET: APIRoute = async ({ locals }) => {
 
 // POST: Increment visitor count after verified human interaction with 30-day network-level salted hash deduplication
 export const POST: APIRoute = async ({ request, locals }) => {
-	const cf = (request as any)?.cf || (locals as any)?.cfContext?.cf || {};
+	const cf = (request as Request & { cf?: Record<string, any> }).cf || {};
 
 	// 1. Filter bots and automated scrapers
 	if (isLikelyBot(request, cf)) {
@@ -210,7 +211,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
 		});
 	}
 
-	const db = getDB(locals);
+	const db = getDB();
 
 	if (!db) {
 		return new Response(JSON.stringify({ count: BASELINE_COUNT + 1, mode: 'local' }), {
@@ -225,10 +226,12 @@ export const POST: APIRoute = async ({ request, locals }) => {
 	try {
 		await ensureTables(db);
 
-		// 2. Keep preview/staging hostnames read-only and verify same-origin POST requests
+		// 2. Keep preview/staging hostnames read-only and enforce same-origin POST requests on production
 		const reqUrl = new URL(request.url);
 		const hostname = reqUrl.hostname.toLowerCase();
 		const originHeader = request.headers.get('origin');
+		const secFetchSite = request.headers.get('sec-fetch-site')?.toLowerCase();
+
 		if (originHeader) {
 			try {
 				const originHost = new URL(originHeader).hostname.toLowerCase();
@@ -244,6 +247,11 @@ export const POST: APIRoute = async ({ request, locals }) => {
 					headers: { 'Content-Type': 'application/json' },
 				});
 			}
+		} else if (PRODUCTION_HOSTS.has(hostname) && secFetchSite !== 'same-origin') {
+			return new Response(JSON.stringify({ status: 'ignored', reason: 'missing_origin' }), {
+				status: 403,
+				headers: { 'Content-Type': 'application/json' },
+			});
 		}
 
 		if (!PRODUCTION_HOSTS.has(hostname)) {
@@ -264,10 +272,10 @@ export const POST: APIRoute = async ({ request, locals }) => {
 			(request.headers.get('x-forwarded-for')?.split(',')[0].trim()) ||
 			'127.0.0.1';
 		const normalizedIp = normalizeIpForHash(rawIp);
-		const salt = getVisitorSalt(locals);
+		const salt = getVisitorSalt();
 
 		// 3. Optional zero-plaintext-IP owner exclusion via hashed Worker secret (OWNER_IP_HASHES)
-		const ownerHashes = getOwnerIpHashes(locals);
+		const ownerHashes = getOwnerIpHashes();
 		if (ownerHashes.size > 0) {
 			const ownerCheckHash = await sha256Hex(`${normalizedIp}::${salt}`);
 			if (ownerHashes.has(ownerCheckHash)) {
@@ -311,7 +319,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
 			// Purge expired deduplication hashes (including any legacy daily rows <= today)
 			const purgePromise = db.prepare(`DELETE FROM daily_visitors WHERE day <= ?1;`).bind(today).run().catch(() => {});
-			const ctx = (locals as any)?.cfContext?.ctx;
+			const ctx = locals?.cfContext;
 			if (ctx && typeof ctx.waitUntil === 'function') {
 				ctx.waitUntil(purgePromise);
 			} else {
@@ -331,7 +339,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
 			},
 		});
 	} catch (err: any) {
-		console.error('Failed to process visitor count in D1:', err);
+		console.error(JSON.stringify({ message: 'Failed to process visitor count in D1', error: err instanceof Error ? err.message : String(err) }));
 		return new Response(JSON.stringify({ error: 'Database write error' }), {
 			status: 503,
 			headers: {

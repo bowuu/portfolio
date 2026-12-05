@@ -661,17 +661,17 @@
 		const closePixelBtn = document.getElementById('close-pixel-btn');
 
 		const PIXEL_MODES = [
-			{ name: 'Pure Black (Stuck / Bright Pixel Check)', color: '#000000', textLight: true },
-			{ name: 'Pure White (Dead Dark Pixel & Backlight Bleed)', color: '#ffffff', textLight: false },
-			{ name: 'Pure Red (Red Subpixel Health)', color: '#ff0000', textLight: true },
-			{ name: 'Pure Green (Green Subpixel Health)', color: '#00ff00', textLight: false },
-			{ name: 'Pure Blue (Blue Subpixel Health)', color: '#0000ff', textLight: true },
-			{ name: '50% Neutral Gray (Panel Uniformity & DSE)', color: '#7f7f7f', textLight: true },
-			{ name: 'Local Dimming (Checkerboard Blooming Check)', color: '#000000', textLight: true, pattern: 'checkerboard' },
-			{ name: 'Local Dimming (Large Checkerboard)', color: '#000000', textLight: true, pattern: 'checkerboard-lg' },
-			{ name: 'Local Dimming (Moving White Rectangles)', color: '#000000', textLight: true, pattern: 'moving-rect', rectW: 72, rectH: 48 },
-			{ name: 'Local Dimming (Large Moving White Rectangles)', color: '#000000', textLight: true, pattern: 'moving-rect', rectW: 144, rectH: 96 },
-			{ name: 'Local Dimming (Erratic White Circles)', color: '#000000', textLight: true, pattern: 'loopy-circles' }
+			{ name: 'Pure Black (Stuck / Bright Pixel Check)', color: '#000000' },
+			{ name: 'Pure White (Dead Dark Pixel & Backlight Bleed)', color: '#ffffff' },
+			{ name: 'Pure Red (Red Subpixel Health)', color: '#ff0000' },
+			{ name: 'Pure Green (Green Subpixel Health)', color: '#00ff00' },
+			{ name: 'Pure Blue (Blue Subpixel Health)', color: '#0000ff' },
+			{ name: '50% Neutral Gray (Panel Uniformity & DSE)', color: '#7f7f7f' },
+			{ name: 'Local Dimming (Checkerboard Blooming Check)', color: '#000000', pattern: 'checkerboard' },
+			{ name: 'Local Dimming (Large Checkerboard)', color: '#000000', pattern: 'checkerboard-lg' },
+			{ name: 'Local Dimming (Moving White Rectangles)', color: '#000000', pattern: 'moving-rect', rectW: 72, rectH: 48 },
+			{ name: 'Local Dimming (Large Moving White Rectangles)', color: '#000000', pattern: 'moving-rect', rectW: 144, rectH: 96 },
+			{ name: 'Local Dimming (Erratic White Circles)', color: '#000000', pattern: 'loopy-circles' }
 		];
 
 		let currentPixelIdx = 0;
@@ -1061,11 +1061,19 @@
 				showPixelHud();
 				return;
 			}
+			if (pixelHud?.classList.contains('hud-hidden')) {
+				showPixelHud();
+				return;
+			}
 			nextPixelColor();
+			showPixelHud();
 		});
 		if (pixelHudPill) pixelHudPill.addEventListener('click', toggleModeMenu);
 		if (pixelHud) pixelHud.addEventListener('click', (e) => e.stopPropagation());
-		if (pixelModal) pixelModal.addEventListener('mousemove', showPixelHud, { passive: true });
+		if (pixelModal) {
+			pixelModal.addEventListener('mousemove', showPixelHud, { passive: true });
+			pixelModal.addEventListener('touchstart', showPixelHud, { passive: true });
+		}
 
 		document.addEventListener('keydown', (e) => {
 			if (!pixelModal || pixelModal.classList.contains('hidden')) return;
@@ -1108,154 +1116,6 @@
 		}
 	}
 
-	.segmented-control {
-		display: inline-flex;
-		align-items: center;
-		background: var(--bg-well);
-		border-radius: 8px;
-		padding: 2px;
-		border: 1px solid var(--border-strong);
-		height: 31px;
-		box-sizing: border-box;
-	}
-
-	:global(html[data-theme="dark"]) .segmented-control {
-		background: var(--bg-well);
-	}
-
-	.seg-btn {
-		background: transparent;
-		border: none;
-		color: rgb(var(--gray-dark));
-		font-family: inherit;
-		font-size: 0.78em;
-		font-weight: 700;
-		padding: 0 8px;
-		height: 25px;
-		border-radius: 6px;
-		cursor: pointer;
-		transition: all 0.15s ease;
-		line-height: 1;
-		white-space: nowrap;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		box-sizing: border-box;
-	}
-
-	.seg-btn:hover:not(.active) {
-		color: rgb(var(--black));
-		background: rgba(148, 163, 184, 0.15);
-	}
-
-	:global(html[data-theme="dark"]) .seg-btn:hover:not(.active) {
-		color: #ffffff;
-		background: rgba(255, 255, 255, 0.1);
-	}
-
-	.seg-btn.active {
-		background: var(--accent-fill);
-		color: #ffffff;
-		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-	}
-
-	.telemetry-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 0.45em;
-		background: var(--bg-control);
-		border: 1px solid var(--border-strong);
-		color: rgb(var(--gray-dark));
-		padding: 0 10px;
-		height: 31px;
-		border-radius: 8px;
-		font-family: inherit;
-		font-size: 0.78em;
-		font-weight: 600;
-		cursor: pointer;
-		transition: all 0.15s ease;
-		line-height: 1;
-		white-space: nowrap;
-		box-sizing: border-box;
-	}
-
-	.telemetry-btn svg {
-		flex-shrink: 0;
-	}
-
-	:global(html[data-theme="dark"]) .telemetry-btn {
-		background: rgba(255, 255, 255, 0.05);
-		color: rgba(255, 255, 255, 0.85);
-	}
-
-	.telemetry-btn:hover {
-		border-color: var(--accent);
-		color: var(--accent);
-		background: rgba(var(--accent-rgb), 0.12);
-		box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.35);
-		transform: translateY(-1px);
-	}
-
-	:global(html[data-theme="dark"]) .telemetry-btn:hover {
-		border-color: var(--accent);
-		color: #ffffff;
-		background: rgba(255, 255, 255, 0.08);
-		box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.35);
-		transform: translateY(-1px);
-	}
-
-	.telemetry-btn:active {
-		transform: translateY(0);
-		box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.3);
-	}
-
-	/* BENCHMARK BUTTON (Prominent primary action) */
-	.benchmark-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 0.5em;
-		background: var(--accent-fill);
-		color: #ffffff;
-		border: 1px solid transparent;
-		padding: 0 1.1em;
-		height: 31px;
-		border-radius: 8px;
-		font-family: inherit;
-		font-size: 0.82em;
-		font-weight: 600;
-		line-height: 1;
-		cursor: pointer;
-		transition: all 0.15s ease;
-		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-		box-sizing: border-box;
-		white-space: nowrap;
-	}
-
-	.benchmark-btn:hover:not(:disabled) {
-		background: #ff6b18;
-		border-color: rgba(255, 255, 255, 0.4);
-		transform: translateY(-1.5px);
-		box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.75), 0 2px 8px rgba(0, 0, 0, 0.35);
-		color: #ffffff;
-	}
-
-	.benchmark-btn:active:not(:disabled) {
-		transform: translateY(0);
-		box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.5);
-	}
-
-	.benchmark-btn:disabled {
-		opacity: 0.6;
-		cursor: not-allowed;
-		transform: none;
-	}
-
-	.play-icon {
-		flex-shrink: 0;
-	}
-
 	#toggle-display-btn {
 		width: 104px;
 		min-width: 104px;
@@ -1280,13 +1140,6 @@
 	#toggle-display-icon-stop,
 	#toggle-display-icon-play {
 		color: #ffffff;
-	}
-
-	.benchmark-desc {
-		font-size: 0.88em;
-		line-height: 1.55;
-		color: rgb(var(--gray-dark));
-		margin: 0 0 1.25em 0;
 	}
 
 	/* MOTION BENCHMARK TOOLBAR */

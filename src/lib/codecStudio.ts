@@ -187,6 +187,15 @@ function drawSmpteScene(
 }
 
 let codecGlobalListenersBound = false;
+let openCodecModalFn: ((defaultPipeline?: 'loopback' | 'encode' | 'decode') => void) | null = null;
+
+export function openCodecStudio(
+	pipeline: 'loopback' | 'encode' | 'decode' = 'loopback',
+	options: CodecStudioOptions = {}
+): void {
+	initCodecStudio(options);
+	openCodecModalFn?.(pipeline);
+}
 
 export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	const codecModal = document.getElementById('codec-applet-modal');
@@ -195,10 +204,6 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 	const codecCloseBtn = document.getElementById('codec-applet-close-btn') as HTMLElement | null;
 	const codecBackdrop = document.getElementById('codec-applet-backdrop');
-	const openDecoderBtn = document.getElementById('open-decoder-btn');
-	const openEncoderBtn = document.getElementById('open-encoder-btn');
-	const itemDecoder = document.getElementById('item-decoder');
-	const itemEncoder = document.getElementById('item-encoder');
 
 	const runBtn = document.getElementById('codec-run-btn') as HTMLButtonElement | null;
 	const statusText = document.getElementById('codec-status-text');
@@ -456,14 +461,12 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	}
 
 	// --- Maximize / Fullscreen ---
-	let isMaximized = false;
 	const minBtn = document.getElementById('codec-applet-min-btn');
 	const maxBtn = document.getElementById('codec-applet-maximize-btn');
 	const iconMax = document.getElementById('codec-icon-maximize');
 	const iconRestore = document.getElementById('codec-icon-restore');
 
 	function updateMaximizeUi(maximized: boolean) {
-		isMaximized = maximized;
 		codecModal?.classList.toggle('is-maximized', maximized);
 		iconMax?.classList.toggle('hidden', maximized);
 		iconRestore?.classList.toggle('hidden', !maximized);
@@ -497,7 +500,6 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 	maxBtn?.addEventListener('click', toggleMaximize);
 	minBtn?.addEventListener('click', closeCodecModal);
-	codecCloseBtn?.addEventListener('click', closeCodecModal);
 
 	// --- Synchronized Pixel Loupe ---
 	const loupeSrc = document.getElementById('codec-loupe-src');
@@ -1260,6 +1262,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	function closeCodecModal() {
 		if (!codecModal || codecModal.classList.contains('hidden')) return;
 		activeRunId++;
+		isRunning = false;
+		if (runBtn) runBtn.disabled = false;
+		const labelEl = document.getElementById('codec-btn-label');
+		if (labelEl) labelEl.textContent = 'Start';
 		stopPlayback();
 		if (wheelDecayTimer !== null) {
 			window.clearTimeout(wheelDecayTimer);
@@ -1526,7 +1532,6 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 	function stopPlayback() {
 		isPlaying = false;
-		isRunning = false;
 		if (playbackRaf !== null) {
 			cancelAnimationFrame(playbackRaf);
 			playbackRaf = null;
@@ -1822,6 +1827,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	}
 
 	function openCodecModal(defaultPipeline?: 'loopback' | 'encode' | 'decode') {
+		options.onBeforeOpen?.();
 		if (srcVideo) {
 			srcVideo.preload = 'auto';
 			if (srcVideo.readyState === 0) srcVideo.load();
@@ -1836,31 +1842,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		updateLoupePills();
 		window.__pushModalHistory?.('codec-modal', closeCodecModal);
 	}
+	openCodecModalFn = openCodecModal;
 
 	codecCloseBtn?.addEventListener('click', closeCodecModal);
 	codecBackdrop?.addEventListener('click', closeCodecModal);
-
-	openDecoderBtn?.addEventListener('click', (e) => {
-		e.stopPropagation();
-		options.onBeforeOpen?.();
-		openCodecModal('decode');
-	});
-	itemDecoder?.addEventListener('click', (e) => {
-		if ((e.target as HTMLElement)?.closest('button')) return;
-		options.onBeforeOpen?.();
-		openCodecModal('decode');
-	});
-
-	openEncoderBtn?.addEventListener('click', (e) => {
-		e.stopPropagation();
-		options.onBeforeOpen?.();
-		openCodecModal('encode');
-	});
-	itemEncoder?.addEventListener('click', (e) => {
-		if ((e.target as HTMLElement)?.closest('button')) return;
-		options.onBeforeOpen?.();
-		openCodecModal('encode');
-	});
 
 	pipelineSegBtns.forEach((btn) => {
 		btn.onclick = () => {
@@ -2390,10 +2375,12 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				srcVideo?.classList.remove('hidden');
 			}
 		} finally {
-			isRunning = false;
-			if (runBtn) runBtn.disabled = false;
-			const labelEl = document.getElementById('codec-btn-label');
-			if (labelEl) labelEl.textContent = 'Start';
+			if (runId === activeRunId) {
+				isRunning = false;
+				if (runBtn) runBtn.disabled = false;
+				const labelEl = document.getElementById('codec-btn-label');
+				if (labelEl) labelEl.textContent = 'Start';
+			}
 		}
 	}
 
@@ -2405,20 +2392,12 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		document.addEventListener('fullscreenchange', () => {
 			const modal = document.getElementById('codec-applet-modal');
 			if (!modal) return;
-			const inFs = !!document.fullscreenElement;
-			updateMaximizeUi(inFs);
-		});
-
-		document.addEventListener('click', (e) => {
-			const btn = (e.target as HTMLElement)?.closest('#launch-codec-spotlight-btn, [data-open-codec-studio]');
-			if (btn) {
-				e.preventDefault();
-				openCodecModal('loopback');
+			const fsEl = document.fullscreenElement;
+			if (fsEl === modal) {
+				updateMaximizeUi(true);
+			} else if (!fsEl && !modal.classList.contains('hidden')) {
+				updateMaximizeUi(false);
 			}
-		});
-
-		window.addEventListener('open-codec-studio', (e: any) => {
-			openCodecModal(e?.detail?.pipeline || 'loopback');
 		});
 
 		window.addEventListener('keydown', (e) => {
@@ -2467,6 +2446,4 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			}
 		});
 	}
-
-	probeCodecCapabilities();
 }

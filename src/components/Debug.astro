@@ -577,10 +577,52 @@
 
 <script>
 	import { initTelemetry, triggerHeavyTelemetryProbes } from '../lib/telemetry';
-	import { initCodecStudio } from '../lib/codecStudio';
+
+	type CodecPipeline = 'loopback' | 'encode' | 'decode';
+	let codecStudioPromise: Promise<typeof import('../lib/codecStudio')> | null = null;
+	let codecTriggersBound = false;
+
+	async function launchCodecStudioLazy(pipeline: CodecPipeline = 'loopback') {
+		triggerHeavyTelemetryProbes();
+		if (!codecStudioPromise) {
+			codecStudioPromise = import('../lib/codecStudio');
+		}
+		const { openCodecStudio } = await codecStudioPromise;
+		openCodecStudio(pipeline, { onBeforeOpen: triggerHeavyTelemetryProbes });
+	}
+
+	function bindCodecTriggersOnce() {
+		if (codecTriggersBound) return;
+		codecTriggersBound = true;
+
+		document.addEventListener('click', (e) => {
+			const target = e.target as HTMLElement | null;
+			if (!target) return;
+
+			if (target.closest('#open-decoder-btn, #item-decoder')) {
+				e.preventDefault();
+				void launchCodecStudioLazy('decode');
+				return;
+			}
+			if (target.closest('#open-encoder-btn, #item-encoder')) {
+				e.preventDefault();
+				void launchCodecStudioLazy('encode');
+				return;
+			}
+			if (target.closest('[data-open-codec-studio]')) {
+				e.preventDefault();
+				void launchCodecStudioLazy('loopback');
+			}
+		});
+
+		window.addEventListener('open-codec-studio', (e: Event) => {
+			const pipeline = (e as CustomEvent<{ pipeline?: CodecPipeline }>)?.detail?.pipeline || 'loopback';
+			void launchCodecStudioLazy(pipeline);
+		});
+	}
 
 	function bootDebugAndCodec() {
-		initCodecStudio({ onBeforeOpen: triggerHeavyTelemetryProbes });
+		bindCodecTriggersOnce();
 		if ('requestIdleCallback' in window) {
 			(window as any).requestIdleCallback(() => initTelemetry(), { timeout: 2000 });
 		} else {

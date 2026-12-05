@@ -270,7 +270,6 @@
 		let currentOsc: OscillatorNode | null = null;
 		let noiseNode: AudioNode | null = null;
 
-		let activeSignal: 'sine' | 'pink' | 'white' = 'sine';
 		let activeHeroMode: 'waveform' | 'spectrum' | 'spectrogram' = 'spectrum';
 		let activeMode: 'none' | 'left' | 'right' | 'inphase' | 'outphase' | 'tone' | 'sweep' | 'noise' = 'none';
 		let activeNoiseType: 'pink' | 'white' = 'pink';
@@ -713,7 +712,10 @@
 			}
 			try {
 				if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-					alert('Microphone input is not supported in this browser.');
+					if (heroHudMain && heroHudSub) {
+						heroHudMain.textContent = 'Mic Unsupported';
+						heroHudSub.textContent = 'API Unavailable';
+					}
 					return false;
 				}
 				const stream = await navigator.mediaDevices.getUserMedia({
@@ -953,7 +955,6 @@
 				if (activeMode !== 'none' && activeMode !== 'tone') {
 					stopAllAudio();
 				}
-				activeSignal = 'sine';
 				updateFrequencyUI(hz, false);
 				freqSlider.setAttribute('aria-valuenow', String(Math.round(hz)));
 				freqSlider.setAttribute('aria-valuetext', `${Math.round(hz).toLocaleString()} Hz`);
@@ -979,7 +980,6 @@
 					return;
 				}
 
-				activeSignal = 'sine';
 				updateFrequencyUI(targetHz, true);
 				startToneGenerator(targetHz);
 			});
@@ -991,7 +991,6 @@
 				stopAllAudio();
 				return;
 			}
-			activeSignal = 'pink';
 			activeNoiseType = 'pink';
 			startNoiseGenerator('pink');
 		});
@@ -1001,7 +1000,6 @@
 				stopAllAudio();
 				return;
 			}
-			activeSignal = 'white';
 			activeNoiseType = 'white';
 			startNoiseGenerator('white');
 		});
@@ -1011,7 +1009,6 @@
 			const ctx = getAudioContext();
 			stopAllAudio();
 			activeMode = 'tone';
-			activeSignal = 'sine';
 			if (typeof targetHz === 'number') currentToneHz = targetHz;
 
 			spectrumDecayFactor = 1.0;
@@ -1043,7 +1040,6 @@
 			if (activeMode === 'tone') {
 				stopAllAudio();
 			} else {
-				activeSignal = 'sine';
 				updateFrequencyUI(currentToneHz, false);
 				startToneGenerator(currentToneHz);
 			}
@@ -1060,7 +1056,6 @@
 			stopAllAudio();
 			isSweeping = true;
 			activeMode = 'sweep';
-			activeSignal = 'sine';
 			spectrumDecayFactor = 1.0;
 
 			const maxSweepHz = Math.min(20000, Math.floor(ctx.sampleRate * 0.45));
@@ -1108,7 +1103,6 @@
 		// BROADBAND NOISE GENERATOR (Pink / White)
 		function startNoiseGenerator(noiseType?: 'pink' | 'white') {
 			if (noiseType) activeNoiseType = noiseType;
-			activeSignal = activeNoiseType;
 			const ctx = getAudioContext();
 			stopAllAudio();
 			activeMode = 'noise';
@@ -2210,16 +2204,6 @@
 	}
 
 	.audio-test-card .card-summary-left .card-title {
-		font-size: clamp(1.2em, 2.5vw, 1.35em);
-		font-weight: 700;
-		margin: 0;
-		color: rgb(var(--black));
-		display: flex;
-		align-items: center;
-		gap: 0.5em;
-		letter-spacing: -0.01em;
-		border-bottom: none;
-		padding-bottom: 0;
 		white-space: nowrap;
 		flex-shrink: 0;
 	}
@@ -2322,13 +2306,6 @@
 		transform: scale(0.95);
 	}
 
-	.benchmark-desc {
-		font-size: 0.88em;
-		line-height: 1.55;
-		color: rgb(var(--gray-dark));
-		margin: 0 0 1.25em 0;
-	}
-
 	/* TWO-COLUMN WORKBENCH GRID */
 	.audio-workbench-grid {
 		display: grid;
@@ -2389,60 +2366,6 @@
 		font-size: 0.88em;
 		font-weight: 700;
 		color: rgb(var(--black));
-	}
-
-	/* SEGMENTED CONTROL */
-	.segmented-control {
-		display: inline-flex;
-		align-items: center;
-		background: var(--bg-well);
-		border-radius: 8px;
-		padding: 2px;
-		border: 1px solid var(--border-strong);
-		height: 31px;
-		box-sizing: border-box;
-		background-clip: padding-box;
-		isolation: isolate;
-	}
-
-	:global(html[data-theme="dark"]) .segmented-control {
-		background: var(--bg-well);
-	}
-
-	.seg-btn {
-		background: transparent;
-		border: none;
-		color: rgb(var(--gray-dark));
-		font-family: inherit;
-		font-size: 0.78em;
-		font-weight: 700;
-		padding: 0 9px;
-		height: 25px;
-		border-radius: 6px;
-		cursor: pointer;
-		transition: all 0.15s ease;
-		line-height: 1;
-		white-space: nowrap;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		box-sizing: border-box;
-	}
-
-	.seg-btn:hover:not(.active) {
-		color: rgb(var(--black));
-		background: rgba(148, 163, 184, 0.15);
-	}
-
-	:global(html[data-theme="dark"]) .seg-btn:hover:not(.active) {
-		color: #ffffff;
-		background: rgba(255, 255, 255, 0.1);
-	}
-
-	.seg-btn.active {
-		background: var(--accent-fill);
-		color: #ffffff;
-		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
 	}
 
 	/* VISUALIZER STAGE (CANVAS + HORIZONTAL STEREO VU METER) */

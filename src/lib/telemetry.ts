@@ -287,7 +287,6 @@ export function initTelemetry(): void {
 	// --- OpenStreetMap Applet ---
 	let currentMapTheme: 'dark' | 'light' = 'dark';
 	let userOverrodeMapTheme = false;
-	let isMapIframeLoaded = false;
 
 	function setMapTheme(theme: 'dark' | 'light', isUserAction = false) {
 		currentMapTheme = theme;
@@ -1611,8 +1610,8 @@ export function initTelemetry(): void {
 				const openEdgeMapBtn = document.getElementById('open-edge-map-btn') as HTMLButtonElement | null;
 				const itemEdge = document.getElementById('item-edge');
 				const edgeCoords = coloCode ? COLO_COORDS[coloCode] : undefined;
-				const lat = parseFloat(data.latitude);
-				const lon = parseFloat(data.longitude);
+				const lat = parseFloat(String(data.latitude ?? ''));
+				const lon = parseFloat(String(data.longitude ?? ''));
 				if (openEdgeMapBtn && edgeCoords && !isNaN(lat) && !isNaN(lon)) {
 					const openEdgeHandler = (e: Event) => {
 						e.stopPropagation();

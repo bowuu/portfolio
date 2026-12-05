@@ -13,3 +13,15 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+declare module 'occt-import-js' {
+  export interface OcctOptions {
+    locateFile?: (path: string, prefix?: string) => string;
+  }
+  export interface OcctInstance {
+    ReadStepFile(buffer: Uint8Array, params?: unknown): any;
+    ReadIgesFile(buffer: Uint8Array, params?: unknown): any;
+    ReadBrepFile(buffer: Uint8Array, params?: unknown): any;
+  }
+  export default function initOcctImport(options?: OcctOptions): Promise<OcctInstance>;
+}

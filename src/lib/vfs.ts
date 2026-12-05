@@ -1,5 +1,6 @@
 // Virtual File System (VFS) for brobsh
 // Build-time repository snapshot via Vite import.meta.glob
+import { escapeHtml } from './ui';
 
 export interface VFSNode {
 	name: string;
@@ -457,15 +458,6 @@ export function autocompletePath(partial: string, baseCwd: string = currentWorki
 		}
 	}
 	return matches;
-}
-
-function escapeHtml(str: string): string {
-	return str
-		.replace(/&/g, '&amp;')
-		.replace(/</g, '&lt;')
-		.replace(/>/g, '&gt;')
-		.replace(/"/g, '&quot;')
-		.replace(/'/g, '&#039;');
 }
 
 function escapeRegex(str: string): string {

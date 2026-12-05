@@ -988,6 +988,7 @@ export function initAllEasterEggs(): void {
 
 	let bodies: PhysicsBody[] = [];
 	let animId = 0;
+	let zeroGCleanupTimer = 0;
 	let draggedBody: PhysicsBody | null = null;
 	let dragOffsetX = 0;
 	let dragOffsetY = 0;
@@ -997,6 +998,10 @@ export function initAllEasterEggs(): void {
 	function startZeroG() {
 		if (isZeroG) return;
 		closeAllActiveModes();
+		if (zeroGCleanupTimer) {
+			window.clearTimeout(zeroGCleanupTimer);
+			zeroGCleanupTimer = 0;
+		}
 		isZeroG = true;
 		if (zerogHud) {
 			zerogHud.style.display = 'flex';
@@ -1055,7 +1060,10 @@ export function initAllEasterEggs(): void {
 			b.el.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
 			b.el.style.cursor = '';
 		});
-		window.setTimeout(() => {
+		if (zeroGCleanupTimer) window.clearTimeout(zeroGCleanupTimer);
+		zeroGCleanupTimer = window.setTimeout(() => {
+			zeroGCleanupTimer = 0;
+			if (isZeroG) return;
 			bodies.forEach((b) => {
 				b.el.style.transition = '';
 				b.el.style.willChange = '';
@@ -1453,9 +1461,15 @@ export function initAllEasterEggs(): void {
 		isSphereDragging = false;
 	}
 
+	let sphereCleanupTimer = 0;
+
 	function startSphere() {
 		if (isSphere) return;
 		closeAllActiveModes();
+		if (sphereCleanupTimer) {
+			window.clearTimeout(sphereCleanupTimer);
+			sphereCleanupTimer = 0;
+		}
 		isSphere = true;
 		if (sphereHud) {
 			sphereHud.style.display = 'flex';
@@ -1576,7 +1590,10 @@ export function initAllEasterEggs(): void {
 			p.el.style.opacity = '';
 			p.el.style.zIndex = '';
 		});
-		window.setTimeout(() => {
+		if (sphereCleanupTimer) window.clearTimeout(sphereCleanupTimer);
+		sphereCleanupTimer = window.setTimeout(() => {
+			sphereCleanupTimer = 0;
+			if (isSphere) return;
 			spherePoints.forEach((p) => {
 				p.el.style.transition = '';
 				p.el.style.willChange = '';

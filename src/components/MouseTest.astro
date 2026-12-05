@@ -257,7 +257,6 @@
 
 		// Polling State
 		let peakHz = 0;
-		let totalPackets = 0;
 		let eventTimestamps: number[] = [];
 		let intervalHistory: number[] = [];
 		const SPARKLINE_POINTS = 60;
@@ -416,7 +415,6 @@
 
 			for (const evt of events) {
 				const t = (evt.timeStamp && evt.timeStamp > 0) ? evt.timeStamp : now;
-				totalPackets++;
 
 				if (eventTimestamps.length > 0) {
 					const dt = t - eventTimestamps[eventTimestamps.length - 1];
@@ -739,6 +737,9 @@
 			btnZone.addEventListener('pointercancel', onPointerUp);
 			btnZone.addEventListener('contextmenu', (e) => e.preventDefault());
 			btnZone.addEventListener('auxclick', (e) => e.preventDefault());
+			btnZone.addEventListener('mouseup', (e) => {
+				if (e.button === 3 || e.button === 4) e.preventDefault();
+			});
 			btnZone.addEventListener('wheel', onWheel, { passive: false });
 			btnZone.querySelectorAll<SVGGElement>('.mouse-btn[role="button"]').forEach((svgBtn) => {
 				svgBtn.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -773,7 +774,6 @@
 		if (resetBtn) {
 			resetBtn.addEventListener('click', () => {
 				peakHz = 0;
-				totalPackets = 0;
 				eventTimestamps = [];
 				intervalHistory = [];
 				sparklineData = new Array(SPARKLINE_POINTS).fill(0);
@@ -786,6 +786,7 @@
 				reactionState = 'IDLE';
 
 				// Reset buttons & scroll state
+				activePointerBtns.clear();
 				isButtonDown.clear();
 				activeTimers.forEach(t => clearTimeout(t));
 				activeTimers.clear();
@@ -865,82 +866,6 @@
 <style>
 	.input-card {
 		margin-bottom: 2rem;
-	}
-
-	.card-title {
-		font-size: clamp(1.2em, 2.5vw, 1.35em);
-		font-weight: 700;
-		margin: 0;
-		color: rgb(var(--black));
-		display: flex;
-		align-items: center;
-		gap: 0.5em;
-		letter-spacing: -0.01em;
-		border-bottom: none;
-		padding-bottom: 0;
-	}
-
-	.card-icon {
-		color: var(--accent);
-		flex-shrink: 0;
-	}
-
-	.telemetry-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 0.45em;
-		background: var(--bg-control);
-		border: 1px solid var(--border-strong);
-		color: rgb(var(--gray-dark));
-		padding: 0 10px;
-		height: 31px;
-		border-radius: 8px;
-		font-family: inherit;
-		font-size: 0.78em;
-		font-weight: 600;
-		cursor: pointer;
-		transition: all 0.15s ease;
-		line-height: 1;
-		white-space: nowrap;
-		box-sizing: border-box;
-	}
-
-	.telemetry-btn svg {
-		flex-shrink: 0;
-	}
-
-	:global(html[data-theme="dark"]) .telemetry-btn {
-		background: rgba(255, 255, 255, 0.05);
-		color: rgba(255, 255, 255, 0.85);
-	}
-
-	.telemetry-btn:hover {
-		border-color: var(--accent);
-		color: var(--accent);
-		background: rgba(var(--accent-rgb), 0.12);
-		box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.35);
-		transform: translateY(-1px);
-	}
-
-	:global(html[data-theme="dark"]) .telemetry-btn:hover {
-		border-color: var(--accent);
-		color: #ffffff;
-		background: rgba(255, 255, 255, 0.08);
-		box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.35);
-		transform: translateY(-1px);
-	}
-
-	.telemetry-btn:active {
-		transform: translateY(0);
-		box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.3);
-	}
-
-	.benchmark-desc {
-		font-size: 0.88em;
-		line-height: 1.55;
-		color: rgb(var(--gray-dark));
-		margin: 0 0 1.25em 0;
 	}
 
 	/* TWO-COLUMN LAB WORKBENCH */

@@ -1,6 +1,6 @@
 {
   "name": "portfolio",
-  "compatibility_date": "2025-10-08",
+  "compatibility_date": "2026-11-17",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./dist",
@@ -14,7 +14,15 @@
     }
   ],
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
   },
   "upload_source_maps": true
 }

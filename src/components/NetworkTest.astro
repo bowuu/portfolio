@@ -94,41 +94,11 @@
 
 <script>
 	import { COLO_NAMES, getVisitorInfoCached } from '../lib/colo';
+	import { COLO_COORDS } from '../lib/coloCoords';
 	import { escapeHtml } from '../lib/ui';
 
 	let isBenchmarking = false;
 	let benchmarkAbortCtrl: AbortController | null = null;
-
-	const COLO_COORDS: Record<string, { lat: number; lon: number }> = {
-		MIA: { lat: 25.7617, lon: -80.1918 },
-		TPA: { lat: 27.9506, lon: -82.4572 },
-		MCO: { lat: 28.5383, lon: -81.3792 },
-		ATL: { lat: 33.7490, lon: -84.3880 },
-		IAD: { lat: 38.9072, lon: -77.0369 },
-		DCA: { lat: 38.9072, lon: -77.0369 },
-		CLT: { lat: 35.2271, lon: -80.8431 },
-		RDU: { lat: 35.7796, lon: -78.6382 },
-		ORD: { lat: 41.8781, lon: -87.6298 },
-		DFW: { lat: 32.7767, lon: -96.7970 },
-		IAH: { lat: 29.7604, lon: -95.3698 },
-		DEN: { lat: 39.7392, lon: -104.9903 },
-		PHX: { lat: 33.4484, lon: -112.0740 },
-		LAX: { lat: 34.0522, lon: -118.2437 },
-		SFO: { lat: 37.7749, lon: -122.4194 },
-		SJC: { lat: 37.3382, lon: -121.8863 },
-		SEA: { lat: 47.6062, lon: -122.3321 },
-		PDX: { lat: 45.5152, lon: -122.6784 },
-		EWR: { lat: 40.7357, lon: -74.1724 },
-		JFK: { lat: 40.7128, lon: -74.0060 },
-		BOS: { lat: 42.3601, lon: -71.0589 },
-		YYZ: { lat: 43.6532, lon: -79.3832 },
-		LHR: { lat: 51.5074, lon: -0.1278 },
-		FRA: { lat: 50.1109, lon: 8.6821 },
-		AMS: { lat: 52.3676, lon: 4.9041 },
-		NRT: { lat: 35.6762, lon: 139.6503 },
-		SIN: { lat: 1.3521, lon: 103.8198 },
-		SYD: { lat: -33.8688, lon: 151.2093 },
-	};
 
 	let clientLat = 0;
 	let clientLon = 0;
@@ -662,7 +632,7 @@
 			let fiberRttMs = '0';
 			const coloCoord = detectedColo ? COLO_COORDS[detectedColo] : undefined;
 			if (coloCoord && clientLat && clientLon) {
-				distanceKm = getGreatCircleDistance(clientLat, clientLon, coloCoord.lat, coloCoord.lon);
+				distanceKm = getGreatCircleDistance(clientLat, clientLon, coloCoord[0], coloCoord[1]);
 				fiberRttMs = Math.max(0.1, (2 * distanceKm) / 204).toFixed(1);
 			}
 
@@ -715,53 +685,6 @@
 		margin-top: 2.2em;
 	}
 
-	.card-title {
-		font-size: clamp(1.2em, 2.5vw, 1.35em);
-		font-weight: 700;
-		margin: 0;
-		color: rgb(var(--black));
-		display: flex;
-		align-items: center;
-		gap: 0.5em;
-		letter-spacing: -0.01em;
-		border-bottom: none;
-		padding-bottom: 0;
-	}
-
-	.card-icon {
-		color: var(--accent);
-		flex-shrink: 0;
-	}
-
-	.benchmark-desc {
-		font-size: 0.88em;
-		line-height: 1.55;
-		color: rgb(var(--gray-dark));
-		margin: 0 0 1.25em 0;
-	}
-
-	/* BENCHMARK BUTTON */
-	.benchmark-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 0.5em;
-		background: var(--accent-fill);
-		color: #ffffff;
-		border: 1px solid transparent;
-		padding: 0 1.1em;
-		height: 31px;
-		border-radius: 8px;
-		font-family: inherit;
-		font-size: 0.82em;
-		font-weight: 600;
-		line-height: 1;
-		cursor: pointer;
-		transition: all 0.15s ease;
-		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-		box-sizing: border-box;
-		white-space: nowrap;
-	}
 	#run-speedtest-btn {
 		width: 104px;
 		min-width: 104px;
@@ -772,25 +695,6 @@
 		display: inline-block;
 		text-align: center;
 		min-width: 34px;
-	}
-	.benchmark-btn:hover:not(:disabled) {
-		background: #ff6b18;
-		border-color: rgba(255, 255, 255, 0.4);
-		transform: translateY(-1.5px);
-		box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.75), 0 2px 8px rgba(0, 0, 0, 0.35);
-		color: #ffffff;
-	}
-	.benchmark-btn:active:not(:disabled) {
-		transform: translateY(0);
-		box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.5);
-	}
-	.benchmark-btn:disabled {
-		opacity: 0.6;
-		cursor: not-allowed;
-		transform: none;
-	}
-	.play-icon {
-		flex-shrink: 0;
 	}
 
 	/* TILES GRID */

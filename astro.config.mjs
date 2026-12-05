@@ -26,6 +26,7 @@ process.env.PUBLIC_GIT_COMMIT_SHORT_HASH = gitCommitShortHash;
 // https://astro.build/config
 export default defineConfig({
   site: "https://brob.uk",
+  session: false,
   integrations: [sitemap()],
   adapter: cloudflare({
     imageService: "passthrough",

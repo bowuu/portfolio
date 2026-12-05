@@ -347,13 +347,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 						target.isContentEditable)
 			);
 			const kbEl = document.getElementById('keyboard-lab');
-			const isTestingKeyboard = Boolean(
-				kbEl &&
-					(kbEl.contains(target) ||
-						(isSectionOpen(kbEl) &&
-							kbEl.getBoundingClientRect().top < window.innerHeight &&
-							kbEl.getBoundingClientRect().bottom > 0))
-			);
+			const isTestingKeyboard = Boolean(kbEl && kbEl.contains(target));
 
 			if ((e.code === 'Backquote' || e.key === '`' || e.key === '~') && !isTypingField && !isTestingKeyboard) {
 				e.preventDefault();

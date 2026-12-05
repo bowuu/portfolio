@@ -845,6 +845,21 @@
 	.t-val.ip-val {
 		color: rgb(var(--black));
 		font-weight: 700;
+		font-size: 0.85em;
+		white-space: nowrap;
+	}
+	:global(.ip-val.ip-toggleable) {
+		cursor: pointer;
+		border-bottom: 1px dotted rgba(var(--accent-rgb), 0.5);
+		transition: color 0.15s ease, border-color 0.15s ease;
+	}
+	:global(.ip-val.ip-toggleable:hover) {
+		color: var(--accent-text);
+		border-bottom-color: var(--accent-text);
+	}
+	:global(.ip-val.ip-expanded) {
+		white-space: normal;
+		word-break: break-all;
 	}
 
 	/* PUBLIC IP DUAL-STACK */
@@ -857,12 +872,12 @@
 	.ip-line {
 		display: flex;
 		align-items: baseline;
-		gap: 0.45em;
+		gap: 0.35em;
 		line-height: 1.45;
-		word-break: break-all;
+		min-width: 0;
 	}
 	.ip-tag {
-		font-size: 0.76em;
+		font-size: 0.72em;
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -870,7 +885,7 @@
 		flex-shrink: 0;
 		user-select: none;
 		-webkit-user-select: none;
-		min-width: 36px;
+		min-width: 32px;
 	}
 	:global(.ip-disabled) {
 		color: rgb(var(--gray)) !important;

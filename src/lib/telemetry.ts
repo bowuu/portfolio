@@ -219,21 +219,69 @@ export function initTelemetry(): void {
 	// --- Dual-stack IP rendering ---
 	let currentIpv4 = '';
 	let currentIpv6 = '';
+	let isIpv6Expanded = false;
+
+	function formatCompactIpv6(addr: string): string {
+		if (addr.length <= 18) return addr;
+		const parts = addr.split(':').filter(Boolean);
+		if (parts.length >= 4) {
+			return `${parts[0]}:${parts[1]}:…:${parts[parts.length - 1]}`;
+		}
+		return `${addr.slice(0, 10)}…${addr.slice(-5)}`;
+	}
 
 	function renderIpDisplay() {
 		if (ipv4El) ipv4El.textContent = currentIpv4 || 'Detecting...';
 		if (ipv6El) {
 			if (currentIpv6 === 'none') {
+				ipv6El.classList.remove('ip-toggleable', 'ip-expanded');
+				ipv6El.removeAttribute('title');
+				ipv6El.removeAttribute('role');
+				ipv6El.removeAttribute('tabindex');
 				ipv6El.innerHTML = '<span class="ip-disabled">No IPv6 detected</span>';
 			} else if (!currentIpv6) {
+				ipv6El.classList.remove('ip-toggleable', 'ip-expanded');
+				ipv6El.removeAttribute('title');
+				ipv6El.removeAttribute('role');
+				ipv6El.removeAttribute('tabindex');
 				ipv6El.textContent = 'Detecting...';
 			} else {
-				ipv6El.textContent = currentIpv6;
+				const needsCompact = currentIpv6.length > 18;
+				ipv6El.classList.toggle('ip-toggleable', needsCompact);
+				ipv6El.classList.toggle('ip-expanded', needsCompact && isIpv6Expanded);
+				if (needsCompact) {
+					ipv6El.textContent = isIpv6Expanded ? currentIpv6 : formatCompactIpv6(currentIpv6);
+					ipv6El.title = isIpv6Expanded
+						? `${currentIpv6} (Click to collapse)`
+						: `${currentIpv6} (Click to show full IPv6)`;
+					ipv6El.setAttribute('role', 'button');
+					ipv6El.setAttribute('tabindex', '0');
+				} else {
+					ipv6El.textContent = currentIpv6;
+					ipv6El.removeAttribute('title');
+					ipv6El.removeAttribute('role');
+					ipv6El.removeAttribute('tabindex');
+				}
 			}
 		}
 		if (legacyIpEl) {
 			legacyIpEl.textContent = currentIpv4 || (currentIpv6 !== 'none' ? currentIpv6 : '') || 'Detected at edge';
 		}
+	}
+
+	if (ipv6El) {
+		const toggleIpv6 = () => {
+			if (!currentIpv6 || currentIpv6 === 'none' || currentIpv6.length <= 18) return;
+			isIpv6Expanded = !isIpv6Expanded;
+			renderIpDisplay();
+		};
+		ipv6El.addEventListener('click', toggleIpv6);
+		ipv6El.addEventListener('keydown', (e) => {
+			if (e.key === 'Enter' || e.key === ' ') {
+				e.preventDefault();
+				toggleIpv6();
+			}
+		});
 	}
 
 	// --- OpenStreetMap Applet ---

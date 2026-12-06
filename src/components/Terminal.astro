@@ -10,18 +10,19 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 	<div class="terminal-window" id="terminal-window" role="dialog" aria-modal="true" aria-label="Terminal Console">
 		<!-- LINUX-STYLE TERMINAL TITLEBAR -->
 		<div class="terminal-header">
-			<!-- Left: prompt icon + visual effect toggles (blur & transparency) -->
+			<!-- Left: prompt icon + visual effect toggles & terminal actions -->
 			<div class="terminal-header-meta">
 				<svg class="term-title-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 					<polyline points="4 17 10 11 4 5"></polyline>
 					<line x1="12" y1="19" x2="20" y2="19"></line>
 				</svg>
-				<button class="wm-btn wm-fx active" id="term-blur-btn" type="button" title="Toggle background blur ('blur')" aria-label="Toggle background blur">
+				<span class="term-toolbar-sep" aria-hidden="true"></span>
+				<button class="wm-btn wm-fx wm-toggle active" id="term-blur-btn" type="button" aria-pressed="true" title="Toggle background blur ('blur')" aria-label="Toggle background blur">
 					<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
 						<path d="M8 1.5 C8 1.5 3.5 6.8 3.5 10.5 A4.5 4.5 0 0 0 12.5 10.5 C12.5 6.8 8 1.5 8 1.5 Z"/>
 					</svg>
 				</button>
-				<button class="wm-btn wm-fx active" id="term-trans-btn" type="button" title="Toggle terminal transparency ('transparency')" aria-label="Toggle terminal transparency">
+				<button class="wm-btn wm-fx wm-toggle active" id="term-trans-btn" type="button" aria-pressed="true" title="Toggle terminal transparency ('transparency')" aria-label="Toggle terminal transparency">
 					<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor">
 						<defs>
 							<clipPath id="term-trans-clip">
@@ -37,12 +38,13 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 						</g>
 					</svg>
 				</button>
-				<button class="wm-btn wm-fx active" id="term-clear-btn" type="button" title="Clear terminal screen ('clear')" aria-label="Clear terminal screen">
+				<span class="term-toolbar-sep" aria-hidden="true"></span>
+				<button class="wm-btn wm-fx" id="term-clear-btn" type="button" title="Clear terminal screen ('clear')" aria-label="Clear terminal screen">
 					<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
 						<path fill-rule="evenodd" clip-rule="evenodd" d="M6 2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1h3.25a.75.75 0 0 1 0 1.5H12.5v7.75A1.75 1.75 0 0 1 10.75 15h-5.5A1.75 1.75 0 0 1 3.5 13.25V4.5H2.75a.75.75 0 0 1 0-1.5H6V2zm1.25.5v.5h1.5V2.5h-1.5zM5 4.5v8.75c0 .138.112.25.25.25h5.5a.25.25 0 0 0 .25-.25V4.5H5zM6.75 6.5a.75.75 0 0 1 .75.75v4a.75.75 0 0 1-1.5 0v-4a.75.75 0 0 1 .75-.75zm3.25.75a.75.75 0 0 0-1.5 0v4a.75.75 0 0 0 1.5 0v-4z"/>
 					</svg>
 				</button>
-				<button class="wm-btn wm-fx active" id="term-help-btn" type="button" title="Show command help ('help')" aria-label="Show command help">
+				<button class="wm-btn wm-fx" id="term-help-btn" type="button" title="Show command help ('help')" aria-label="Show command help">
 					<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor">
 						<path fill-rule="evenodd" d="M4.475 5.458c-.284 0-.514-.237-.47-.517C4.28 3.24 5.576 2 7.825 2c2.25 0 3.767 1.36 3.767 3.215 0 1.344-.665 2.288-1.79 2.973-1.1.659-1.414 1.118-1.414 2.01v.06a.5.5 0 0 1-.5.5h-.77a.5.5 0 0 1-.5-.495l-.003-.205c0-1.282.635-1.892 1.705-2.545.92-.556 1.39-1.127 1.39-1.998 0-1.127-.92-1.952-2.185-1.952-1.266 0-2.072.825-2.222 1.952a.494.494 0 0 1-.493.458h-.735zM8 14a1.15 1.15 0 1 0 0-2.3 1.15 1.15 0 0 0 0 2.3z"/>
 					</svg>
@@ -257,10 +259,12 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 		function updateVisualButtons() {
 			if (blurBtn) {
 				blurBtn.classList.toggle('active', isBlurEnabled);
+				blurBtn.setAttribute('aria-pressed', String(isBlurEnabled));
 				blurBtn.title = isBlurEnabled ? "Background blur: ON (click or type 'blur off')" : "Background blur: OFF (click or type 'blur on')";
 			}
 			if (transBtn) {
 				transBtn.classList.toggle('active', isTransparent);
+				transBtn.setAttribute('aria-pressed', String(isTransparent));
 				transBtn.title = isTransparent ? "Terminal transparency: ON (click or type 'transparency off')" : "Terminal transparency: OFF (click or type 'transparency on')";
 			}
 		}
@@ -2041,7 +2045,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 	.terminal-header-meta {
 		display: flex;
 		align-items: center;
-		gap: 0.35em;
+		gap: 0.2em;
 		min-width: 130px;
 		flex-shrink: 0;
 		z-index: 2;
@@ -2050,7 +2054,15 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 	.term-title-icon {
 		color: #22c55e;
 		flex-shrink: 0;
-		margin-right: 2px;
+		margin-right: 1px;
+	}
+
+	.term-toolbar-sep {
+		width: 1px;
+		height: 14px;
+		background: rgba(255, 255, 255, 0.14);
+		margin: 0 3px;
+		flex-shrink: 0;
 	}
 
 	/* Center: session title */
@@ -2113,49 +2125,70 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 	}
 
 	.wm-fx {
-		width: 22px;
+		position: relative;
+		width: 24px;
 		height: 22px;
 		border-radius: 4px;
-		border: 1px solid rgba(192, 132, 252, 0.45);
-		background: rgba(192, 132, 252, 0.18);
-		color: #c084fc;
-		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+		border: none;
+		background: transparent;
+		color: #c8d1de;
+		box-shadow: none;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		padding: 0;
 		box-sizing: border-box;
-		transition: all 0.15s ease;
+		transition: background 0.12s ease, color 0.12s ease, transform 0.12s ease;
 	}
 
 	.wm-fx svg {
 		display: block;
 		margin: 0 auto;
 		flex-shrink: 0;
-		transition: transform 0.15s ease;
+		transition: transform 0.12s ease;
 	}
 
-	.wm-fx:not(.active) {
-		color: rgba(192, 132, 252, 0.70);
-		background: rgba(192, 132, 252, 0.08);
-		border-color: rgba(192, 132, 252, 0.24);
-		box-shadow: none;
+	.wm-fx.wm-toggle::after {
+		content: "";
+		position: absolute;
+		left: 50%;
+		bottom: 1px;
+		width: 10px;
+		height: 2px;
+		border-radius: 999px;
+		background: #cbd5e1;
+		transform: translateX(-50%) scaleX(0);
+		opacity: 0;
+		transition: transform 0.15s ease, opacity 0.15s ease;
+		pointer-events: none;
+	}
+
+	.wm-fx.wm-toggle.active::after {
+		transform: translateX(-50%) scaleX(1);
+		opacity: 0.85;
+	}
+
+	.wm-fx.wm-toggle:not(.active) {
+		color: #5e6a7c;
 	}
 
 	.wm-fx:hover {
-		color: #e9d5ff;
-		background: rgba(192, 132, 252, 0.28);
-		border-color: rgba(192, 132, 252, 0.60);
+		color: #f1f5f9;
+		background: rgba(255, 255, 255, 0.10);
+	}
+
+	.wm-fx.wm-toggle:not(.active):hover {
+		color: #cbd5e1;
+		background: rgba(255, 255, 255, 0.08);
 	}
 
 	.wm-fx:hover svg {
-		transform: scale(1.08);
+		transform: scale(1.06);
 	}
 
-	.wm-fx.active:hover {
-		color: #ffffff;
-		background: rgba(192, 132, 252, 0.35);
-		border-color: rgba(192, 132, 252, 0.75);
+	.wm-fx:focus-visible {
+		outline: 1.5px solid #cbd5e1;
+		outline-offset: 1px;
 	}
 
 	.wm-fx:active {

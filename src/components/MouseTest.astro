@@ -894,9 +894,14 @@
 		box-sizing: border-box;
 		height: 100%;
 		min-width: 0;
+		transition: border-color 0.15s ease, box-shadow 0.15s ease;
 	}
 	:global(html[data-theme="dark"]) .lab-col {
 		background: var(--bg-panel);
+	}
+	.lab-col:hover {
+		border-color: var(--panel-hover-border);
+		box-shadow: var(--panel-hover-shadow);
 	}
 
 	.col-head {
@@ -1220,9 +1225,13 @@
 		overflow: hidden;
 		width: 100%;
 		min-width: 0;
+		transition: border-color 0.15s ease;
 	}
 	:global(html[data-theme="dark"]) .metric-mini {
 		background: var(--bg-control);
+	}
+	.metric-mini:hover {
+		border-color: rgba(var(--accent-rgb), 0.36);
 	}
 
 	.m-label {

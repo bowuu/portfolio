@@ -2336,10 +2336,16 @@
 		min-height: 0;
 		box-sizing: border-box;
 		background-clip: padding-box;
+		transition: border-color 0.15s ease, box-shadow 0.15s ease;
 	}
 
 	:global(html[data-theme="dark"]) .audio-col {
 		background: var(--bg-panel);
+	}
+
+	.audio-col:not(.controls-col):hover {
+		border-color: var(--panel-hover-border);
+		box-shadow: var(--panel-hover-shadow);
 	}
 
 	.col-head {
@@ -2647,6 +2653,7 @@
 	.audio-col.controls-col {
 		background: transparent;
 		border: none;
+		box-shadow: none;
 		padding: 0;
 		gap: 0.9em;
 	}
@@ -2664,10 +2671,16 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.7em;
+		transition: border-color 0.15s ease, box-shadow 0.15s ease;
 	}
 
 	:global(html[data-theme="dark"]) .control-group {
 		background: var(--bg-panel);
+	}
+
+	.control-group:hover {
+		border-color: var(--panel-hover-border);
+		box-shadow: var(--panel-hover-shadow);
 	}
 
 	.group-header {

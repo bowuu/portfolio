@@ -1258,10 +1258,16 @@
 		flex-direction: column;
 		justify-content: space-between;
 		min-height: 92px;
+		transition: border-color 0.15s ease, box-shadow 0.15s ease;
 	}
 
 	:global(html[data-theme="dark"]) .hud-item {
 		background: var(--bg-panel);
+	}
+
+	.hud-item:hover {
+		border-color: var(--panel-hover-border);
+		box-shadow: var(--panel-hover-shadow);
 	}
 
 	.hud-label {

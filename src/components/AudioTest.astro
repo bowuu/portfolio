@@ -1198,6 +1198,13 @@
 			const buf = await loadVoiceBuffer(mode);
 			if (myToken !== playToken || activeMode !== mode) return;
 
+			const voiceCtx = getAudioContext();
+			const sessionEnv = voiceCtx.createGain();
+			sessionEnv.gain.setValueAtTime(0.0001, voiceCtx.currentTime);
+			sessionEnv.gain.linearRampToValueAtTime(1.0, voiceCtx.currentTime + 0.01);
+			sessionEnv.connect(audioBus || masterGain!);
+			activeEnvGain = sessionEnv;
+
 			function playVoiceClip() {
 				if (myToken !== playToken || activeMode !== mode || !masterGain) return;
 				const c = getAudioContext();
@@ -1237,7 +1244,7 @@
 						rightG.connect(merger, 0, 1);
 					}
 
-					merger.connect(audioBus || masterGain);
+					merger.connect(sessionEnv);
 					source.start();
 					currentSourceNode = source;
 
@@ -1247,12 +1254,6 @@
 						}
 					};
 				} else {
-					const env = c.createGain();
-					env.gain.setValueAtTime(0.0001, c.currentTime);
-					env.gain.linearRampToValueAtTime(1.0, c.currentTime + 0.01);
-					env.connect(audioBus || masterGain);
-					activeEnvGain = env;
-
 					const osc = c.createOscillator();
 					osc.type = 'sine';
 					osc.frequency.setValueAtTime(1000, c.currentTime);
@@ -1278,7 +1279,7 @@
 						leftG.connect(merger, 0, 0);
 						rightG.connect(merger, 0, 1);
 					}
-					merger.connect(env);
+					merger.connect(sessionEnv);
 					osc.start();
 					currentOsc = osc;
 				}
@@ -1481,6 +1482,59 @@
 		}
 
 		// -------------------------------------------------------------
+		// Shared log-frequency grid & collision-free axis labels (Spectrum & Spectrogram)
+		function drawHeroFreqGridAndLabels(
+			w: number,
+			bottomY: number,
+			labelY: number,
+			dpr: number,
+			isDark: boolean,
+			freqToX: (hz: number) => number
+		) {
+			if (!heroCtx) return;
+			heroCtx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.14)';
+			heroCtx.lineWidth = 1;
+			heroCtx.setLineDash([2, 4]);
+			[100, 1000, 10000].forEach((hz) => {
+				const x = freqToX(hz);
+				heroCtx.beginPath();
+				heroCtx.moveTo(x, 0);
+				heroCtx.lineTo(x, bottomY);
+				heroCtx.stroke();
+			});
+			heroCtx.setLineDash([]);
+
+			const fontSize = Math.round(9.5 * dpr);
+			heroCtx.font = `${fontSize}px monospace`;
+			heroCtx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.68)' : 'rgba(15, 23, 42, 0.74)';
+
+			const x10k = freqToX(10000);
+			const x20kRight = w - 6 * dpr;
+			const w20k = heroCtx.measureText('20 kHz').width;
+			const w10k = heroCtx.measureText('10 kHz').width;
+			const w1k = heroCtx.measureText('1 kHz').width;
+			const minGap = 8 * dpr;
+			const x20kLeft = x20kRight - w20k;
+
+			heroCtx.textAlign = 'left';
+			heroCtx.fillText('20 Hz', 6 * dpr, labelY);
+
+			heroCtx.textAlign = 'center';
+			heroCtx.fillText('100 Hz', freqToX(100), labelY);
+			const x1kCenter = freqToX(1000);
+			heroCtx.fillText('1 kHz', x1kCenter, labelY);
+
+			const tenKRight = x10k - 4 * dpr;
+			if (tenKRight <= x20kLeft - minGap && tenKRight - w10k >= x1kCenter + w1k / 2 + minGap) {
+				heroCtx.textAlign = 'right';
+				heroCtx.fillText('10 kHz', tenKRight, labelY);
+			}
+
+			heroCtx.textAlign = 'right';
+			heroCtx.fillText('20 kHz', x20kRight, labelY);
+		}
+
+		// -------------------------------------------------------------
 		// VISUALIZER 2: 4096-POINT FFT SPECTRUM ANALYSER
 		// -------------------------------------------------------------
 		function renderSpectrumScope() {
@@ -1517,34 +1571,7 @@
 			heroCtx.lineTo(w, bottomY);
 			heroCtx.stroke();
 
-			// Landmark grid lines: 100 Hz, 1 kHz, 10 kHz
-			heroCtx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.14)';
-			heroCtx.lineWidth = 1;
-			heroCtx.setLineDash([2, 4]);
-			[100, 1000, 10000].forEach((hz) => {
-				const x = freqToX(hz);
-				heroCtx.beginPath();
-				heroCtx.moveTo(x, 0);
-				heroCtx.lineTo(x, bottomY);
-				heroCtx.stroke();
-			});
-			heroCtx.setLineDash([]);
-
-			// Frequency labels matching Spectrogram (20 Hz, 100 Hz, 1 kHz, 10 kHz, 20 kHz)
-			const fontSize = Math.round(9.5 * dpr);
-			heroCtx.font = `${fontSize}px monospace`;
-			heroCtx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.68)' : 'rgba(15, 23, 42, 0.74)';
-
-			heroCtx.textAlign = 'left';
-			heroCtx.fillText('20 Hz', 6 * dpr, labelY);
-
-			heroCtx.textAlign = 'center';
-			heroCtx.fillText('100 Hz', freqToX(100), labelY);
-			heroCtx.fillText('1 kHz', freqToX(1000), labelY);
-
-			heroCtx.textAlign = 'right';
-			heroCtx.fillText('10 kHz', freqToX(10000) - 4 * dpr, labelY);
-			heroCtx.fillText('20 kHz', w - 6 * dpr, labelY);
+			drawHeroFreqGridAndLabels(w, bottomY, labelY, dpr, isDark, freqToX);
 
 			// Horizontal dB guide lines
 			heroCtx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.09)';
@@ -1795,34 +1822,7 @@
 			heroCtx.lineTo(w, bottomY);
 			heroCtx.stroke();
 
-			// Vertical grid lines (100 Hz, 1 kHz, 10 kHz)
-			heroCtx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.14)';
-			heroCtx.lineWidth = 1;
-			heroCtx.setLineDash([2, 4]);
-			[100, 1000, 10000].forEach((hz) => {
-				const x = freqToX(hz);
-				heroCtx.beginPath();
-				heroCtx.moveTo(x, 0);
-				heroCtx.lineTo(x, bottomY);
-				heroCtx.stroke();
-			});
-			heroCtx.setLineDash([]);
-
-			// Frequency labels matching Frequency Generator (20 Hz, 100 Hz, 1 kHz, 10 kHz, 20 kHz)
-			const fontSize = Math.round(9.5 * dpr);
-			heroCtx.font = `${fontSize}px monospace`;
-			heroCtx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.68)' : 'rgba(15, 23, 42, 0.74)';
-
-			heroCtx.textAlign = 'left';
-			heroCtx.fillText('20 Hz', 6 * dpr, labelY);
-
-			heroCtx.textAlign = 'center';
-			heroCtx.fillText('100 Hz', freqToX(100), labelY);
-			heroCtx.fillText('1 kHz', freqToX(1000), labelY);
-
-			heroCtx.textAlign = 'right';
-			heroCtx.fillText('10 kHz', freqToX(10000) - 4 * dpr, labelY);
-			heroCtx.fillText('20 kHz', w - 6 * dpr, labelY);
+			drawHeroFreqGridAndLabels(w, bottomY, labelY, dpr, isDark, freqToX);
 
 			// Tuning target cursor
 			if (activeMode === 'tone' || activeMode === 'sweep') {

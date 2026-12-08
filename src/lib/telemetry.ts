@@ -1,8 +1,8 @@
 // src/lib/telemetry.ts
 // Real-time client-side hardware, display, media, GPU & Cloudflare edge telemetry inspector
 
-import { escapeHtml, isSectionOpen, openModalFocus, closeModalFocus } from './ui';
-import { COLO_NAMES, getVisitorInfoCached } from './colo';
+import { escapeHtml, isSectionOpen, openModalFocus, closeModalFocus, requestElementFullscreen, exitAnyFullscreen } from './ui';
+import { COLO_NAMES, getVisitorInfoCached, haversineKm } from './colo';
 import { COLO_COORDS } from './coloCoords';
 
 declare global {
@@ -328,16 +328,6 @@ export function initTelemetry(): void {
 	let leafletLayerGroup: any = null;
 	let leafletPromise: Promise<any> | null = null;
 
-	function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-		const R = 6371;
-		const dLat = ((lat2 - lat1) * Math.PI) / 180;
-		const dLon = ((lon2 - lon1) * Math.PI) / 180;
-		const a =
-			Math.sin(dLat / 2) ** 2 +
-			Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
-		return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-	}
-
 	function ensureLeaflet(): Promise<typeof import('leaflet')> {
 		if (!leafletPromise) {
 			leafletPromise = Promise.all([
@@ -485,19 +475,11 @@ export function initTelemetry(): void {
 		const currentlyMaximized = !!document.fullscreenElement || modal.classList.contains('is-maximized');
 		const target = !currentlyMaximized;
 		if (target) {
-			if (modal.requestFullscreen) {
-				modal.requestFullscreen().catch(() => updateMapMaximizeUi(true));
-			} else if ((modal as any).webkitRequestFullscreen) {
-				(modal as any).webkitRequestFullscreen();
-				updateMapMaximizeUi(true);
-			} else {
-				updateMapMaximizeUi(true);
-			}
+			void requestElementFullscreen(modal).then((entered) => {
+				if (!entered) updateMapMaximizeUi(true);
+			});
 		} else {
-			if (document.fullscreenElement) {
-				if (document.exitFullscreen) document.exitFullscreen().catch(() => updateMapMaximizeUi(false));
-				else if ((document as any).webkitExitFullscreen) (document as any).webkitExitFullscreen();
-			}
+			void exitAnyFullscreen();
 			updateMapMaximizeUi(false);
 		}
 	}
@@ -506,10 +488,7 @@ export function initTelemetry(): void {
 		const modal = document.getElementById('map-applet-modal');
 		if (!modal || modal.classList.contains('hidden')) return;
 		if (document.fullscreenElement === modal) {
-			try {
-				if (document.exitFullscreen) document.exitFullscreen();
-				else if ((document as any).webkitExitFullscreen) (document as any).webkitExitFullscreen();
-			} catch { /* ignore */ }
+			void exitAnyFullscreen();
 		}
 		updateMapMaximizeUi(false);
 		closeModalFocus(modal);
@@ -890,6 +869,8 @@ export function initTelemetry(): void {
 		let peakHz = 0;
 		let isAdaptiveVRR = false;
 		let isProbing = false;
+		let settledBurstCount = 0;
+		const totalRateCounts: Record<number, number> = {};
 
 		function updateDisplay() {
 			if (!refreshEl) return;
@@ -902,6 +883,7 @@ export function initTelemetry(): void {
 		function processDeltas(deltas: number[]) {
 			const valid = deltas.filter((d) => d >= 1.6 && d <= 45);
 			if (valid.length < 4) return;
+			settledBurstCount++;
 
 			const bucketCounts: Record<number, number> = {};
 			for (const std of STANDARD_RATES) bucketCounts[std] = 0;
@@ -913,6 +895,7 @@ export function initTelemetry(): void {
 					const tol = nominal * 0.12;
 					if (Math.abs(d - nominal) <= tol || Math.abs(instHz - std) <= 5) {
 						bucketCounts[std]++;
+						totalRateCounts[std] = (totalRateCounts[std] || 0) + 1;
 						break;
 					}
 				}
@@ -920,7 +903,7 @@ export function initTelemetry(): void {
 
 			const detectedRates: number[] = [];
 			for (const std of STANDARD_RATES) {
-				if (bucketCounts[std] >= 3) detectedRates.push(std);
+				if (bucketCounts[std] >= 4) detectedRates.push(std);
 			}
 
 			if (detectedRates.length === 0) {
@@ -937,15 +920,22 @@ export function initTelemetry(): void {
 			}
 
 			const maxRate = Math.max(...detectedRates);
-			if (!baselineHz) baselineHz = detectedRates[0] || 60;
 			if (maxRate > peakHz) peakHz = maxRate;
 
-			if (
-				(detectedRates.length > 1 && detectedRates.some((r) => r > 60) && detectedRates.some((r) => r <= 60)) ||
-				(peakHz > baselineHz && baselineHz <= 60)
-			) {
-				isAdaptiveVRR = true;
+			// Determine dominant rate across bursts rather than locking permanently on startup jitter
+			let dominantRate = detectedRates[0] || 60;
+			let dominantHits = -1;
+			for (const [rateStr, hits] of Object.entries(totalRateCounts)) {
+				if (hits > dominantHits) {
+					dominantHits = hits;
+					dominantRate = Number(rateStr);
+				}
 			}
+			baselineHz = dominantRate || peakHz || 60;
+
+			const hasIntraBurstVrr = detectedRates.length > 1 && detectedRates.some((r) => r > 60) && detectedRates.some((r) => r <= 60);
+			const hasSettledSwitching = settledBurstCount > 1 && peakHz > baselineHz && baselineHz <= 60 && (totalRateCounts[60] || 0) >= 8;
+			isAdaptiveVRR = hasIntraBurstVrr || hasSettledSwitching;
 
 			updateDisplay();
 		}
@@ -1270,7 +1260,7 @@ export function initTelemetry(): void {
 					try {
 						const res = await navigator.mediaCapabilities.decodingInfo(cfg as any);
 						if (res.supported) {
-							if (res.powerEfficient || (c.name === 'HEVC' && isFirefox)) {
+							if (res.powerEfficient) {
 								isHw = true;
 								hasExplicitSwOnly = false;
 								break;
@@ -1301,31 +1291,6 @@ export function initTelemetry(): void {
 							}
 						}
 					} catch {}
-				}
-			}
-
-			if (!isHw && c.name === 'HEVC' && isFirefox) {
-				const hasMseHevc =
-					typeof MediaSource !== 'undefined' &&
-					(MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L120.90"') ||
-						MediaSource.isTypeSupported('video/mp4; codecs="hev1.1.6.L120.90"') ||
-						MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L93.B0"') ||
-						MediaSource.isTypeSupported('video/mp4; codecs="hvc1"'));
-				const hasHtml5Hevc = (() => {
-					try {
-						const v = document.createElement('video');
-						return !!(
-							v.canPlayType('video/mp4; codecs="hvc1.1.6.L120.90"') ||
-							v.canPlayType('video/mp4; codecs="hev1.1.6.L120.90"') ||
-							v.canPlayType('video/mp4; codecs="hvc1"')
-						);
-					} catch {
-						return false;
-					}
-				})();
-				if (hasMseHevc || hasHtml5Hevc) {
-					isHw = true;
-					hasExplicitSwOnly = false;
 				}
 			}
 

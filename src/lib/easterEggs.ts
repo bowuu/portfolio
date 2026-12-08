@@ -2873,20 +2873,18 @@ export function initAllEasterEggs(): void {
 			if (e.key === 'Escape' || e.key === 'Esc') {
 				let handled = false;
 				const waferModal = document.getElementById('wafer-modal');
+				const activeExtras = document.getElementById('lab-extras-modal');
 				if (waferModal && !waferModal.classList.contains('hidden')) {
 					window.__closeWaferMap?.();
 					handled = true;
-				}
-				if (isMultiplier) {
+				} else if (isMultiplier) {
 					closeMultiplier();
 					handled = true;
-				}
-				if (isZeroG || isTilt || isDegauss || isSphere || isQuantum || isThermal) {
-					closeAllActiveModes();
-					handled = true;
-				}
-				if (extrasModal && !extrasModal.classList.contains('hidden')) {
+				} else if (activeExtras && !activeExtras.classList.contains('hidden')) {
 					closeLabExtras(true);
+					handled = true;
+				} else if (isZeroG || isTilt || isDegauss || isSphere || isQuantum || isThermal) {
+					closeAllActiveModes();
 					handled = true;
 				}
 				if (handled) {

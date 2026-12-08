@@ -2,44 +2,97 @@
 // Shared Cloudflare Anycast IATA airport-to-city lookup and deduplicated /api/visitor-info fetcher.
 
 export const COLO_NAMES: Record<string, string> = {
-	MIA: 'Miami, FL',
-	TPA: 'Tampa, FL',
-	MCO: 'Orlando, FL',
+	// North America
 	ATL: 'Atlanta, GA',
-	IAD: 'Ashburn, VA',
-	DCA: 'Washington, DC',
+	AUS: 'Austin, TX',
+	BOS: 'Boston, MA',
 	CLT: 'Charlotte, NC',
-	RDU: 'Raleigh, NC',
-	ORD: 'Chicago, IL',
-	DFW: 'Dallas, TX',
-	IAH: 'Houston, TX',
+	DCA: 'Washington, DC',
 	DEN: 'Denver, CO',
-	PHX: 'Phoenix, AZ',
+	DFW: 'Dallas, TX',
+	DTW: 'Detroit, MI',
+	EWR: 'Newark, NJ',
+	IAD: 'Ashburn, VA',
+	IAH: 'Houston, TX',
+	JAX: 'Jacksonville, FL',
+	JFK: 'New York, NY',
+	LAS: 'Las Vegas, NV',
 	LAX: 'Los Angeles, CA',
+	LGA: 'New York, NY',
+	MCI: 'Kansas City, MO',
+	MCO: 'Orlando, FL',
+	MEX: 'Mexico City, MX',
+	MIA: 'Miami, FL',
+	MSP: 'Minneapolis, MN',
+	ORD: 'Chicago, IL',
+	PDX: 'Portland, OR',
+	PHL: 'Philadelphia, PA',
+	PHX: 'Phoenix, AZ',
+	RDU: 'Raleigh, NC',
+	SAN: 'San Diego, CA',
+	SEA: 'Seattle, WA',
 	SFO: 'San Francisco, CA',
 	SJC: 'San Jose, CA',
-	SEA: 'Seattle, WA',
-	PDX: 'Portland, OR',
-	EWR: 'Newark, NJ',
-	JFK: 'New York, NY',
-	BOS: 'Boston, MA',
-	YYZ: 'Toronto, ON',
+	SLC: 'Salt Lake City, UT',
+	STL: 'St. Louis, MO',
+	TPA: 'Tampa, FL',
+	YUL: 'Montreal, QC',
 	YVR: 'Vancouver, BC',
-	LHR: 'London, UK',
-	FRA: 'Frankfurt, DE',
+	YYZ: 'Toronto, ON',
+
+	// Europe
 	AMS: 'Amsterdam, NL',
+	ARN: 'Stockholm, SE',
+	BCN: 'Barcelona, ES',
+	BER: 'Berlin, DE',
 	CDG: 'Paris, FR',
+	CPH: 'Copenhagen, DK',
+	DUB: 'Dublin, IE',
+	FRA: 'Frankfurt, DE',
+	HEL: 'Helsinki, FI',
+	LHR: 'London, UK',
 	MAD: 'Madrid, ES',
-	NRT: 'Tokyo, JP',
-	HND: 'Tokyo, JP',
-	KIX: 'Osaka, JP',
-	ICN: 'Seoul, KR',
+	MAN: 'Manchester, UK',
+	MRS: 'Marseille, FR',
+	MUC: 'Munich, DE',
+	MXP: 'Milan, IT',
+	VIE: 'Vienna, AT',
+	WAW: 'Warsaw, PL',
+	ZRH: 'Zurich, CH',
+
+	// Asia-Pacific
+	AKL: 'Auckland, NZ',
+	BOM: 'Mumbai, IN',
+	DEL: 'New Delhi, IN',
 	HKG: 'Hong Kong',
+	HND: 'Tokyo, JP',
+	ICN: 'Seoul, KR',
+	KIX: 'Osaka, JP',
+	MEL: 'Melbourne, AU',
+	NRT: 'Tokyo, JP',
 	SIN: 'Singapore',
 	SYD: 'Sydney, AU',
-	MEL: 'Melbourne, AU',
+	TPE: 'Taipei, TW',
+
+	// South America & Middle East
+	BOG: 'Bogotá, CO',
+	DXB: 'Dubai, AE',
 	GRU: 'São Paulo, BR',
+	SCL: 'Santiago, CL',
 };
+
+/**
+ * Computes great-circle distance (km) between two WGS84 latitude/longitude pairs.
+ */
+export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+	const R = 6371;
+	const dLat = ((lat2 - lat1) * Math.PI) / 180;
+	const dLon = ((lon2 - lon1) * Math.PI) / 180;
+	const a =
+		Math.sin(dLat / 2) ** 2 +
+		Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+	return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 export interface VisitorInfoResponse {
 	ip?: string;

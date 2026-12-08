@@ -163,6 +163,8 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 			'cad',
 			'debug',
 			'telemetry',
+			'diag',
+			'export',
 			'theme',
 			'transparency',
 			'transparent',
@@ -1033,6 +1035,7 @@ These shell commands are defined internally. Type <span class="term-hl">'help'</
   <span class="term-hl">codec</span> [studio]           Launch WebCodecs video studio (#video-codec-spotlight)
   <span class="term-hl">date</span>                     Display current UTC timestamp
   <span class="term-hl">debug</span>                    Navigate to client hardware &amp; telemetry (#debug)
+  <span class="term-hl">diag</span> [--copy|--download] Export client diagnostics snapshot as JSON
   <span class="term-hl">display</span>                  Display motion blur &amp; VSYNC lab (#display-lab)
   <span class="term-hl">exit</span>                     Close terminal session window (or Esc)
   <span class="term-hl">keyboard</span>                 104-key switch matrix lab (#keyboard-lab)
@@ -1117,8 +1120,8 @@ Verified Profiles:
        Manifest V3 extension for global media keys, status badges, and self-hosted Plex servers.
   <span class="term-cyan">[02] 3D CAD Repository</span>
        11 production Autodesk Inventor models with authentic .stp downloads.
-  <span class="term-cyan">[03] Hardware Test Triad</span>
-       Anycast edge benchmark, mouse polling oscilloscope, 104-key switch matrix.
+  <span class="term-cyan">[03] Interactive Lab Suites</span>
+       Network Anycast benchmark, Display/Audio analyzers, WebCodecs Studio, Mouse &amp; Keyboard testers.
   <span class="term-cyan">[04] D1 Visitor Counter</span>
        Zero-logging engagement-verified counter with 30-day rotating epoch salt.`);
 					break;
@@ -1213,30 +1216,99 @@ ${escapeHtml(cadList)}
 					appendOutput('<span class="term-cyan">&rarr; Navigating to Client Hardware &amp; Edge Telemetry (#debug)...</span>');
 					break;
 
-				case 'theme':
-					const sub = args[0]?.toLowerCase();
-					const metaTheme = document.getElementById('meta-theme-color');
-					if (sub === 'dark') {
-						document.documentElement.setAttribute('data-theme', 'dark');
-						metaTheme?.setAttribute('content', '#0a0b0e');
-						appendOutput('Theme switched to: <span class="term-hl">Obsidian Dark</span>');
-					} else if (sub === 'light') {
-						document.documentElement.removeAttribute('data-theme');
-						metaTheme?.setAttribute('content', '#e0e4e9');
-						appendOutput('Theme switched to: <span class="term-hl">Daylight Neutral</span>');
-					} else {
-						const current = document.documentElement.getAttribute('data-theme');
-						if (current === 'dark') {
-							document.documentElement.removeAttribute('data-theme');
-							metaTheme?.setAttribute('content', '#e0e4e9');
-							appendOutput('Theme toggled to: <span class="term-hl">Daylight Neutral</span>');
-						} else {
-							document.documentElement.setAttribute('data-theme', 'dark');
-							metaTheme?.setAttribute('content', '#0a0b0e');
-							appendOutput('Theme toggled to: <span class="term-hl">Obsidian Dark</span>');
+				case 'diag':
+				case 'export': {
+					const readText = (id: string) => document.getElementById(id)?.textContent?.trim() || null;
+					const report = {
+						generatedAt: new Date().toISOString(),
+						origin: window.location.origin,
+						theme: document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light',
+						network: {
+							ipv4: readText('t-ipv4'),
+							ipv6: readText('t-ipv6'),
+							isp: readText('t-isp'),
+							location: readText('t-location'),
+							edge: readText('t-edge'),
+							pingMs: readText('speed-ping'),
+							downloadMbps: readText('speed-down'),
+							uploadMbps: readText('speed-up'),
+							bufferbloat: readText('speed-bloat'),
+						},
+						hardware: {
+							os: readText('t-os'),
+							cpu: readText('t-cpu'),
+							memory: readText('t-ram'),
+							gpu: readText('t-gpu'),
+						},
+						display: {
+							resolution: readText('t-display'),
+							refresh: readText('t-refresh'),
+							orientation: readText('t-orientation'),
+							touch: readText('t-touch'),
+						},
+						media: {
+							audioLatency: readText('t-audio'),
+							hwDecoders: readText('t-codecs'),
+							hwEncoders: readText('t-encoder'),
+							drm: readText('t-drm'),
+						},
+					};
+					const json = JSON.stringify(report, null, 2);
+					const flag = (args[0] || '').toLowerCase();
+					if (flag === '--download' || flag === '-d') {
+						const blob = new Blob([json], { type: 'application/json' });
+						const url = URL.createObjectURL(blob);
+						const a = document.createElement('a');
+						a.href = url;
+						a.download = `brob-diagnostics-${new Date().toISOString().slice(0, 10)}.json`;
+						a.click();
+						setTimeout(() => URL.revokeObjectURL(url), 1000);
+						appendOutput('<span class="term-hl">[diag]</span> Downloaded client diagnostics JSON snapshot.');
+					} else if (flag === '--copy' || flag === '-c') {
+						try {
+							await navigator.clipboard.writeText(json);
+							appendOutput('<span class="term-hl">[diag]</span> Copied JSON diagnostics report to clipboard.');
+						} catch {
+							appendOutput(`<span class="term-err">Clipboard write unavailable.</span> Use <span class="term-hl">diag --download</span> instead.\n${escapeHtml(json)}`);
 						}
+					} else {
+						appendOutput(`<span class="term-head">=== EPHEMERAL CLIENT DIAGNOSTICS (JSON) ===</span>\n${escapeHtml(json)}\n<span class="term-dim">Tip: Run 'diag --copy' or 'diag --download' to export this snapshot.</span>`);
 					}
 					break;
+				}
+
+				case 'theme': {
+					const sub = args[0]?.toLowerCase();
+					const metaTheme = document.getElementById('meta-theme-color');
+					const applyTermTheme = (dark: boolean, persist: boolean) => {
+						if (dark) {
+							document.documentElement.setAttribute('data-theme', 'dark');
+						} else {
+							document.documentElement.removeAttribute('data-theme');
+						}
+						metaTheme?.setAttribute('content', dark ? '#090a0d' : '#e4e9f0');
+						if (persist) {
+							try { window.localStorage.setItem('brob-theme', dark ? 'dark' : 'light'); } catch (_) {}
+						}
+					};
+					if (sub === 'dark') {
+						applyTermTheme(true, true);
+						appendOutput('Theme switched to: <span class="term-hl">Obsidian Dark</span>');
+					} else if (sub === 'light') {
+						applyTermTheme(false, true);
+						appendOutput('Theme switched to: <span class="term-hl">Daylight Neutral</span>');
+					} else if (sub === 'auto' || sub === 'system') {
+						try { window.localStorage.removeItem('brob-theme'); } catch (_) {}
+						const sysDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+						applyTermTheme(sysDark, false);
+						appendOutput(`Theme synced to system preference (<span class="term-hl">${sysDark ? 'Obsidian Dark' : 'Daylight Neutral'}</span>).`);
+					} else {
+						const nextDark = document.documentElement.getAttribute('data-theme') !== 'dark';
+						applyTermTheme(nextDark, true);
+						appendOutput(`Theme toggled to: <span class="term-hl">${nextDark ? 'Obsidian Dark' : 'Daylight Neutral'}</span>`);
+					}
+					break;
+				}
 
 				case 'transparency':
 				case 'transparent':

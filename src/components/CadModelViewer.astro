@@ -177,9 +177,15 @@ const defaultModel = manifest[0];
 		if (viewerContainer.dataset.bound === '1') return;
 		viewerContainer.dataset.bound = '1';
 
-		// Clean up previous instance if any
-		if ((canvas as any).__cleanup) {
-			(canvas as any).__cleanup();
+		// Preserve session-uploaded meshes across WebGL context loss/restore without holding disposed BufferGeometries
+		const uploadedPayloads: Record<string, { data: MeshPayload; zUp: boolean }> = {};
+		const preinitManifest: Record<string, ModelMeta> = {};
+		const rawPreinitManifest = viewerContainer.getAttribute('data-manifest');
+		if (rawPreinitManifest) {
+			try {
+				const parsed: ModelMeta[] = JSON.parse(rawPreinitManifest);
+				parsed.forEach((m) => { preinitManifest[m.id] = m; });
+			} catch (_) {}
 		}
 
 		let isViewerInitialized = false;
@@ -193,6 +199,29 @@ const defaultModel = manifest[0];
 		let toggleGridExternal: (() => void) | null = null;
 		let toggleSlicerExternal: ((layerPct?: number) => void) | null = null;
 		let pendingAction: (() => void) | null = null;
+
+		const earlySelectEl = document.getElementById('cad-model-select') as HTMLSelectElement | null;
+		earlySelectEl?.addEventListener('change', () => {
+			if (isViewerInitialized) return;
+			const meta = preinitManifest[earlySelectEl.value];
+			if (meta) {
+				const descEl = document.getElementById('model-desc-text');
+				const dimEl = document.getElementById('spec-dim');
+				const dlEl = document.getElementById('cad-download-btn') as HTMLAnchorElement | null;
+				if (descEl) {
+					descEl.textContent = meta.desc;
+					descEl.setAttribute('title', meta.desc);
+				}
+				if (dimEl) dimEl.textContent = meta.dimensions;
+				if (dlEl) {
+					dlEl.classList.remove('hidden');
+					dlEl.href = meta.stepFile;
+					dlEl.download = meta.file;
+					dlEl.title = `Download ${meta.name} (${meta.file})`;
+				}
+			}
+			void startCadScene();
+		});
 
 		(window as any).__triggerCadCentrifuge = (active?: boolean) => {
 			if (!isViewerInitialized) {
@@ -391,8 +420,21 @@ const defaultModel = manifest[0];
 
 			let currentMeshObj: ThreeTypes.Mesh | null = null;
 			const geometryCache: Record<string, { data: MeshPayload; geometry: ThreeTypes.BufferGeometry }> = {};
-			const uploadedModels: Record<string, { data: MeshPayload; geometry: ThreeTypes.BufferGeometry; zUp: boolean }> = {};
 			const manifestMap: Record<string, ModelMeta> = {};
+
+			function buildGeometryFromPayload(data: MeshPayload): ThreeTypes.BufferGeometry {
+				const geometry = new THREE.BufferGeometry();
+				geometry.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
+				if (data.normals && data.normals.length) {
+					// Preserve authentic CAD NURBS/STEP normals
+					geometry.setAttribute('normal', new THREE.Float32BufferAttribute(data.normals, 3));
+				} else {
+					geometry.computeVertexNormals();
+				}
+				geometry.setIndex(data.indices);
+				geometry.computeBoundingBox();
+				return geometry;
+			}
 			let activeLoadController: AbortController | null = null;
 			let activeLoadSeq = 0;
 			let activeModelId = '';
@@ -691,7 +733,7 @@ const defaultModel = manifest[0];
 				const h = data.bbox?.height || (meta ? parseInt(meta.dimensions.split('x')[1]) : 0);
 				const d = data.bbox?.depth || (meta ? parseInt(meta.dimensions.split('x')[2]) : 0);
 				const bboxVolumeCm3 = Math.max(1, (w * h * d) / 1000);
-				const uploadedEntry = uploadedModels[data.id];
+				const uploadedEntry = uploadedPayloads[data.id];
 				const isZUp = uploadedEntry ? uploadedEntry.zUp : false;
 
 				let meshVolCm3 = 0;
@@ -766,6 +808,15 @@ const defaultModel = manifest[0];
 					return;
 				}
 
+				const uploaded = uploadedPayloads[id];
+				if (uploaded) {
+					const geometry = buildGeometryFromPayload(uploaded.data);
+					geometryCache[id] = { data: uploaded.data, geometry };
+					applyModelData(uploaded.data, geometry, meta);
+					if (loadingOverlay) loadingOverlay.classList.add('hidden');
+					return;
+				}
+
 				if (loadingSpinner) loadingSpinner.style.display = '';
 				if (loadingText) loadingText.textContent = 'Loading 3D CAD Mesh...';
 				if (loadingOverlay) loadingOverlay.classList.remove('hidden');
@@ -779,16 +830,7 @@ const defaultModel = manifest[0];
 					if (!res.ok) throw new Error(`HTTP ${res.status}`);
 					const data: MeshPayload = await res.json();
 					if (seq !== activeLoadSeq) return;
-					const geometry = new THREE.BufferGeometry();
-					geometry.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
-					if (data.normals && data.normals.length) {
-						// Preserve authentic CAD NURBS/STEP normals (AGENTS.md §1.K)
-						geometry.setAttribute('normal', new THREE.Float32BufferAttribute(data.normals, 3));
-					} else {
-						geometry.computeVertexNormals();
-					}
-					geometry.setIndex(data.indices);
-					geometry.computeBoundingBox();
+					const geometry = buildGeometryFromPayload(data);
 
 					geometryCache[id] = { data, geometry };
 					applyModelData(data, geometry, meta);
@@ -873,13 +915,9 @@ const defaultModel = manifest[0];
 					const payload = await convertCadFileToJson(file);
 					if (seq !== activeLoadSeq) return;
 
-					const geometry = new THREE.BufferGeometry();
-					geometry.setAttribute('position', new THREE.Float32BufferAttribute(payload.positions, 3));
-					geometry.setAttribute('normal', new THREE.Float32BufferAttribute(payload.normals, 3));
-					geometry.setIndex(payload.indices);
-					geometry.computeBoundingBox();
+					const geometry = buildGeometryFromPayload(payload);
 
-					uploadedModels[payload.id] = { data: payload, geometry, zUp: false };
+					uploadedPayloads[payload.id] = { data: payload, zUp: false };
 					geometryCache[payload.id] = { data: payload, geometry };
 
 					if (selectEl) {
@@ -920,14 +958,15 @@ const defaultModel = manifest[0];
 
 			if (orientBtn) {
 				orientBtn.addEventListener('click', () => {
-					const entry = uploadedModels[activeModelId];
-					if (!entry) return;
+					const entry = uploadedPayloads[activeModelId];
+					const cached = geometryCache[activeModelId];
+					if (!entry || !cached) return;
 					entry.zUp = !entry.zUp;
 					orientBtn.textContent = entry.zUp ? 'Axis: Z-Up' : 'Axis: Y-Up';
 					orientBtn.classList.toggle('active', entry.zUp);
 					orientBtn.setAttribute('aria-pressed', String(entry.zUp));
 					const { width, height, depth } = entry.data.bbox;
-					updateBoundsFromOrientation(entry.data, entry.geometry, entry.zUp, width, height, depth);
+					updateBoundsFromOrientation(entry.data, cached.geometry, entry.zUp, width, height, depth);
 					controls.update();
 					renderer.render(scene, camera);
 				}, { signal });
@@ -935,7 +974,7 @@ const defaultModel = manifest[0];
 
 			if (exportJsonBtn) {
 				exportJsonBtn.addEventListener('click', () => {
-					const entry = uploadedModels[activeModelId];
+					const entry = uploadedPayloads[activeModelId];
 					if (!entry) return;
 					const blob = new Blob([JSON.stringify(entry.data)], { type: 'application/json' });
 					const url = URL.createObjectURL(blob);

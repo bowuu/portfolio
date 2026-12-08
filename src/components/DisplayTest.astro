@@ -142,7 +142,7 @@
 </section>
 
 <script>
-	import { openModalFocus, closeModalFocus } from '../lib/ui';
+	import { openModalFocus, closeModalFocus, requestElementFullscreen, exitAnyFullscreen } from '../lib/ui';
 
 	function setupDisplayTest() {
 		const displayCard = document.getElementById('display-lab');
@@ -958,37 +958,11 @@
 		}
 
 		function requestFs(el: HTMLElement) {
-			if (el.requestFullscreen) {
-				return el.requestFullscreen().catch(() => {});
-			} else if ((el as any).webkitRequestFullscreen) {
-				return (el as any).webkitRequestFullscreen();
-			} else if ((el as any).mozRequestFullScreen) {
-				return (el as any).mozRequestFullScreen();
-			} else if ((el as any).msRequestFullscreen) {
-				return (el as any).msRequestFullscreen();
-			}
+			return requestElementFullscreen(el);
 		}
 
 		function exitFs() {
-			const isFs = !!(
-				document.fullscreenElement ||
-				(document as any).webkitFullscreenElement ||
-				(document as any).mozFullScreenElement ||
-				(document as any).msFullscreenElement
-			);
-			if (isFs) {
-				try {
-					if (document.exitFullscreen) {
-						document.exitFullscreen().catch(() => {});
-					} else if ((document as any).webkitExitFullscreen) {
-						(document as any).webkitExitFullscreen();
-					} else if ((document as any).mozCancelFullScreen) {
-						(document as any).mozCancelFullScreen();
-					} else if ((document as any).msExitFullscreen) {
-						(document as any).msExitFullscreen();
-					}
-				} catch (_) {}
-			}
+			return exitAnyFullscreen();
 		}
 
 		function openPixelChecker() {
@@ -1077,6 +1051,10 @@
 
 		document.addEventListener('keydown', (e) => {
 			if (!pixelModal || pixelModal.classList.contains('hidden')) return;
+			const target = e.target as HTMLElement | null;
+			if ((e.key === ' ' || e.key === 'Enter') && target?.closest('button, a, input, select, [role="button"]')) {
+				return;
+			}
 			if (e.key === 'Escape' || e.key === 'Esc') {
 				e.preventDefault();
 				e.stopPropagation();

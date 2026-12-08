@@ -351,7 +351,7 @@
 </section>
 
 <script>
-	import { isSectionOpen } from '../lib/ui';
+	import { isSectionOpen, hasActiveModal } from '../lib/ui';
 
 	// -------------------------------------------------------------
 	// CHERRY MX RED LINEAR SWITCH ACOUSTIC SYNTHESIZER (MODAL SYNTHESIS)
@@ -618,10 +618,11 @@
 			}
 		}
 
+		let lastHardwareKeyDownAt = 0;
+
 		function shouldIgnoreGlobalKeys(eTarget: EventTarget | null): boolean {
 			if (!isSectionOpen(kbCard)) return true;
-			const termModal = document.getElementById('terminal-modal');
-			if (termModal?.classList.contains('open')) return true;
+			if (hasActiveModal()) return true;
 			const el = eTarget as HTMLElement | null;
 			if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') && el !== mobileInput) {
 				return true;
@@ -657,6 +658,15 @@
 			const now = performance.now();
 			const code = e.code || resolveCodeFromKey(e.key);
 			if (!code) return;
+			if (
+				e.target === mobileInput &&
+				e.code &&
+				e.code !== 'Unidentified' &&
+				e.key !== 'Unidentified' &&
+				e.key !== 'Process'
+			) {
+				lastHardwareKeyDownAt = now;
+			}
 
 			if (!e.repeat) {
 				soundEngine.play(code);
@@ -770,6 +780,7 @@
 		// Mobile software keyboard IME input bridge (Android Chrome / iOS Safari often emit e.code === '')
 		if (mobileInput) {
 			mobileInput.addEventListener('beforeinput', (e: InputEvent) => {
+				if (performance.now() - lastHardwareKeyDownAt < 40) return;
 				if (e.inputType === 'deleteContentBackward') {
 					pulseVirtualCode('Backspace', 'Bksp');
 				} else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {

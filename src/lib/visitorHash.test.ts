@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { computeEpochHash, isLikelyBot, normalizeIpForHash } from './visitorHash';
+
+describe('visitorHash', () => {
+	it('preserves IPv4 and maps IPv4-mapped IPv6 addresses consistently', () => {
+		expect(normalizeIpForHash('203.0.113.42')).toBe('203.0.113.42');
+		expect(normalizeIpForHash('::ffff:203.0.113.42')).toBe('203.0.113.42');
+	});
+
+	it('truncates IPv6 addresses to normalized /64 prefix and strips zone IDs', () => {
+		expect(normalizeIpForHash('2001:db8:abcd:12::dead:beef')).toBe('2001:0db8:abcd:0012::/64');
+		expect(normalizeIpForHash('2001:db8:abcd:12:ff00::1%eth0')).toBe('2001:0db8:abcd:0012::/64');
+	});
+
+	it('produces deterministic 64-char SHA-256 epoch hashes sensitive to epoch & salt', async () => {
+		const a = await computeEpochHash('2001:0db8:abcd:0012::/64', '10', 'salt-a');
+		const b = await computeEpochHash('2001:0db8:abcd:0012::/64', '10', 'salt-a');
+		const diffEpoch = await computeEpochHash('2001:0db8:abcd:0012::/64', '11', 'salt-a');
+		const diffSalt = await computeEpochHash('2001:0db8:abcd:0012::/64', '10', 'salt-b');
+
+		expect(a).toMatch(/^[a-f0-9]{64}$/);
+		expect(a).toBe(b);
+		expect(a).not.toBe(diffEpoch);
+		expect(a).not.toBe(diffSalt);
+	});
+
+	it('detects automated bots while allowing standard browsers', () => {
+		const makeReq = (ua: string) => new Request('https://brob.uk/api/visitor-counter', { headers: ua ? { 'user-agent': ua } : {} });
+		expect(isLikelyBot(makeReq(''), {})).toBe(true);
+		expect(isLikelyBot(makeReq('curl/8.5.0'), {})).toBe(true);
+		expect(isLikelyBot(makeReq('Mozilla/5.0 Chrome/130.0'), { botManagement: { score: 15 } })).toBe(true);
+		expect(isLikelyBot(makeReq('Mozilla/5.0 Chrome/130.0'), { botManagement: { verifiedBot: true } })).toBe(true);
+		expect(isLikelyBot(makeReq('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Firefox/135.0'), { botManagement: { score: 95 } })).toBe(false);
+	});
+});

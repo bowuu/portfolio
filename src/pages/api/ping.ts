@@ -8,6 +8,7 @@ export const GET: APIRoute = async () => {
 		status: 204,
 		headers: {
 			'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+			'X-Content-Type-Options': 'nosniff',
 			'Timing-Allow-Origin': '*',
 			'Access-Control-Allow-Origin': '*',
 		},

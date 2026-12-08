@@ -454,8 +454,14 @@
 						if (pollStabilityVal) pollStabilityVal.textContent = `\u00B1${stdDev.toFixed(1)}`;
 
 						if (tierBadgeEl) {
-							if (peakHz >= 3500) {
+							if (peakHz >= 7000) {
 								tierBadgeEl.textContent = '8,000 Hz HID';
+								tierBadgeEl.className = 'badge mono badge-orange';
+							} else if (peakHz >= 3500) {
+								tierBadgeEl.textContent = '4,000 Hz HID';
+								tierBadgeEl.className = 'badge mono badge-orange';
+							} else if (peakHz >= 1700) {
+								tierBadgeEl.textContent = '2,000 Hz HID';
 								tierBadgeEl.className = 'badge mono badge-orange';
 							} else if (peakHz >= 850) {
 								tierBadgeEl.textContent = '1,000 Hz HID';
@@ -662,22 +668,23 @@
 			btnZone?.focus({ preventScroll: true });
 			const info = getButtonInfo(e.button, e.target as HTMLElement | SVGElement | null);
 			activePointerBtns.set(`${e.pointerId}:${e.button}`, { el: info.el, id: info.id });
-			const now = performance.now();
+			const clickTs = e.timeStamp && e.timeStamp > 0 ? e.timeStamp : performance.now();
 
-			// Double-click chatter detection (<30ms between successive clicks of same button)
+			// Double-click chatter detection (<30ms hardware interval between successive clicks of same button)
 			const prevTime = lastClickTimePerButton.get(info.id);
-			if (prevTime && (now - prevTime) < 30) {
+			const dt = prevTime !== undefined ? clickTs - prevTime : -1;
+			if (dt >= 0 && dt < 30) {
 				mouseChatterCount++;
 				if (mouseChatterEl) {
 					mouseChatterEl.textContent = 'Warning';
 					mouseChatterEl.style.color = '#ef4444';
 				}
 				if (mouseChatterSubEl) {
-					mouseChatterSubEl.textContent = `${mouseChatterCount} bounce(s) on ${info.name} (${(now - prevTime).toFixed(1)}ms)`;
+					mouseChatterSubEl.textContent = `${mouseChatterCount} bounce(s) on ${info.name} (${dt.toFixed(1)}ms)`;
 					mouseChatterSubEl.style.color = '#ef4444';
 				}
 			}
-			lastClickTimePerButton.set(info.id, now);
+			lastClickTimePerButton.set(info.id, clickTs);
 
 			testedButtons.add(info.id);
 			activateButton(info.el, info.id);

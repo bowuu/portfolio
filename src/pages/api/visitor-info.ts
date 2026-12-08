@@ -55,6 +55,7 @@ export const GET: APIRoute = async ({ request }) => {
 			headers: {
 				'Content-Type': 'application/json',
 				'Cache-Control': 'no-store, no-cache, must-revalidate',
+				'X-Content-Type-Options': 'nosniff',
 			},
 		}
 	);

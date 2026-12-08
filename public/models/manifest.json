@@ -98,12 +98,12 @@
   {
     "id": "brz-armrest",
     "name": "Subaru BRZ / GR86 Armrest Blocker",
-    "file": "BRZArtwrestBlocker.stp",
+    "file": "BRZArmrestBlocker.stp",
     "category": "Automotive & Mechanical",
     "desc": "Center console cup holder gap blocker for Subaru BRZ and Toyota GR86.",
     "dimensions": "60 x 24 x 120 mm",
     "jsonFile": "/models/brz-armrest.json",
-    "stepFile": "/models/BRZArtwrestBlocker.stp",
+    "stepFile": "/models/BRZArmrestBlocker.stp",
     "triangles": 13978,
     "vertices": 9295
   },

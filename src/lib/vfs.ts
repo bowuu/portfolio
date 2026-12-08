@@ -12,14 +12,16 @@ export interface VFSNode {
 	children?: Map<string, VFSNode>;
 }
 
-// Vite snapshots source files as raw strings at build time
+// Vite snapshots frontend source files as raw strings at build time (excludes API/deploy configs)
 const rawSourceFiles = import.meta.glob([
 	'/src/**/*.astro',
 	'/src/**/*.ts',
 	'/src/**/*.css',
+	'!/src/pages/api/**',
+	'!/src/**/*.test.ts',
+	'!/src/env.d.ts',
 	'/package.json',
 	'/astro.config.mjs',
-	'/wrangler.json',
 	'/tsconfig.json',
 	'/README.md',
 	'/LICENSE',
@@ -128,6 +130,8 @@ for (const [key, content] of Object.entries(rawSourceFiles)) {
 		key.toLowerCase().includes('agent') ||
 		key.toLowerCase().includes('rule') ||
 		key.includes('.env') ||
+		key.includes('/pages/api/') ||
+		key.includes('wrangler.json') ||
 		key.includes('worker-configuration') ||
 		key.includes('package-lock')
 	) {
@@ -351,6 +355,21 @@ export function tailFile(pathInput: string, numLines = 10): { success: boolean; 
 	return { success: true, output: escapeHtml(slice.join('\n')) };
 }
 
+export function highlightRawMatch(line: string, pattern: string): string {
+	if (!pattern) return escapeHtml(line);
+	const regex = new RegExp(escapeRegex(pattern), 'gi');
+	let out = '';
+	let lastIdx = 0;
+	for (const match of line.matchAll(regex)) {
+		const idx = match.index ?? 0;
+		out += escapeHtml(line.slice(lastIdx, idx));
+		out += `<span class="term-hl">${escapeHtml(match[0])}</span>`;
+		lastIdx = idx + match[0].length;
+	}
+	out += escapeHtml(line.slice(lastIdx));
+	return out;
+}
+
 export function grepFile(pattern: string, pathInput: string): { success: boolean; output: string } {
 	if (!pattern || !pathInput) {
 		return { success: false, output: '<span class="term-err">usage: grep &lt;pattern&gt; &lt;file&gt;</span>' };
@@ -372,11 +391,7 @@ export function grepFile(pattern: string, pathInput: string): { success: boolean
 	lines.forEach((line, idx) => {
 		if (line.toLowerCase().includes(searchLower)) {
 			const lineNum = `<span class="term-dim">${(idx + 1).toString().padStart(4, ' ')}:</span> `;
-			// Highlight matched term
-			const escaped = escapeHtml(line);
-			const regex = new RegExp(`(${escapeRegex(escapeHtml(pattern))})`, 'gi');
-			const highlighted = escaped.replace(regex, '<span class="term-hl">$1</span>');
-			matches.push(lineNum + highlighted);
+			matches.push(lineNum + highlightRawMatch(line, pattern));
 		}
 	});
 

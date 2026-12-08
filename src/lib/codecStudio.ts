@@ -1,7 +1,7 @@
 // src/lib/codecStudio.ts
 // WebCodecs Hardware & Software Transcoding Studio (Decode / Encode / Loopback + Pixel Loupe + Diff/Heatmap)
 
-import { escapeHtml, openModalFocus, closeModalFocus } from './ui';
+import { escapeHtml, openModalFocus, closeModalFocus, requestElementFullscreen, exitAnyFullscreen } from './ui';
 
 export interface CodecStudioOptions {
 	onBeforeOpen?: () => void;
@@ -303,7 +303,6 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 	async function loadVideoForScene(scene: '4k' | '1080p', preferBlob = false) {
 		if (!srcVideo) return;
-		const targetWebm = scene === '4k' ? '/media/dog_4k.webm' : '/media/charge_1080p.webm';
 		const targetMp4 = scene === '4k' ? '/media/dog_4k.mp4' : '/media/charge_1080p.mp4';
 
 		if (preferBlob) {
@@ -327,7 +326,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		const matches = scene === '4k' ? activeSrc.includes('dog_4k') : activeSrc.includes('charge_1080p');
 		if (!matches || srcVideo.src.startsWith('blob:')) {
 			srcVideo.removeAttribute('src');
-			srcVideo.innerHTML = `<source src="${targetMp4}" type="video/mp4"><source src="${targetWebm}" type="video/webm">`;
+			srcVideo.innerHTML = `<source src="${targetMp4}" type="video/mp4">`;
 			srcVideo.load();
 		} else if (srcVideo.readyState === 0) {
 			srcVideo.load();
@@ -481,19 +480,11 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		const currentlyMaximized = !!document.fullscreenElement || codecModal.classList.contains('is-maximized');
 		const target = !currentlyMaximized;
 		if (target) {
-			if (codecModal.requestFullscreen) {
-				codecModal.requestFullscreen().catch(() => updateMaximizeUi(true));
-			} else if ((codecModal as any).webkitRequestFullscreen) {
-				(codecModal as any).webkitRequestFullscreen();
-				updateMaximizeUi(true);
-			} else {
-				updateMaximizeUi(true);
-			}
+			void requestElementFullscreen(codecModal).then((entered) => {
+				if (!entered) updateMaximizeUi(true);
+			});
 		} else {
-			if (document.fullscreenElement) {
-				if (document.exitFullscreen) document.exitFullscreen().catch(() => updateMaximizeUi(false));
-				else if ((document as any).webkitExitFullscreen) (document as any).webkitExitFullscreen();
-			}
+			void exitAnyFullscreen();
 			updateMaximizeUi(false);
 		}
 	}
@@ -795,39 +786,45 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		};
 
 		for (const [codecKey, entry] of Object.entries(probeList)) {
-			// Check MediaCapabilities powerEfficient first so SW fallback isn't labeled HW
-			let mcEncPowerEfficient: boolean | null = null;
-			let mcDecPowerEfficient: boolean | null = null;
-			if (navigator.mediaCapabilities?.encodingInfo) {
+			const probeMcEnc = async (codec: string): Promise<boolean | null> => {
+				if (!navigator.mediaCapabilities?.encodingInfo) return null;
 				try {
 					const mcEnc = await navigator.mediaCapabilities.encodingInfo({
 						type: 'record',
-						video: { contentType: `${entry.mime}; codecs="${entry.codecs[0]}"`, width: 1920, height: 1080, bitrate: 6_000_000, framerate: 24 },
+						video: { contentType: `${entry.mime}; codecs="${codec}"`, width: 1920, height: 1080, bitrate: 6_000_000, framerate: 24 },
 					} as any);
-					if (mcEnc?.supported) mcEncPowerEfficient = !!mcEnc.powerEfficient;
-				} catch {}
-			}
-			if (navigator.mediaCapabilities?.decodingInfo) {
+					return mcEnc?.supported ? !!mcEnc.powerEfficient : null;
+				} catch {
+					return null;
+				}
+			};
+			const probeMcDec = async (codec: string): Promise<boolean | null> => {
+				if (!navigator.mediaCapabilities?.decodingInfo) return null;
 				try {
 					const mcDec = await navigator.mediaCapabilities.decodingInfo({
 						type: 'file',
-						video: { contentType: `${entry.mime}; codecs="${entry.codecs[0]}"`, width: 1920, height: 1080, bitrate: 6_000_000, framerate: 24 },
+						video: { contentType: `${entry.mime}; codecs="${codec}"`, width: 1920, height: 1080, bitrate: 6_000_000, framerate: 24 },
 					} as any);
-					if (mcDec?.supported) mcDecPowerEfficient = !!mcDec.powerEfficient;
-				} catch {}
-			}
+					return mcDec?.supported ? !!mcDec.powerEfficient : null;
+				} catch {
+					return null;
+				}
+			};
 
 			for (const c of entry.codecs) {
 				try {
-					const res = await VideoEncoder.isConfigSupported({
-						codec: c,
-						width: 1920,
-						height: 1080,
-						bitrate: 6_000_000,
-						framerate: 24,
-						hardwareAcceleration: 'prefer-hardware',
-					});
-					if (res?.supported && mcEncPowerEfficient !== false) {
+					const [res, mcPower] = await Promise.all([
+						VideoEncoder.isConfigSupported({
+							codec: c,
+							width: 1920,
+							height: 1080,
+							bitrate: 6_000_000,
+							framerate: 24,
+							hardwareAcceleration: 'prefer-hardware',
+						}),
+						probeMcEnc(c),
+					]);
+					if (res?.supported && mcPower !== false) {
 						codecCapabilities[codecKey].encHw = true;
 						break;
 					}
@@ -851,13 +848,16 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			}
 			for (const c of entry.codecs) {
 				try {
-					const res = await VideoDecoder.isConfigSupported({
-						codec: c,
-						codedWidth: 1920,
-						codedHeight: 1080,
-						hardwareAcceleration: 'prefer-hardware',
-					});
-					if (res?.supported && mcDecPowerEfficient !== false) {
+					const [res, mcPower] = await Promise.all([
+						VideoDecoder.isConfigSupported({
+							codec: c,
+							codedWidth: 1920,
+							codedHeight: 1080,
+							hardwareAcceleration: 'prefer-hardware',
+						}),
+						probeMcDec(c),
+					]);
+					if (res?.supported && mcPower !== false) {
 						codecCapabilities[codecKey].decHw = true;
 						break;
 					}
@@ -1310,10 +1310,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		avgSsim = 0;
 		sparklineTooltip?.classList.add('hidden');
 		if (document.fullscreenElement) {
-			try {
-				if (document.exitFullscreen) document.exitFullscreen();
-				else if ((document as any).webkitExitFullscreen) (document as any).webkitExitFullscreen();
-			} catch {}
+			void exitAnyFullscreen();
 		}
 
 		codecModal.classList.remove('is-maximized');
@@ -1938,62 +1935,73 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			},
 		});
 
-		encoder.configure({
-			codec: chosenCodec,
-			width,
-			height,
-			bitrate,
-			framerate: fps,
-			latencyMode,
-			bitrateMode,
-			hardwareAcceleration: hwMode,
-		});
+		let encDuration = 1;
+		try {
+			encoder.configure({
+				codec: chosenCodec,
+				width,
+				height,
+				bitrate,
+				framerate: fps,
+				latencyMode,
+				bitrateMode,
+				hardwareAcceleration: hwMode,
+			});
 
-		const encStartTime = performance.now();
-		if (selectedScene === 'smpte') {
-			const offCanvas =
-				typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : document.createElement('canvas');
-			offCanvas.width = width;
-			offCanvas.height = height;
-			const offCtx = offCanvas.getContext('2d')!;
-			for (let i = 0; i < totalFrames; i++) {
-				if (encError) break;
-				drawSmpteScene(offCtx, width, height, rangeStartFrame + i, 60);
-				const frame = new VideoFrame(offCanvas, {
-					timestamp: i * frameIntervalUs,
-					duration: frameIntervalUs,
-				});
-				try {
-					encoder.encode(frame, { keyFrame: i === 0 });
-				} finally {
-					frame.close();
+			const encStartTime = performance.now();
+			if (selectedScene === 'smpte') {
+				const offCanvas =
+					typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : document.createElement('canvas');
+				offCanvas.width = width;
+				offCanvas.height = height;
+				const offCtx = offCanvas.getContext('2d')!;
+				for (let i = 0; i < totalFrames; i++) {
+					if (encError) break;
+					while (encoder.encodeQueueSize >= 6 && !encError) {
+						await new Promise((r) => setTimeout(r, 2));
+					}
+					drawSmpteScene(offCtx, width, height, rangeStartFrame + i, 60);
+					const frame = new VideoFrame(offCanvas, {
+						timestamp: i * frameIntervalUs,
+						duration: frameIntervalUs,
+					});
+					try {
+						encoder.encode(frame, { keyFrame: i === 0 });
+					} finally {
+						frame.close();
+					}
+				}
+			} else {
+				for (let i = 0; i < totalFrames; i++) {
+					if (encError) break;
+					while (encoder.encodeQueueSize >= 6 && !encError) {
+						await new Promise((r) => setTimeout(r, 2));
+					}
+					const frame = new VideoFrame(frames[i], {
+						timestamp: i * frameIntervalUs,
+						duration: frameIntervalUs,
+					});
+					try {
+						encoder.encode(frame, { keyFrame: i === 0 });
+					} finally {
+						frame.close();
+					}
 				}
 			}
-		} else {
-			for (let i = 0; i < totalFrames; i++) {
-				if (encError) break;
-				const frame = new VideoFrame(frames[i], {
-					timestamp: i * frameIntervalUs,
-					duration: frameIntervalUs,
-				});
-				try {
-					encoder.encode(frame, { keyFrame: i === 0 });
-				} finally {
-					frame.close();
-				}
-			}
+
+			await encoder.flush();
+			const encEndTime = performance.now();
+			encDuration = Math.max(1, encEndTime - encStartTime);
+		} finally {
+			try { encoder.close(); } catch {}
 		}
-
-		await encoder.flush();
-		const encEndTime = performance.now();
-		encoder.close();
 		if (encError) throw encError;
 
 		return {
 			encodedChunks,
 			decoderConfig,
 			totalChunkBytes,
-			encDuration: Math.max(1, encEndTime - encStartTime),
+			encDuration,
 		};
 	}
 
@@ -2050,16 +2058,24 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			? { ...decoderConfig, hardwareAcceleration: hwMode }
 			: { codec: chosenCodec, codedWidth: width, codedHeight: height, hardwareAcceleration: hwMode };
 
-		decoder.configure(decConfig);
-		const decStartTime = performance.now();
-		for (const chunk of encodedChunks) {
-			if (decError) break;
-			decoder.decode(chunk);
+		let decDuration = 1;
+		try {
+			decoder.configure(decConfig);
+			const decStartTime = performance.now();
+			for (const chunk of encodedChunks) {
+				if (decError) break;
+				while (decoder.decodeQueueSize >= 6 && !decError) {
+					await new Promise((r) => setTimeout(r, 2));
+				}
+				decoder.decode(chunk);
+			}
+			await decoder.flush();
+			if (decBmpPromises.length > 0) await Promise.all(decBmpPromises);
+			const decEndTime = performance.now();
+			decDuration = Math.max(1, decEndTime - decStartTime);
+		} finally {
+			try { decoder.close(); } catch {}
 		}
-		await decoder.flush();
-		if (decBmpPromises.length > 0) await Promise.all(decBmpPromises);
-		const decEndTime = performance.now();
-		decoder.close();
 		if (decError) throw decError;
 
 		// Safely duplicate missing trailing/B-frame gaps via fresh ImageBitmap clone so close() never double-frees
@@ -2071,7 +2087,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			}
 		}
 
-		return Math.max(1, decEndTime - decStartTime);
+		return decDuration;
 	}
 
 	async function runVerification() {
@@ -2408,10 +2424,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				e.preventDefault();
 				e.stopPropagation();
 				if (document.fullscreenElement) {
-					try {
-						if (document.exitFullscreen) document.exitFullscreen();
-						else if ((document as any).webkitExitFullscreen) (document as any).webkitExitFullscreen();
-					} catch {}
+					void exitAnyFullscreen();
 					return;
 				}
 				const curPinBtn = document.getElementById('codec-pin-btn');

@@ -95,10 +95,11 @@ export function isSupportedCadFile(filename: string): boolean {
  * into the viewer's high-quality JSON mesh format entirely client-side.
  */
 export async function convertCadFileToJson(file: File): Promise<CadJsonModel> {
-	const ext = getFileExtension(file.name);
-	if (!SUPPORTED_CAD_EXTENSIONS.includes(ext)) {
+	if (!isSupportedCadFile(file.name)) {
+		const ext = getFileExtension(file.name);
 		throw new Error(`Unsupported file format "${ext || 'unknown'}". Supported: ${SUPPORTED_CAD_EXTENSIONS.join(', ')}`);
 	}
+	const ext = getFileExtension(file.name);
 
 	const buffer = await file.arrayBuffer();
 	const baseName = file.name.replace(/\.[^.]+$/, '');

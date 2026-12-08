@@ -250,10 +250,70 @@ export function closeModalFocus(modalEl: HTMLElement | null): void {
 	}
 }
 
+export function hasActiveModal(): boolean {
+	if (typeof document === 'undefined') return false;
+	if (document.querySelector('.terminal-modal.open')) return true;
+	const dialogs = document.querySelectorAll('[role="dialog"], #pixel-modal, #display-fullscreen-modal');
+	for (const el of dialogs) {
+		if (!el.classList.contains('hidden') && el.getAttribute('aria-hidden') !== 'true') {
+			return true;
+		}
+	}
+	return false;
+}
+
+export async function requestElementFullscreen(el: HTMLElement | null): Promise<boolean> {
+	if (!el) return false;
+	try {
+		if (el.requestFullscreen) {
+			await el.requestFullscreen();
+			return true;
+		}
+		const anyEl = el as any;
+		if (anyEl.webkitRequestFullscreen) {
+			anyEl.webkitRequestFullscreen();
+			return true;
+		}
+		if (anyEl.mozRequestFullScreen) {
+			anyEl.mozRequestFullScreen();
+			return true;
+		}
+		if (anyEl.msRequestFullscreen) {
+			anyEl.msRequestFullscreen();
+			return true;
+		}
+	} catch (_) {}
+	return false;
+}
+
+export async function exitAnyFullscreen(): Promise<void> {
+	if (typeof document === 'undefined') return;
+	const anyDoc = document as any;
+	const isFs = !!(
+		document.fullscreenElement ||
+		anyDoc.webkitFullscreenElement ||
+		anyDoc.mozFullScreenElement ||
+		anyDoc.msFullscreenElement
+	);
+	if (!isFs) return;
+	try {
+		if (document.exitFullscreen) {
+			await document.exitFullscreen();
+		} else if (anyDoc.webkitExitFullscreen) {
+			anyDoc.webkitExitFullscreen();
+		} else if (anyDoc.mozCancelFullScreen) {
+			anyDoc.mozCancelFullScreen();
+		} else if (anyDoc.msExitFullscreen) {
+			anyDoc.msExitFullscreen();
+		}
+	} catch (_) {}
+}
+
 if (typeof window !== 'undefined') {
 	(window as any).__openSection = openSection;
 	(window as any).__isSectionOpen = isSectionOpen;
 	(window as any).__openModalFocus = openModalFocus;
 	(window as any).__closeModalFocus = closeModalFocus;
 	(window as any).__escapeHtml = escapeHtml;
+	(window as any).__hasActiveModal = hasActiveModal;
 }

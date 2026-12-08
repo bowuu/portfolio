@@ -15,17 +15,19 @@
     "typescript": "^7.0.2"
   },
   "devDependencies": {
+    "vitest": "^5.1.2",
     "wrangler": "^4.168.0"
   },
   "scripts": {
     "astro": "astro",
     "build": "astro build",
     "cf-typegen": "wrangler types",
-    "check": "astro build && tsc && wrangler deploy --dry-run",
+    "check": "vitest run && astro build && tsc && wrangler deploy --dry-run",
     "convert-cad": "node scripts/convert-cad.mjs",
     "deploy": "node scripts/deploy.mjs",
     "dev": "astro dev",
-    "preview": "astro build && wrangler dev"
+    "preview": "astro build && wrangler dev",
+    "test": "vitest run"
   },
   "type": "module"
 }

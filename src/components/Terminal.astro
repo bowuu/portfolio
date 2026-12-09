@@ -2223,24 +2223,28 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 		transition: transform 0.12s ease;
 	}
 
+	.wm-fx.wm-toggle {
+		width: auto;
+		padding: 0 5px;
+		gap: 4px;
+	}
+
 	.wm-fx.wm-toggle::after {
 		content: "";
-		position: absolute;
-		left: 50%;
-		bottom: 1px;
-		width: 10px;
-		height: 2px;
-		border-radius: 999px;
-		background: #cbd5e1;
-		transform: translateX(-50%) scaleX(0);
-		opacity: 0;
-		transition: transform 0.15s ease, opacity 0.15s ease;
+		display: inline-block;
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		flex-shrink: 0;
+		background: #ef4444;
+		box-shadow: 0 0 4px rgba(239, 68, 68, 0.55);
+		transition: background 0.15s ease, box-shadow 0.15s ease;
 		pointer-events: none;
 	}
 
 	.wm-fx.wm-toggle.active::after {
-		transform: translateX(-50%) scaleX(1);
-		opacity: 0.85;
+		background: #22c55e;
+		box-shadow: 0 0 4px #22c55e;
 	}
 
 	.wm-fx.wm-toggle:not(.active) {
@@ -2501,6 +2505,11 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 		.wm-fx {
 			width: 28px;
 			height: 28px;
+		}
+		.wm-fx.wm-toggle {
+			width: auto;
+			min-width: 28px;
+			padding: 0 6px;
 		}
 		.term-input {
 			font-size: 16px;

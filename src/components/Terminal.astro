@@ -306,11 +306,13 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 		blurBtn?.addEventListener('click', () => {
 			const next = toggleBlur();
 			appendOutput(`Background blur filter is now ${next ? '<span class="term-green">ENABLED</span>' : '<span class="term-yellow">DISABLED</span>'}.`);
+			input?.focus();
 		});
 
 		transBtn?.addEventListener('click', () => {
 			const next = toggleTransparency();
 			appendOutput(`Terminal window transparency is now ${next ? '<span class="term-green">ENABLED</span>' : '<span class="term-yellow">DISABLED</span>'}.`);
+			input?.focus();
 		});
 
 		clearBtn?.addEventListener('click', () => {
@@ -1997,6 +1999,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 				}
 			} else if (e.key === 'Tab') {
 				e.preventDefault();
+				e.stopPropagation();
 				const current = input.value;
 				if (!current.trim()) return;
 

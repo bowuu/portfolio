@@ -457,7 +457,7 @@ import { SITE_TITLE, SITE_DESCRIPTION } from '../consts';
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
-		color: var(--accent-violet);
+		color: var(--accent-text);
 	}
 	.skill-items {
 		font-size: 0.9em;
@@ -579,16 +579,15 @@ import { SITE_TITLE, SITE_DESCRIPTION } from '../consts';
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.03em;
-		background: rgba(var(--accent-amber-rgb), 0.1);
-		border: 1px solid rgba(var(--accent-amber-rgb), 0.32);
-		color: var(--accent-amber);
+		background: var(--bg-control);
+		border: 1px solid var(--border-subtle);
+		color: rgb(var(--gray-dark));
 		padding: 0.2em 0.55em;
 		border-radius: 4px;
 	}
 	:global(html[data-theme="dark"]) .proj-badge {
-		background: rgba(var(--accent-amber-rgb), 0.12);
-		border-color: rgba(var(--accent-amber-rgb), 0.34);
-		color: var(--accent-amber);
+		background: var(--bg-control);
+		color: rgb(var(--gray-dark));
 	}
 	.project-meta-strip {
 		margin-top: 0.6em;
@@ -602,7 +601,7 @@ import { SITE_TITLE, SITE_DESCRIPTION } from '../consts';
 	}
 	.meta-label {
 		font-weight: 700;
-		color: var(--accent-teal);
+		color: rgb(var(--black));
 		margin-right: 0.3em;
 	}
 	.project-tags {
@@ -616,19 +615,18 @@ import { SITE_TITLE, SITE_DESCRIPTION } from '../consts';
 		font-weight: 600;
 		padding: 0.2em 0.55em;
 		border-radius: 4px;
-		background: rgba(var(--accent-violet-rgb), 0.12);
-		color: var(--accent-violet);
-		border: 1px solid rgba(var(--accent-violet-rgb), 0.28);
+		background: rgba(var(--accent-rgb), 0.12);
+		color: var(--accent-text);
+		border: 1px solid rgba(var(--accent-rgb), 0.28);
 	}
 
 	.sub-link {
 		font-size: 0.88em;
 		font-weight: 700;
-		color: var(--accent-blue);
+		color: var(--accent-text);
 		text-decoration: none;
 	}
 	.sub-link:hover {
-		color: var(--accent-text);
 		text-decoration: underline;
 	}
 	.project-text {

@@ -8,16 +8,6 @@
   --accent-fill: #b83b07;
   --accent-text: #b83b07;
   --accent-rgb: 217, 72, 15;
-  --accent-blue: #0284c7;
-  --accent-blue-rgb: 2, 132, 199;
-  --accent-green: #15803d;
-  --accent-green-rgb: 21, 128, 61;
-  --accent-violet: #6d28d9;
-  --accent-violet-rgb: 109, 40, 217;
-  --accent-amber: #b45309;
-  --accent-amber-rgb: 180, 83, 9;
-  --accent-teal: #0f766e;
-  --accent-teal-rgb: 15, 118, 110;
   --black: 15, 21, 32;
   --gray: 62, 72, 88;
   --gray-light: 214, 221, 230;
@@ -54,16 +44,6 @@ html[data-theme="dark"] {
   --accent-fill: #c2410c;
   --accent-text: #fb923c;
   --accent-rgb: 234, 88, 12;
-  --accent-blue: #38bdf8;
-  --accent-blue-rgb: 56, 189, 248;
-  --accent-green: #4ade80;
-  --accent-green-rgb: 74, 222, 128;
-  --accent-violet: #a78bfa;
-  --accent-violet-rgb: 167, 139, 250;
-  --accent-amber: #fbbf24;
-  --accent-amber-rgb: 251, 191, 36;
-  --accent-teal: #2dd4bf;
-  --accent-teal-rgb: 45, 212, 191;
   --black: 248, 250, 252;
   --gray: 184, 192, 206;
   --gray-light: 42, 46, 56;
@@ -198,11 +178,11 @@ b {
 }
 
 a {
-  color: var(--accent-blue);
+  color: var(--accent-text);
   transition: color 0.15s ease;
 }
 a:hover {
-  color: var(--accent-text);
+  color: var(--accent-dark);
 }
 
 p {
@@ -220,7 +200,6 @@ img {
 code {
   padding: 2px 5px;
   background-color: rgb(var(--gray-light));
-  color: var(--accent-teal);
   border-radius: 4px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.88em;

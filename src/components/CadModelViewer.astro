@@ -1616,7 +1616,7 @@ const defaultModel = manifest[0];
 	.cad-color-picker {
 		display: flex;
 		align-items: center;
-		gap: 0.45em;
+		gap: 0.55em;
 		flex-wrap: wrap;
 	}
 	.color-label {
@@ -1629,23 +1629,21 @@ const defaultModel = manifest[0];
 		display: none;
 	}
 	.color-dot {
-		width: 27px;
-		height: 27px;
+		width: 24px;
+		height: 24px;
 		border-radius: 50%;
-		border: 2px solid transparent;
+		border: none;
 		cursor: pointer;
-		padding: 4px;
-		background-clip: content-box;
+		padding: 0;
 		box-sizing: border-box;
-		transition: transform 0.15s ease, border-color 0.15s ease;
+		transition: transform 0.15s ease, box-shadow 0.15s ease;
 	}
 	.color-dot:hover {
-		transform: scale(1.15);
+		transform: scale(1.12);
 	}
 	.color-dot.active {
-		border-color: var(--accent) !important;
-		transform: scale(1.18);
-		box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.5);
+		transform: scale(1.08);
+		box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px #fb923c, 0 0 8px rgba(251, 146, 60, 0.35);
 	}
 
 	.cad-specs {

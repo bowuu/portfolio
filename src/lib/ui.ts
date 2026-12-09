@@ -167,7 +167,7 @@ function ensureFocusTrapListener() {
 	if (focusTrapBound || typeof document === 'undefined') return;
 	focusTrapBound = true;
 	document.addEventListener('keydown', (e) => {
-		if (e.key !== 'Tab' || openerStack.length === 0) return;
+		if (e.defaultPrevented || e.key !== 'Tab' || openerStack.length === 0) return;
 		const top = openerStack[openerStack.length - 1];
 		const modal = top.modal;
 		if (!modal || modal.classList.contains('hidden') || modal.hasAttribute('inert')) return;

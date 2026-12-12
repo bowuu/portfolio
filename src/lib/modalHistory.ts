@@ -4,9 +4,11 @@
 export interface ModalHistoryEntry {
 	id: string;
 	close: () => void;
+	onEscape?: () => boolean | void;
 }
 
 const modalStack: ModalHistoryEntry[] = [];
+const escapeFallbacks: Array<() => boolean> = [];
 let isPoppingFromBrowser = false;
 let pendingHistoryUnwind = 0;
 let unwindScheduled = false;
@@ -33,13 +35,17 @@ function scheduleHistoryUnwind() {
 	});
 }
 
-export function pushModalHistory(id: string, closeFn: () => void) {
+export function pushModalHistory(
+	id: string,
+	closeFn: () => void,
+	onEscape?: () => boolean | void
+) {
 	if (typeof window === 'undefined') return;
 	const existingIdx = modalStack.findIndex((m) => m.id === id);
 	if (existingIdx !== -1) {
 		modalStack.splice(existingIdx, 1);
 	}
-	modalStack.push({ id, close: closeFn });
+	modalStack.push({ id, close: closeFn, onEscape });
 
 	const state = { appletModalId: id, stackDepth: modalStack.length };
 	try {
@@ -75,10 +81,36 @@ export function popModalHistory(id: string) {
 
 export function __resetModalHistoryForTests() {
 	modalStack.length = 0;
+	escapeFallbacks.length = 0;
 	isPoppingFromBrowser = false;
 	pendingHistoryUnwind = 0;
 	unwindScheduled = false;
 	ignoredPopEvents = 0;
+}
+
+export function registerEscapeFallback(handler: () => boolean) {
+	if (!escapeFallbacks.includes(handler)) {
+		escapeFallbacks.push(handler);
+	}
+}
+
+export function handleEscapeKey(): boolean {
+	if (modalStack.length > 0) {
+		const top = modalStack[modalStack.length - 1];
+		if (top.onEscape?.() === true) {
+			return true;
+		}
+		if (typeof top.close === 'function') {
+			top.close();
+			return true;
+		}
+	}
+	for (let i = escapeFallbacks.length - 1; i >= 0; i--) {
+		if (escapeFallbacks[i]()) {
+			return true;
+		}
+	}
+	return false;
 }
 
 export function handleBrowserPopState() {
@@ -99,10 +131,18 @@ export function handleBrowserPopState() {
 	}
 }
 
-// Global popstate listener for Android Back button, swipe gesture, and browser navigation
+// Global popstate & Escape listeners for browser Back, swipe gesture, and modal dismissal
 if (typeof window !== 'undefined') {
 	window.addEventListener('popstate', handleBrowserPopState);
+	window.addEventListener('keydown', (e: KeyboardEvent) => {
+		if (e.key !== 'Escape' && e.key !== 'Esc') return;
+		if (handleEscapeKey()) {
+			e.preventDefault();
+			e.stopPropagation();
+		}
+	});
 
 	(window as any).__pushModalHistory = pushModalHistory;
 	(window as any).__popModalHistory = popModalHistory;
+	(window as any).__registerEscapeFallback = registerEscapeFallback;
 }

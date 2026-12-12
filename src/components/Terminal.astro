@@ -360,10 +360,6 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 			if ((e.code === 'Backquote' || e.key === '`' || e.key === '~') && !isTypingField && !isTestingKeyboard) {
 				e.preventDefault();
 				toggleTerminal();
-			} else if ((e.key === 'Escape' || e.key === 'Esc') && modal.classList.contains('open')) {
-				e.preventDefault();
-				e.stopPropagation();
-				closeTerminal();
 			}
 		});
 

@@ -264,6 +264,17 @@ export function hasActiveModal(): boolean {
 
 export async function requestElementFullscreen(el: HTMLElement | null): Promise<boolean> {
 	if (!el) return false;
+	const doc = document as Document & {
+		webkitFullscreenEnabled?: boolean;
+		mozFullScreenEnabled?: boolean;
+		msFullscreenEnabled?: boolean;
+	};
+	const fsEnabled =
+		doc.fullscreenEnabled ??
+		doc.webkitFullscreenEnabled ??
+		doc.mozFullScreenEnabled ??
+		doc.msFullscreenEnabled;
+	if (fsEnabled === false) return false;
 	try {
 		if (el.requestFullscreen) {
 			await el.requestFullscreen();

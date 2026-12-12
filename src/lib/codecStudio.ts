@@ -465,6 +465,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	const iconMax = document.getElementById('codec-icon-maximize');
 	const iconRestore = document.getElementById('codec-icon-restore');
 
+	let codecNativeFsActive = false;
+
 	function updateMaximizeUi(maximized: boolean) {
 		codecModal?.classList.toggle('is-maximized', maximized);
 		iconMax?.classList.toggle('hidden', maximized);
@@ -480,10 +482,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		const currentlyMaximized = !!document.fullscreenElement || codecModal.classList.contains('is-maximized');
 		const target = !currentlyMaximized;
 		if (target) {
-			void requestElementFullscreen(codecModal).then((entered) => {
-				if (!entered) updateMaximizeUi(true);
-			});
+			updateMaximizeUi(true);
+			void requestElementFullscreen(codecModal);
 		} else {
+			codecNativeFsActive = false;
 			void exitAnyFullscreen();
 			updateMaximizeUi(false);
 		}
@@ -1309,6 +1311,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		avgPsnr = 0;
 		avgSsim = 0;
 		sparklineTooltip?.classList.add('hidden');
+		codecNativeFsActive = false;
 		if (document.fullscreenElement) {
 			void exitAnyFullscreen();
 		}
@@ -1844,7 +1847,22 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		probeCodecCapabilities();
 		updateStatusHint();
 		updateLoupePills();
-		window.__pushModalHistory?.('codec-modal', closeCodecModal);
+		window.__pushModalHistory?.('codec-modal', closeCodecModal, () => {
+			if (document.fullscreenElement) {
+				void exitAnyFullscreen();
+				return true;
+			}
+			const curPinBtn = document.getElementById('codec-pin-btn');
+			if (curPinBtn?.classList.contains('active')) {
+				curPinBtn.click();
+				return true;
+			}
+			if (codecModal?.classList.contains('is-maximized')) {
+				updateMaximizeUi(false);
+				return true;
+			}
+			return false;
+		});
 	}
 	openCodecModalFn = openCodecModal;
 
@@ -2414,11 +2432,13 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 		document.addEventListener('fullscreenchange', () => {
 			const modal = document.getElementById('codec-applet-modal');
-			if (!modal) return;
+			if (!modal || modal.classList.contains('hidden')) return;
 			const fsEl = document.fullscreenElement;
 			if (fsEl === modal) {
+				codecNativeFsActive = true;
 				updateMaximizeUi(true);
-			} else if (!fsEl && !modal.classList.contains('hidden')) {
+			} else if (codecNativeFsActive && !fsEl) {
+				codecNativeFsActive = false;
 				updateMaximizeUi(false);
 			}
 		});
@@ -2426,26 +2446,6 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		window.addEventListener('keydown', (e) => {
 			const modal = document.getElementById('codec-applet-modal');
 			if (!modal || modal.classList.contains('hidden')) return;
-
-			if (e.key === 'Escape' || e.key === 'Esc') {
-				e.preventDefault();
-				e.stopPropagation();
-				if (document.fullscreenElement) {
-					void exitAnyFullscreen();
-					return;
-				}
-				const curPinBtn = document.getElementById('codec-pin-btn');
-				if (curPinBtn?.classList.contains('active')) {
-					curPinBtn.click();
-					return;
-				}
-				if (modal.classList.contains('is-maximized')) {
-					updateMaximizeUi(false);
-					return;
-				}
-				closeCodecModal();
-				return;
-			}
 
 			if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 			if (e.code === 'Space') {

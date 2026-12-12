@@ -23,6 +23,35 @@ process.env.PUBLIC_GIT_COMMIT_DATE = gitCommitDate;
 process.env.PUBLIC_GIT_COMMIT_HASH = gitCommitHash;
 process.env.PUBLIC_GIT_COMMIT_SHORT_HASH = gitCommitShortHash;
 
+function occtBrowserNodeShims() {
+  const STUB_ID = "\0occt-node-shim";
+  return {
+    name: "occt-browser-node-shims",
+    enforce: /** @type {const} */ ("pre"),
+    /**
+     * @param {string} source
+     * @param {string | undefined} importer
+     * @param {{ ssr?: boolean } | undefined} options
+     */
+    resolveId(source, importer, options) {
+      if (
+        !options?.ssr &&
+        importer &&
+        importer.includes("occt-import-js") &&
+        (source === "fs" || source === "path" || source === "crypto")
+      ) {
+        return STUB_ID;
+      }
+      return null;
+    },
+    /** @param {string} id */
+    load(id) {
+      if (id === STUB_ID) return "export default {};";
+      return null;
+    },
+  };
+}
+
 // https://astro.build/config
 export default defineConfig({
   site: "https://brob.uk",
@@ -32,8 +61,11 @@ export default defineConfig({
     imageService: "passthrough",
   }),
   vite: {
+    plugins: [occtBrowserNodeShims()],
     build: {
       cssMinify: "esbuild",
+      // Lazy-loaded Terminal VFS source bundle (~1 MB) intentionally exceeds 500 kB; not in landing critical path
+      chunkSizeWarningLimit: 1100,
     },
     define: {
       "import.meta.env.PUBLIC_GIT_COMMIT_DATE": JSON.stringify(gitCommitDate),

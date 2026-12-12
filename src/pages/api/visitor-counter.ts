@@ -90,6 +90,23 @@ async function ensureTables(db: D1Database): Promise<void> {
 	tablesEnsured = true;
 }
 
+function isMissingTableError(err: unknown): boolean {
+	const msg = err instanceof Error ? err.message : String(err);
+	return /no such table/i.test(msg);
+}
+
+async function withTablesEnsured<T>(db: D1Database, op: () => Promise<T>): Promise<T> {
+	try {
+		return await op();
+	} catch (err) {
+		if (!tablesEnsured && isMissingTableError(err)) {
+			await ensureTables(db);
+			return await op();
+		}
+		throw err;
+	}
+}
+
 // GET: Read current visitor count without incrementing
 export const GET: APIRoute = async () => {
 	const db = getDB();
@@ -99,9 +116,10 @@ export const GET: APIRoute = async () => {
 	}
 
 	try {
-		await ensureTables(db);
-		const row = await db.prepare(`SELECT count FROM site_counter WHERE id = 'visitors'`).first<{ count: number }>();
-		const count = row ? row.count : BASELINE_COUNT;
+		const count = await withTablesEnsured(db, async () => {
+			const row = await db.prepare(`SELECT count FROM site_counter WHERE id = 'visitors'`).first<{ count: number }>();
+			return row ? row.count : BASELINE_COUNT;
+		});
 
 		return jsonResponse({ count });
 	} catch (err: any) {
@@ -145,11 +163,11 @@ export const POST: APIRoute = async ({ request, locals }) => {
 	}
 
 	try {
-		await ensureTables(db);
-
 		if (!PRODUCTION_HOSTS.has(hostname)) {
-			const row = await db.prepare(`SELECT count FROM site_counter WHERE id = 'visitors'`).first<{ count: number }>();
-			const count = row ? row.count : BASELINE_COUNT;
+			const count = await withTablesEnsured(db, async () => {
+				const row = await db.prepare(`SELECT count FROM site_counter WHERE id = 'visitors'`).first<{ count: number }>();
+				return row ? row.count : BASELINE_COUNT;
+			});
 			return jsonResponse({ count, mode: 'preview' });
 		}
 
@@ -160,40 +178,44 @@ export const POST: APIRoute = async ({ request, locals }) => {
 			'127.0.0.1';
 		const normalizedIp = normalizeIpForHash(rawIp);
 		const salt = getVisitorSalt(hostname);
-
-		// 3. Optional zero-plaintext-IP owner exclusion via hashed Worker secret (OWNER_IP_HASHES)
 		const ownerHashes = getOwnerIpHashes();
-		if (ownerHashes.size > 0) {
-			const ownerCheckHash = await sha256Hex(`${normalizedIp}::${salt}`);
-			if (ownerHashes.has(ownerCheckHash)) {
-				const row = await db.prepare(`SELECT count FROM site_counter WHERE id = 'visitors'`).first<{ count: number }>();
-				const count = row ? row.count : BASELINE_COUNT;
-				return jsonResponse({ count });
-			}
-		}
-
-		// 4. Compute 30-day rolling epoch hash (with expiry date stored in `day` for schema-compatible cleanup)
 		const now = Date.now();
 		const epochIndex = Math.floor(now / EPOCH_MS);
 		const today = new Date(now).toISOString().slice(0, 10);
 		const expiresOn = new Date((epochIndex + 1) * EPOCH_MS).toISOString().slice(0, 10);
-		const epochHash = await computeEpochHash(normalizedIp, String(epochIndex), salt);
 
-		const insertResult = await db.prepare(
-			`INSERT OR IGNORE INTO daily_visitors (hash, day) VALUES (?1, ?2);`
-		).bind(epochHash, expiresOn).run();
+		const { count, shouldPurge } = await withTablesEnsured(db, async () => {
+			// 3. Optional zero-plaintext-IP owner exclusion via hashed Worker secret (OWNER_IP_HASHES)
+			if (ownerHashes.size > 0) {
+				const ownerCheckHash = await sha256Hex(`${normalizedIp}::${salt}`);
+				if (ownerHashes.has(ownerCheckHash)) {
+					const row = await db.prepare(`SELECT count FROM site_counter WHERE id = 'visitors'`).first<{ count: number }>();
+					return { count: row ? row.count : BASELINE_COUNT, shouldPurge: false };
+				}
+			}
 
-		let count: number;
+			// 4. Compute 30-day rolling epoch hash (with expiry date stored in `day` for schema-compatible cleanup)
+			const epochHash = await computeEpochHash(normalizedIp, String(epochIndex), salt);
 
-		if (insertResult.meta?.changes && insertResult.meta.changes > 0) {
-			const result = await db.prepare(
-				`INSERT INTO site_counter (id, count) VALUES ('visitors', ?1)
+			const insertResult = await db.prepare(
+				`INSERT OR IGNORE INTO daily_visitors (hash, day) VALUES (?1, ?2);`
+			).bind(epochHash, expiresOn).run();
+
+			if (insertResult.meta?.changes && insertResult.meta.changes > 0) {
+				const result = await db.prepare(
+					`INSERT INTO site_counter (id, count) VALUES ('visitors', ?1)
 				 ON CONFLICT(id) DO UPDATE SET count = count + 1
 				 RETURNING count;`
-			).bind(BASELINE_COUNT + 1).first<{ count: number }>();
+				).bind(BASELINE_COUNT + 1).first<{ count: number }>();
 
-			count = result?.count ?? BASELINE_COUNT;
+				return { count: result?.count ?? BASELINE_COUNT, shouldPurge: true };
+			}
 
+			const row = await db.prepare(`SELECT count FROM site_counter WHERE id = 'visitors'`).first<{ count: number }>();
+			return { count: row ? row.count : BASELINE_COUNT, shouldPurge: false };
+		});
+
+		if (shouldPurge) {
 			const purgePromise = db.prepare(`DELETE FROM daily_visitors WHERE day <= ?1;`).bind(today).run().catch(() => {});
 			const ctx = locals?.cfContext;
 			if (ctx && typeof ctx.waitUntil === 'function') {
@@ -201,9 +223,6 @@ export const POST: APIRoute = async ({ request, locals }) => {
 			} else {
 				await purgePromise;
 			}
-		} else {
-			const row = await db.prepare(`SELECT count FROM site_counter WHERE id = 'visitors'`).first<{ count: number }>();
-			count = row ? row.count : BASELINE_COUNT;
 		}
 
 		return jsonResponse({ count });

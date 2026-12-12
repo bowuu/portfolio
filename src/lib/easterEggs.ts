@@ -10,8 +10,6 @@ import { openModalFocus, closeModalFocus } from './ui';
 
 declare global {
 	interface Window {
-		__pushModalHistory?: (id: string, closeFn: () => void) => void;
-		__popModalHistory?: (id: string) => void;
 		__openWaferMap?: () => void;
 		__closeWaferMap?: () => void;
 		__toggleWaferMap?: () => void;
@@ -2870,31 +2868,13 @@ export function initAllEasterEggs(): void {
 			}
 		});
 
-		window.addEventListener('keydown', (e) => {
-			if (e.key === 'Escape' || e.key === 'Esc') {
-				let handled = false;
-				const waferModal = document.getElementById('wafer-modal');
-				const activeExtras = document.getElementById('lab-extras-modal');
-				if (waferModal && !waferModal.classList.contains('hidden')) {
-					window.__closeWaferMap?.();
-					handled = true;
-				} else if (isMultiplier) {
-					closeMultiplier();
-					handled = true;
-				} else if (activeExtras && !activeExtras.classList.contains('hidden')) {
-					closeLabExtras(true);
-					handled = true;
-				} else if (isZeroG || isTilt || isDegauss || isSphere || isQuantum || isThermal) {
-					closeAllActiveModes();
-					handled = true;
-				}
-				if (handled) {
-					e.preventDefault();
-					e.stopPropagation();
-					updateDrawerActiveUI();
-				}
-				return;
+		window.__registerEscapeFallback?.(() => {
+			if (isZeroG || isTilt || isDegauss || isSphere || isQuantum || isThermal) {
+				closeAllActiveModes();
+				updateDrawerActiveUI();
+				return true;
 			}
+			return false;
 		});
 	}
 }

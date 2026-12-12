@@ -8,6 +8,7 @@
   --accent-fill: #b83b07;
   --accent-text: #b83b07;
   --accent-rgb: 217, 72, 15;
+  --danger-text: #dc2626;
   --black: 15, 21, 32;
   --gray: 62, 72, 88;
   --gray-light: 214, 221, 230;
@@ -44,6 +45,7 @@ html[data-theme="dark"] {
   --accent-fill: #c2410c;
   --accent-text: #fb923c;
   --accent-rgb: 234, 88, 12;
+  --danger-text: #f87171;
   --black: 248, 250, 252;
   --gray: 184, 192, 206;
   --gray-light: 42, 46, 56;
@@ -443,6 +445,19 @@ html[data-theme="dark"] .card-chevron-btn:hover {
 .card-summary-left:active .card-chevron-btn,
 .card-chevron-btn:active {
   transform: scale(0.95);
+}
+
+.card-summary-heading {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  font-size: 1em;
+  line-height: inherit;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .card-summary-left {

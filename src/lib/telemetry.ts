@@ -467,6 +467,10 @@ export function initTelemetry(): void {
 			maxBtn.title = maximized ? 'Restore window size' : 'Maximize to Fullscreen';
 			maxBtn.setAttribute('aria-label', maxBtn.title);
 		}
+		if (leafletMap) {
+			requestAnimationFrame(() => leafletMap?.invalidateSize());
+			window.setTimeout(() => leafletMap?.invalidateSize(), 120);
+		}
 	}
 
 	function toggleMapMaximize() {
@@ -476,7 +480,7 @@ export function initTelemetry(): void {
 		const target = !currentlyMaximized;
 		if (target) {
 			void requestElementFullscreen(modal).then((entered) => {
-				if (!entered) updateMapMaximizeUi(true);
+				if (!entered || document.fullscreenElement !== modal) updateMapMaximizeUi(true);
 			});
 		} else {
 			void exitAnyFullscreen();

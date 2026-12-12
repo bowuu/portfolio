@@ -45,7 +45,7 @@ export function setSectionOpen(el: Element | null, open: boolean): void {
 		return;
 	}
 	const prev = el.getAttribute('data-open') === 'true';
-	const toggleBtn = el.querySelector(':scope > .card-header-summary > .card-summary-toggle');
+	const toggleBtn = el.querySelector(':scope > .card-header-summary .card-summary-toggle');
 	const content = el.querySelector(':scope > .section-content') as HTMLElement | null;
 
 	const prevCleanup = collapseCleanups.get(el);
@@ -132,7 +132,7 @@ export function initSectionAccordions(): void {
 
 		const isOpen = section.getAttribute('data-open') === 'true';
 		const content = section.querySelector(':scope > .section-content') as HTMLElement | null;
-		const toggleBtn = section.querySelector(':scope > .card-header-summary > .card-summary-toggle') as HTMLButtonElement | null;
+		const toggleBtn = section.querySelector(':scope > .card-header-summary .card-summary-toggle') as HTMLButtonElement | null;
 
 		if (content) {
 			ensureSectionInner(content);

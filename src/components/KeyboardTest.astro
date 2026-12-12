@@ -4,21 +4,23 @@
 
 <section class="card section-accordion keyboard-card" id="keyboard-lab" data-open="false">
 	<div class="card-header-summary">
-		<button type="button" class="card-summary-left card-summary-toggle" aria-expanded="false" aria-controls="keyboard-lab-content">
-			<span class="card-chevron-btn" aria-hidden="true">
-				<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
-			</span>
-			<h2 class="card-title">
-				<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" class="card-icon" aria-hidden="true">
-					<rect x="2" y="4" width="20" height="16" rx="2.5"/>
-					<path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01"/>
-					<path d="M6 12h.01M10 12h.01M14 12h.01M18 12h.01"/>
-					<path d="M7 16h10"/>
-				</svg>
-				Keyboard Test
-			</h2>
-			<span class="section-summary-badge">104-Key ANSI Matrix · NKRO · Latency</span>
-		</button>
+		<h2 class="card-summary-heading">
+			<button type="button" class="card-summary-left card-summary-toggle" aria-expanded="false" aria-controls="keyboard-lab-content">
+				<span class="card-chevron-btn" aria-hidden="true">
+					<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+				</span>
+				<span class="card-title">
+					<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" class="card-icon" aria-hidden="true">
+						<rect x="2" y="4" width="20" height="16" rx="2.5"/>
+						<path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01"/>
+						<path d="M6 12h.01M10 12h.01M14 12h.01M18 12h.01"/>
+						<path d="M7 16h10"/>
+					</svg>
+					Keyboard Test
+				</span>
+				<span class="section-summary-badge">104-Key ANSI Matrix · NKRO · Latency</span>
+			</button>
+		</h2>
 
 		<div class="card-summary-right">
 			<button id="reset-keyboard-btn" class="telemetry-btn" type="button" title="Reset tested keys and rollover statistics">
@@ -314,6 +316,7 @@
 					type="text" 
 					id="kb-mobile-input" 
 					class="mobile-type-field mono" 
+					aria-label="Virtual keyboard input for touch devices"
 					placeholder="Tap here to open software keyboard on touch devices..."
 					autocomplete="off"
 					autocapitalize="off"
@@ -702,11 +705,11 @@
 				chatterCount++;
 				if (chatterStatusEl) {
 					chatterStatusEl.textContent = 'Warning';
-					chatterStatusEl.style.color = '#ef4444';
+					chatterStatusEl.style.color = 'var(--danger-text)';
 				}
 				if (chatterSubEl) {
 					chatterSubEl.textContent = `${chatterCount} bounce(s) on ${code} (${(now - lastRelease).toFixed(1)}ms)`;
-					chatterSubEl.style.color = '#ef4444';
+					chatterSubEl.style.color = 'var(--danger-text)';
 				}
 			}
 

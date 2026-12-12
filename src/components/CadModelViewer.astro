@@ -625,7 +625,14 @@ const defaultModel = manifest[0];
 			resize();
 			window.addEventListener('resize', resize, { signal });
 
-			const resizeObserver = new ResizeObserver(() => resize());
+			let cadResizeRaf = 0;
+			const resizeObserver = new ResizeObserver(() => {
+				if (cadResizeRaf) return;
+				cadResizeRaf = requestAnimationFrame(() => {
+					cadResizeRaf = 0;
+					resize();
+				});
+			});
 			resizeObserver.observe(container!);
 
 			const projectsSection = document.getElementById('projects');

@@ -131,6 +131,14 @@ import ThemeToggle from './ThemeToggle.astro';
 				if (!dropdown.classList.contains('open')) return;
 				if (e.key === 'Escape' || e.key === 'Esc') closeMenu();
 			});
+
+			const desktopMq = window.matchMedia?.('(min-width: 769px)');
+			desktopMq?.addEventListener?.('change', (e) => {
+				if (e.matches) closeMenu();
+			});
+			window.addEventListener('resize', () => {
+				if (window.innerWidth > 768) closeMenu();
+			}, { passive: true });
 		}
 
 		// 2. Dynamic Scroll / Nav Highlight

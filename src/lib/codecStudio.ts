@@ -1670,11 +1670,18 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			return;
 		}
 
-		if (isSafari && (selectedCodec === 'vp9' || selectedCodec === 'av1')) {
-			statusText.innerHTML = `⚠️ <strong>${selectedCodec.toUpperCase()}</strong> is not supported by Safari's WebCodecs. Select <strong>H.264</strong> or <strong>HEVC</strong>.`;
-			statusText.style.color = '#f97316';
-			if (runBtn) runBtn.disabled = true;
-			return;
+		if (isSafari && (selectedCodec === 'vp9' || selectedCodec === 'av1') && capabilityProbed) {
+			const cap = codecCapabilities[selectedCodec];
+			const needsEnc = selectedPipeline !== 'decode';
+			const needsDec = selectedPipeline !== 'encode';
+			const canEnc = !!cap && (selectedMode === 'prefer-hardware' ? cap.encHw : cap.encHw || cap.encSw);
+			const canDec = !!cap && (selectedMode === 'prefer-hardware' ? cap.decHw : cap.decHw || cap.decSw);
+			if ((needsEnc && !canEnc) || (needsDec && !canDec)) {
+				statusText.innerHTML = `⚠️ <strong>${selectedCodec.toUpperCase()}</strong> is not supported for this pipeline in this Safari environment. Select <strong>H.264</strong> or <strong>HEVC</strong>.`;
+				statusText.style.color = '#f97316';
+				if (runBtn) runBtn.disabled = true;
+				return;
+			}
 		}
 
 		if (selectedCodec === 'hevc' && selectedMode === 'prefer-software') {

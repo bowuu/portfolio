@@ -33,6 +33,10 @@
 		if (metaTheme) {
 			metaTheme.setAttribute('content', isDark ? '#090a0d' : '#e4e9f0');
 		}
+		const toggleBtn = document.getElementById('theme-toggle');
+		if (toggleBtn) {
+			toggleBtn.setAttribute('aria-pressed', String(isDark));
+		}
 		if (persist) {
 			try {
 				window.localStorage.setItem('brob-theme', isDark ? 'dark' : 'light');
@@ -44,6 +48,7 @@
 		const toggleBtn = document.getElementById('theme-toggle');
 		if (!toggleBtn || toggleBtn.dataset.bound === '1') return;
 		toggleBtn.dataset.bound = '1';
+		toggleBtn.setAttribute('aria-pressed', String(document.documentElement.getAttribute('data-theme') === 'dark'));
 
 		toggleBtn.addEventListener('click', () => {
 			const isDark = document.documentElement.getAttribute('data-theme') !== 'dark';

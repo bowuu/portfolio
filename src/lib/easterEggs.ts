@@ -392,6 +392,7 @@ const audioEngine = new ExtrasAudioEngine();
 // -------------------------------------------------------------
 function initDogBoop() {
 	const avatarImg = document.getElementById('hero-avatar-img') || document.querySelector('.hero .avatar-img');
+	const avatarBtn = document.getElementById('hero-avatar-btn');
 	const avatarWrap = document.getElementById('hero-avatar-wrap') || document.querySelector('.hero .avatar-wrap');
 	if (!avatarImg || !avatarWrap) return;
 
@@ -443,7 +444,7 @@ function initDogBoop() {
 		window.setTimeout(() => pill.remove(), 1300);
 	}
 
-	avatarImg.addEventListener('click', triggerBoop);
+	(avatarBtn || avatarImg).addEventListener('click', triggerBoop);
 	window.__boopDog = () => {
 		avatarImg.scrollIntoView({ behavior: 'smooth', block: 'center' });
 		window.setTimeout(triggerBoop, 300);

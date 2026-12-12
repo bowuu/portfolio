@@ -4,17 +4,21 @@
 
 <section class="card section-accordion audio-test-card" id="audio-lab" data-open="true">
 	<div class="card-header-summary">
-		<button type="button" class="card-summary-left card-summary-toggle" aria-expanded="true" aria-controls="audio-lab-content">
-			<span class="card-chevron-btn" aria-hidden="true">
-				<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
-			</span>
+		<div class="audio-summary-group">
+			<h2 class="card-summary-heading audio-summary-heading">
+				<button type="button" class="card-summary-left card-summary-toggle" aria-expanded="true" aria-controls="audio-lab-content">
+					<span class="card-chevron-btn" aria-hidden="true">
+						<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+					</span>
 
-			<h2 class="card-title">
-				<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" class="card-icon" aria-hidden="true">
-					<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-					<path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/>
-				</svg>
-				Audio Test
+					<span class="card-title">
+						<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" class="card-icon" aria-hidden="true">
+							<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+							<path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/>
+						</svg>
+						Audio Test
+					</span>
+				</button>
 			</h2>
 
 			<!-- Telemetry HUD Badge -->
@@ -25,7 +29,7 @@
 					<span id="hero-hud-sub" class="hud-sub-text">Select Test</span>
 				</div>
 			</div>
-		</button>
+		</div>
 
 		<div class="card-summary-right">
 			<!-- VISUALIZER INPUT SOURCE SWITCHER (Mic | Sim | Both) -->
@@ -2122,8 +2126,13 @@
 
 		const heroBox = document.getElementById('hero-canvas-box');
 		if (heroBox && window.ResizeObserver) {
+			let heroResizeRaf = 0;
 			const ro = new ResizeObserver(() => {
-				resizeCanvases();
+				if (heroResizeRaf) return;
+				heroResizeRaf = requestAnimationFrame(() => {
+					heroResizeRaf = 0;
+					resizeCanvases();
+				});
 			});
 			ro.observe(heroBox);
 		}
@@ -2193,6 +2202,19 @@
 		justify-content: space-between;
 		flex-wrap: wrap;
 		gap: 0.85em;
+	}
+
+	.audio-summary-group {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.75em;
+		flex: 1 1 auto;
+		flex-wrap: wrap;
+		min-width: 0;
+	}
+
+	.audio-summary-heading {
+		flex: 0 1 auto;
 	}
 
 	.audio-test-card .card-summary-left {
@@ -3081,7 +3103,7 @@
 			align-items: stretch;
 			gap: 0.65em;
 		}
-		.audio-test-card .card-summary-left {
+		.audio-test-card .audio-summary-group {
 			width: 100%;
 			justify-content: flex-start;
 			flex-wrap: wrap;

@@ -1,0 +1,100 @@
+---
+import BaseHead from '../components/BaseHead.astro';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import { SITE_TITLE } from '../consts';
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<BaseHead
+			title={`404: Page Not Found | ${SITE_TITLE}`}
+			description="The requested route could not be found on brob.uk."
+		/>
+	</head>
+	<body>
+		<a href="#main-content" class="skip-link">Skip to main content</a>
+		<Header />
+		<main id="main-content" tabindex="-1">
+			<section class="card error-404-card" aria-labelledby="error-404-heading">
+				<div class="error-code mono">HTTP 404</div>
+				<h1 id="error-404-heading">Route Not Found</h1>
+				<p class="error-desc">
+					The requested endpoint or page does not exist on <code>brob.uk</code>.
+				</p>
+				<div class="error-actions">
+					<a href="/" class="pill primary">Return Home</a>
+					<a href="/#projects" class="pill">3D CAD Projects</a>
+					<a href="/#lab" class="pill">Hardware &amp; Network Tests</a>
+					<a href="/#debug" class="pill">Debug Telemetry</a>
+				</div>
+			</section>
+		</main>
+		<Footer />
+	</body>
+</html>
+
+<style>
+	.error-404-card {
+		text-align: center;
+		padding: 3em 1.5em;
+		margin-top: 2em;
+	}
+	.error-code {
+		display: inline-block;
+		font-size: 0.85em;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		color: var(--accent-text);
+		background: rgba(var(--accent-rgb), 0.12);
+		border: 1px solid rgba(var(--accent-rgb), 0.3);
+		border-radius: 999px;
+		padding: 0.3em 0.85em;
+		margin-bottom: 1em;
+	}
+	#error-404-heading {
+		margin: 0 0 0.45em 0;
+		font-size: clamp(1.75em, 4vw, 2.35em);
+		color: rgb(var(--black));
+	}
+	.error-desc {
+		margin: 0 auto 1.6em auto;
+		max-width: 46ch;
+		color: rgb(var(--gray));
+		font-size: 0.96em;
+	}
+	.error-actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 0.6em;
+	}
+	.pill {
+		display: inline-flex;
+		align-items: center;
+		padding: 0.48em 0.95em;
+		border-radius: 20px;
+		background: var(--bg-control);
+		border: 1px solid var(--border-color);
+		color: rgb(var(--gray-dark));
+		text-decoration: none;
+		font-size: 0.86em;
+		font-weight: 600;
+		transition: border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+	}
+	.pill:hover {
+		border-color: var(--accent);
+		color: var(--accent-text);
+		transform: translateY(-1px);
+	}
+	.pill.primary {
+		background: var(--accent-fill);
+		border-color: var(--accent-fill);
+		color: #ffffff;
+	}
+	.pill.primary:hover {
+		background: var(--accent-dark);
+		color: #ffffff;
+	}
+</style>

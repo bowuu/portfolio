@@ -145,6 +145,7 @@
 
 <script>
 	import { openModalFocus, closeModalFocus, requestElementFullscreen, exitAnyFullscreen } from '../lib/ui';
+	import { pushModalHistory, popModalHistory } from '../lib/modalHistory';
 
 	function setupDisplayTest() {
 		const displayCard = document.getElementById('display-lab');
@@ -985,7 +986,7 @@
 			currentPixelIdx = 0;
 			applyPixelColor();
 			showPixelHud();
-			(window as any).__pushModalHistory?.('pixel-checker-modal', closePixelChecker);
+			pushModalHistory('pixel-checker-modal', closePixelChecker);
 
 			// Attempt fullscreen on modal element for true edge-to-edge inspection with 0 scrollbar
 			try {
@@ -1016,7 +1017,7 @@
 			stopMovingShapes();
 			closeModeMenu();
 			clearPixelHudTimer();
-			(window as any).__popModalHistory?.('pixel-checker-modal');
+			popModalHistory('pixel-checker-modal');
 		}
 
 		function onFullscreenChange() {

@@ -7,6 +7,7 @@
 // - Zero-G Verlet Collapse, 3D Tilt, CRT Degauss, 3D Silicon Cyclone, Quantum Tunneling, Thermal Cam
 
 import { openModalFocus, closeModalFocus } from './ui';
+import { pushModalHistory, popModalHistory, registerEscapeFallback } from './modalHistory';
 
 declare global {
 	interface Window {
@@ -71,6 +72,12 @@ class ExtrasAudioEngine {
 
 	private getOutputNode(): AudioNode | null {
 		return this.masterFilter || this.masterGain || this.ctx?.destination || null;
+	}
+
+	public warmUp() {
+		try {
+			this.init();
+		} catch {}
 	}
 
 	public playProbeTick() {
@@ -442,10 +449,55 @@ function initDogBoop() {
 		window.setTimeout(() => pill.remove(), 1300);
 	}
 
+	let boopScrollToken = 0;
+	let cleanupBoopScroll: (() => void) | null = null;
+
 	(avatarBtn || avatarImg).addEventListener('click', triggerBoop);
 	window.__boopDog = () => {
-		avatarImg.scrollIntoView({ behavior: 'smooth', block: 'center' });
-		window.setTimeout(triggerBoop, 300);
+		// Unlock Web Audio synchronously within the user gesture before smooth scroll completes
+		audioEngine.warmUp();
+		cleanupBoopScroll?.();
+		const token = ++boopScrollToken;
+
+		if (window.scrollY <= 12) {
+			triggerBoop();
+			return;
+		}
+
+		(window as any).__lockScrollSpy?.('about');
+		const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+		window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+
+		if (prefersReducedMotion) {
+			requestAnimationFrame(() => {
+				if (token === boopScrollToken) triggerBoop();
+			});
+			return;
+		}
+
+		let fallbackTimer = 0;
+		const cleanup = () => {
+			window.removeEventListener('scroll', onScroll);
+			window.removeEventListener('scrollend', onScrollEnd);
+			if (fallbackTimer) {
+				window.clearTimeout(fallbackTimer);
+				fallbackTimer = 0;
+			}
+			if (cleanupBoopScroll === cleanup) cleanupBoopScroll = null;
+		};
+		const finish = () => {
+			cleanup();
+			if (token === boopScrollToken) triggerBoop();
+		};
+		const onScroll = () => {
+			if (window.scrollY <= 24) finish();
+		};
+		const onScrollEnd = () => finish();
+
+		cleanupBoopScroll = cleanup;
+		window.addEventListener('scroll', onScroll, { passive: true });
+		window.addEventListener('scrollend', onScrollEnd, { once: true });
+		fallbackTimer = window.setTimeout(finish, 850);
 	};
 }
 
@@ -491,6 +543,7 @@ function initWaferInspector() {
 	const dies: WaferDie[] = [];
 	let activeDie: WaferDie | null = null;
 	let isScanning = false;
+	let scanRafId = 0;
 
 	function generateWaferDies(randomize = false) {
 		dies.length = 0;
@@ -765,7 +818,7 @@ function initWaferInspector() {
 		modal!.classList.remove('hidden');
 		modal!.style.display = 'flex';
 		openModalFocus(modal, closeBtn);
-		window.__pushModalHistory?.('wafer-modal', closeWaferModal);
+		pushModalHistory('wafer-modal', closeWaferModal);
 		window.__updateDrawerActiveUI?.();
 		if (!activeDie && dies.length) {
 			activeDie = dies[Math.floor(dies.length / 2)];
@@ -776,11 +829,16 @@ function initWaferInspector() {
 
 	function closeWaferModal() {
 		if (!modal || modal.classList.contains('hidden')) return;
+		if (scanRafId) {
+			cancelAnimationFrame(scanRafId);
+			scanRafId = 0;
+			isScanning = false;
+		}
 		closeModalFocus(modal);
 		modal.classList.add('hidden');
 		modal.style.display = 'none';
 		window.__updateDrawerActiveUI?.();
-		window.__popModalHistory?.('wafer-modal');
+		popModalHistory('wafer-modal');
 	}
 
 	closeBtn?.addEventListener('click', closeWaferModal);
@@ -823,8 +881,9 @@ function initWaferInspector() {
 			drawWafer();
 
 			if (idx < total) {
-				requestAnimationFrame(stepScan);
+				scanRafId = requestAnimationFrame(stepScan);
 			} else {
+				scanRafId = 0;
 				isScanning = false;
 				const finalYield = ((goodCount / total) * 100).toFixed(1);
 				if (yieldValEl) yieldValEl.textContent = `${finalYield}%`;
@@ -836,7 +895,7 @@ function initWaferInspector() {
 			}
 		}
 
-		requestAnimationFrame(stepScan);
+		scanRafId = requestAnimationFrame(stepScan);
 	});
 
 	randomBtn?.addEventListener('click', () => {
@@ -856,6 +915,7 @@ function initWaferInspector() {
 // INTERACTIVE HARDWARE LAB EXTRAS CORE
 // -------------------------------------------------------------
 let easterEggsGlobalBound = false;
+let activeEscapeFallback: (() => boolean) | null = null;
 
 export function initAllEasterEggs(): void {
 	const container = document.getElementById('easter-eggs-container');
@@ -933,16 +993,11 @@ export function initAllEasterEggs(): void {
 
 	function closeLabExtras(restoreFocus = true) {
 		if (!extrasModal || extrasModal.classList.contains('hidden')) return;
-		if (restoreFocus) {
-			closeModalFocus(extrasModal);
-		} else {
-			extrasModal.setAttribute('aria-hidden', 'true');
-			extrasModal.setAttribute('inert', '');
-		}
+		closeModalFocus(extrasModal, restoreFocus);
 		extrasModal.classList.add('hidden');
 		extrasModal.style.display = 'none';
 		document.getElementById('footer-extras-btn')?.setAttribute('aria-expanded', 'false');
-		window.__popModalHistory?.('lab-extras-modal');
+		popModalHistory('lab-extras-modal');
 	}
 
 	function updateDrawerActiveUI() {
@@ -1044,6 +1099,7 @@ export function initAllEasterEggs(): void {
 	function resetZeroG() {
 		if (!isZeroG) return;
 		isZeroG = false;
+		draggedBody = null;
 		cancelAnimationFrame(animId);
 		animId = 0;
 		if (zerogHud) {
@@ -1565,6 +1621,7 @@ export function initAllEasterEggs(): void {
 	function resetSphere() {
 		if (!isSphere) return;
 		isSphere = false;
+		isSphereDragging = false;
 		hoveredSphereEl = null;
 		cancelAnimationFrame(sphereAnimId);
 		sphereAnimId = 0;
@@ -1649,6 +1706,7 @@ export function initAllEasterEggs(): void {
 	}
 	let qParticles: QParticle[] = [];
 	const dissolvedCards = new Set<HTMLElement>();
+	let quantumDissolveTimers: number[] = [];
 
 	function isDogElement(el: HTMLElement): boolean {
 		return !!el.closest('.hero .avatar-wrap, #hero-avatar-wrap, #hero-avatar-img, .avatar-img');
@@ -1748,7 +1806,7 @@ export function initAllEasterEggs(): void {
 	}
 
 	function dissolveCard(card: HTMLElement) {
-		if (dissolvedCards.has(card) || isDogElement(card)) return;
+		if (!isQuantum || dissolvedCards.has(card) || isDogElement(card)) return;
 		dissolvedCards.add(card);
 
 		const rect = card.getBoundingClientRect();
@@ -1819,7 +1877,10 @@ export function initAllEasterEggs(): void {
 			const r = c.getBoundingClientRect();
 			return r.bottom > 0 && r.top < winH && !dissolvedCards.has(c);
 		});
-		cards.forEach((c, idx) => window.setTimeout(() => dissolveCard(c), idx * 55));
+		cards.forEach((c, idx) => {
+			const timerId = window.setTimeout(() => dissolveCard(c), idx * 55);
+			quantumDissolveTimers.push(timerId);
+		});
 	}
 
 	function startQuantum() {
@@ -1849,6 +1910,11 @@ export function initAllEasterEggs(): void {
 	function resetQuantum() {
 		if (!isQuantum) return;
 		isQuantum = false;
+		quantumDissolveTimers.forEach((id) => window.clearTimeout(id));
+		quantumDissolveTimers = [];
+		quantumPointerX = -999;
+		quantumPointerY = -999;
+		quantumState = 'swirling';
 		cancelAnimationFrame(quantumAnimId);
 		quantumAnimId = 0;
 		if (quantumHud) {
@@ -2751,7 +2817,7 @@ export function initAllEasterEggs(): void {
 			multiplierModal.style.display = 'flex';
 			openModalFocus(multiplierModal, multCloseBtn);
 		}
-		window.__pushModalHistory?.('multiplier-modal', closeMultiplier);
+		pushModalHistory('multiplier-modal', closeMultiplier);
 		updateDrawerActiveUI();
 		updateMultiplier(false);
 	}
@@ -2767,7 +2833,7 @@ export function initAllEasterEggs(): void {
 			multiplierModal.style.display = 'none';
 		}
 		updateDrawerActiveUI();
-		window.__popModalHistory?.('multiplier-modal');
+		popModalHistory('multiplier-modal');
 	}
 
 	multCloseBtn?.addEventListener('click', closeMultiplier);
@@ -2793,7 +2859,7 @@ export function initAllEasterEggs(): void {
 			extrasModal.style.display = 'block';
 			document.getElementById('footer-extras-btn')?.setAttribute('aria-expanded', 'true');
 			openModalFocus(extrasModal, document.getElementById('trigger-sphere-btn') || extrasCloseBtn);
-			window.__pushModalHistory?.('lab-extras-modal', closeLabExtras);
+			pushModalHistory('lab-extras-modal', closeLabExtras);
 		} else {
 			closeLabExtras(true);
 		}
@@ -2816,6 +2882,7 @@ export function initAllEasterEggs(): void {
 	});
 	document.getElementById('trigger-boop-btn')?.addEventListener('click', () => {
 		closeLabExtras(false);
+		closeAllActiveModes();
 		window.__boopDog?.();
 	});
 	document.getElementById('trigger-degauss-btn')?.addEventListener('click', () => {
@@ -2853,6 +2920,17 @@ export function initAllEasterEggs(): void {
 		if (isThermal && thermalCanvas) thermalCtx = sizeFullscreenCanvas(thermalCanvas);
 	};
 
+	activeEscapeFallback = () => {
+		const waferModal = document.getElementById('wafer-modal');
+		const waferOpen = !!(waferModal && !waferModal.classList.contains('hidden'));
+		if (isZeroG || isTilt || isDegauss || isSphere || isQuantum || isThermal || isMultiplier || waferOpen) {
+			closeAllActiveModes();
+			updateDrawerActiveUI();
+			return true;
+		}
+		return false;
+	};
+
 	if (!easterEggsGlobalBound) {
 		easterEggsGlobalBound = true;
 		window.addEventListener('resize', handleResize, { passive: true });
@@ -2868,13 +2946,6 @@ export function initAllEasterEggs(): void {
 			}
 		});
 
-		window.__registerEscapeFallback?.(() => {
-			if (isZeroG || isTilt || isDegauss || isSphere || isQuantum || isThermal) {
-				closeAllActiveModes();
-				updateDrawerActiveUI();
-				return true;
-			}
-			return false;
-		});
+		registerEscapeFallback(() => activeEscapeFallback?.() ?? false);
 	}
 }

@@ -103,6 +103,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 
 <script>
 	import { escapeHtml, openModalFocus, closeModalFocus, openSection, isSectionOpen } from '../lib/ui';
+	import { pushModalHistory, popModalHistory } from '../lib/modalHistory';
 
 	let vfsMod: typeof import('../lib/vfs') | null = null;
 	let vfsPromise: Promise<typeof import('../lib/vfs')> | null = null;
@@ -221,7 +222,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 			ensureVfs(); // Preload VFS on demand when terminal opens
 			modal?.classList.add('open');
 			openModalFocus(modal, input);
-			(window as any).__pushModalHistory?.('terminal-modal', closeTerminal);
+			pushModalHistory('terminal-modal', closeTerminal);
 			setTimeout(() => {
 				input?.focus();
 				if (screen) screen.scrollTop = screen.scrollHeight;
@@ -232,7 +233,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 			if (!modal?.classList.contains('open')) return;
 			modal.classList.remove('open');
 			closeModalFocus(modal);
-			(window as any).__popModalHistory?.('terminal-modal');
+			popModalHistory('terminal-modal');
 		}
 
 		function toggleTerminal() {
@@ -1770,6 +1771,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 
 				case 'boop':
 					if (typeof (window as any).__boopDog === 'function') {
+						closeTerminal();
 						(window as any).__boopDog();
 						appendOutput('<span class="term-hl">[Chief Morale Officer]</span> Silicon binning overdrive triggered! Good girl boosted.');
 					} else {

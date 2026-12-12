@@ -2,6 +2,7 @@
 // Real-time client-side hardware, display, media, GPU & Cloudflare edge telemetry inspector
 
 import { escapeHtml, isSectionOpen, openModalFocus, closeModalFocus, requestElementFullscreen, exitAnyFullscreen } from './ui';
+import { pushModalHistory, popModalHistory } from './modalHistory';
 import { COLO_NAMES, getVisitorInfoCached, haversineKm } from './colo';
 import { COLO_COORDS } from './coloCoords';
 
@@ -400,7 +401,7 @@ export function initTelemetry(): void {
 		modal.classList.remove('hidden');
 		openModalFocus(modal, closeBtn);
 		document.documentElement.style.overflow = 'hidden';
-		window.__pushModalHistory?.('map-modal', closeMapApplet);
+		pushModalHistory('map-modal', closeMapApplet);
 
 		if (loader) loader.style.display = 'flex';
 		try {
@@ -505,7 +506,7 @@ export function initTelemetry(): void {
 		closeModalFocus(modal);
 		modal.classList.add('hidden');
 		document.documentElement.style.overflow = '';
-		window.__popModalHistory?.('map-modal');
+		popModalHistory('map-modal');
 	}
 
 	document.addEventListener('fullscreenchange', () => {
@@ -549,7 +550,7 @@ export function initTelemetry(): void {
 		closeModalFocus(webgpuModal);
 		webgpuModal.classList.add('hidden');
 		document.documentElement.style.overflow = '';
-		window.__popModalHistory?.('webgpu-modal');
+		popModalHistory('webgpu-modal');
 	}
 
 	webgpuCloseBtn?.addEventListener('click', closeWebgpuModal);
@@ -654,7 +655,7 @@ export function initTelemetry(): void {
 			openModalFocus(webgpuModal, webgpuCloseBtn);
 		}
 		document.documentElement.style.overflow = 'hidden';
-		window.__pushModalHistory?.('webgpu-modal', closeWebgpuModal);
+		pushModalHistory('webgpu-modal', closeWebgpuModal);
 	}
 
 	if (openWebgpuBtn) {

@@ -27,6 +27,7 @@ describe('modalHistory', () => {
 		(globalThis as any).window = {
 			addEventListener: vi.fn(),
 			history: {
+				scrollRestoration: 'auto',
 				get state() {
 					return currentState;
 				},
@@ -130,5 +131,22 @@ describe('modalHistory', () => {
 
 		expect(handleEscapeKey()).toBe(true);
 		expect(fallback).toHaveBeenCalledTimes(1);
+	});
+
+	it('temporarily sets scrollRestoration to manual during unwind and restores it after synthetic popstate', async () => {
+		const closeA = vi.fn();
+		pushModalHistory('lab-extras-modal', closeA);
+		expect((globalThis as any).window.history.scrollRestoration).toBe('manual');
+
+		popModalHistory('lab-extras-modal');
+		await Promise.resolve();
+		expect(goSpy).toHaveBeenCalledWith(-1);
+		expect((globalThis as any).window.history.scrollRestoration).toBe('manual');
+
+		handleBrowserPopState();
+		// Still manual synchronously during popstate so browser post-popstate scroll restoration skips
+		expect((globalThis as any).window.history.scrollRestoration).toBe('manual');
+		await new Promise((r) => setTimeout(r, 10));
+		expect((globalThis as any).window.history.scrollRestoration).toBe('auto');
 	});
 });

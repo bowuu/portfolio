@@ -227,7 +227,7 @@ export function openModalFocus(modalEl: HTMLElement | null, initialFocus?: HTMLE
 	});
 }
 
-export function closeModalFocus(modalEl: HTMLElement | null): void {
+export function closeModalFocus(modalEl: HTMLElement | null, restoreFocus = true): void {
 	if (!modalEl) return;
 	if (hiddenClassModals.has(modalEl)) {
 		modalEl.classList.add('hidden');
@@ -241,7 +241,7 @@ export function closeModalFocus(modalEl: HTMLElement | null): void {
 		opener = openerStack[idx].opener;
 		openerStack.splice(idx, 1);
 	}
-	if (opener && opener.isConnected) {
+	if (restoreFocus && opener && opener.isConnected) {
 		requestAnimationFrame(() => {
 			try {
 				opener?.focus({ preventScroll: true });
@@ -255,7 +255,7 @@ export function hasActiveModal(): boolean {
 	if (document.querySelector('.terminal-modal.open')) return true;
 	const dialogs = document.querySelectorAll('[role="dialog"], #pixel-modal, #display-fullscreen-modal');
 	for (const el of dialogs) {
-		if (!el.classList.contains('hidden') && el.getAttribute('aria-hidden') !== 'true') {
+		if (!el.closest('.hidden, [inert], [aria-hidden="true"]')) {
 			return true;
 		}
 	}

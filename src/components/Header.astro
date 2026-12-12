@@ -74,6 +74,8 @@ import ThemeToggle from './ThemeToggle.astro';
 </header>
 
 <script>
+	import { pushModalHistory, popModalHistory } from '../lib/modalHistory';
+
 	function setupHeader() {
 		const headerEl = document.getElementById('site-header');
 		if (!headerEl || headerEl.dataset.bound === '1') return;
@@ -92,7 +94,7 @@ import ThemeToggle from './ThemeToggle.astro';
 				menuBtn?.setAttribute('aria-expanded', 'false');
 				dropdown.setAttribute('aria-hidden', 'true');
 				dropdown.setAttribute('inert', '');
-				(window as any).__popModalHistory?.('mobile-menu');
+				popModalHistory('mobile-menu');
 			}
 
 			function toggleMenu() {
@@ -102,10 +104,10 @@ import ThemeToggle from './ThemeToggle.astro';
 				dropdown?.setAttribute('aria-hidden', String(!isOpen));
 				if (isOpen) {
 					dropdown?.removeAttribute('inert');
-					(window as any).__pushModalHistory?.('mobile-menu', closeMenu);
+					pushModalHistory('mobile-menu', closeMenu);
 				} else {
 					dropdown?.setAttribute('inert', '');
-					(window as any).__popModalHistory?.('mobile-menu');
+					popModalHistory('mobile-menu');
 				}
 			}
 

@@ -13,6 +13,51 @@ let isPoppingFromBrowser = false;
 let pendingHistoryUnwind = 0;
 let unwindScheduled = false;
 let ignoredPopEvents = 0;
+let savedScrollRestoration: ScrollRestoration | null = null;
+let scrollRestorationTimer: ReturnType<typeof setTimeout> | null = null;
+let unwindSafetyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearUnwindSafetyTimer() {
+	if (unwindSafetyTimer !== null) {
+		clearTimeout(unwindSafetyTimer);
+		unwindSafetyTimer = null;
+	}
+}
+
+function disableScrollRestorationDuringUnwind() {
+	if (scrollRestorationTimer !== null) {
+		clearTimeout(scrollRestorationTimer);
+		scrollRestorationTimer = null;
+	}
+	if (typeof window === 'undefined' || !('scrollRestoration' in window.history)) return;
+	if (savedScrollRestoration === null) {
+		try {
+			savedScrollRestoration = window.history.scrollRestoration;
+			window.history.scrollRestoration = 'manual';
+		} catch (_) {
+			savedScrollRestoration = null;
+		}
+	}
+}
+
+function scheduleRestoreScrollRestoration(delayMs = 0) {
+	if (typeof window === 'undefined' || savedScrollRestoration === null) return;
+	if (scrollRestorationTimer !== null) {
+		clearTimeout(scrollRestorationTimer);
+	}
+	scrollRestorationTimer = setTimeout(() => {
+		scrollRestorationTimer = null;
+		if (modalStack.length > 0 || pendingHistoryUnwind > 0 || ignoredPopEvents > 0) return;
+		const prev = savedScrollRestoration;
+		savedScrollRestoration = null;
+		if (prev === null) return;
+		try {
+			if ('scrollRestoration' in window.history) {
+				window.history.scrollRestoration = prev;
+			}
+		} catch (_) {}
+	}, delayMs);
+}
 
 function scheduleHistoryUnwind() {
 	if (unwindScheduled || typeof window === 'undefined') return;
@@ -23,15 +68,21 @@ function scheduleHistoryUnwind() {
 		const steps = pendingHistoryUnwind;
 		pendingHistoryUnwind = 0;
 		ignoredPopEvents += steps;
+		// Prevent browser history traversal from cancelling intentional post-close smooth scrolls
+		disableScrollRestorationDuringUnwind();
 		try {
 			window.history.go(-steps);
 		} catch (_) {
 			ignoredPopEvents = Math.max(0, ignoredPopEvents - steps);
+			if (ignoredPopEvents === 0) scheduleRestoreScrollRestoration(0);
 		}
 		// Safety decay in case the runtime suppresses synthetic popstate events
-		setTimeout(() => {
+		clearUnwindSafetyTimer();
+		unwindSafetyTimer = setTimeout(() => {
+			unwindSafetyTimer = null;
 			if (ignoredPopEvents > 0) ignoredPopEvents = 0;
-		}, 120);
+			scheduleRestoreScrollRestoration(0);
+		}, 250);
 	});
 }
 
@@ -45,6 +96,8 @@ export function pushModalHistory(
 	if (existingIdx !== -1) {
 		modalStack.splice(existingIdx, 1);
 	}
+	// Mark the base history entry manual before pushState so unwinding never restores stale scroll
+	disableScrollRestorationDuringUnwind();
 	modalStack.push({ id, close: closeFn, onEscape });
 
 	const state = { appletModalId: id, stackDepth: modalStack.length };
@@ -86,6 +139,12 @@ export function __resetModalHistoryForTests() {
 	pendingHistoryUnwind = 0;
 	unwindScheduled = false;
 	ignoredPopEvents = 0;
+	savedScrollRestoration = null;
+	if (scrollRestorationTimer !== null) {
+		clearTimeout(scrollRestorationTimer);
+		scrollRestorationTimer = null;
+	}
+	clearUnwindSafetyTimer();
 }
 
 export function registerEscapeFallback(handler: () => boolean) {
@@ -116,6 +175,11 @@ export function handleEscapeKey(): boolean {
 export function handleBrowserPopState() {
 	if (ignoredPopEvents > 0) {
 		ignoredPopEvents--;
+		if (ignoredPopEvents === 0) {
+			clearUnwindSafetyTimer();
+			// Restore on next macrotask so post-popstate scroll restoration still sees 'manual'
+			scheduleRestoreScrollRestoration(0);
+		}
 		return;
 	}
 	if (modalStack.length > 0) {
@@ -128,19 +192,26 @@ export function handleBrowserPopState() {
 		} finally {
 			isPoppingFromBrowser = false;
 		}
+		if (modalStack.length === 0) {
+			scheduleRestoreScrollRestoration(0);
+		}
 	}
 }
 
 // Global popstate & Escape listeners for browser Back, swipe gesture, and modal dismissal
 if (typeof window !== 'undefined') {
 	window.addEventListener('popstate', handleBrowserPopState);
-	window.addEventListener('keydown', (e: KeyboardEvent) => {
-		if (e.key !== 'Escape' && e.key !== 'Esc') return;
-		if (handleEscapeKey()) {
-			e.preventDefault();
-			e.stopPropagation();
-		}
-	});
+	window.addEventListener(
+		'keydown',
+		(e: KeyboardEvent) => {
+			if (e.key !== 'Escape' && e.key !== 'Esc') return;
+			if (handleEscapeKey()) {
+				e.preventDefault();
+				e.stopPropagation();
+			}
+		},
+		true
+	);
 
 	(window as any).__pushModalHistory = pushModalHistory;
 	(window as any).__popModalHistory = popModalHistory;

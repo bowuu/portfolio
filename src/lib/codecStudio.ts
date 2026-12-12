@@ -2,6 +2,7 @@
 // WebCodecs Hardware & Software Transcoding Studio (Decode / Encode / Loopback + Pixel Loupe + Diff/Heatmap)
 
 import { escapeHtml, openModalFocus, closeModalFocus, requestElementFullscreen, exitAnyFullscreen } from './ui';
+import { pushModalHistory, popModalHistory } from './modalHistory';
 
 export interface CodecStudioOptions {
 	onBeforeOpen?: () => void;
@@ -1322,7 +1323,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		updateMaximizeUi(false);
 		document.documentElement.style.overflow = '';
 		forceHideLoupe();
-		window.__popModalHistory?.('codec-modal');
+		popModalHistory('codec-modal');
 	}
 
 	function setRangeStartFrame(newStart: number, targetRelFrame?: number) {
@@ -1847,7 +1848,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		probeCodecCapabilities();
 		updateStatusHint();
 		updateLoupePills();
-		window.__pushModalHistory?.('codec-modal', closeCodecModal, () => {
+		pushModalHistory('codec-modal', closeCodecModal, () => {
 			if (document.fullscreenElement) {
 				void exitAnyFullscreen();
 				return true;

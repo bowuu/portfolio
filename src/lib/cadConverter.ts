@@ -39,7 +39,7 @@ async function getOcctInstance() {
 	return occtInstancePromise;
 }
 
-function collectThreeObjectMeshes(root: ThreeTypes.Object3D, THREE: typeof ThreeTypes) {
+function collectThreeObjectMeshes(root: ThreeTypes.Object3D, THREE: typeof import('./threeCad')) {
 	const inputs: Array<{ positions: Float32Array; normals: Float32Array | null; indices: ArrayLike<number> | null }> = [];
 	root.updateMatrixWorld(true);
 	const normalMatrix = new THREE.Matrix3();
@@ -123,7 +123,7 @@ export async function convertCadFileToJson(file: File): Promise<CadJsonModel> {
 		return mergeMeshesToCadJson(meshInputs, meta);
 	}
 
-	const THREE = await import('three');
+	const THREE = await import('./threeCad');
 
 	if (ext === '.stl') {
 		const { STLLoader } = await import('three/examples/jsm/loaders/STLLoader.js');

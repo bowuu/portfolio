@@ -2,8 +2,10 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import {
 	__resetModalHistoryForTests,
 	handleBrowserPopState,
+	handleEscapeKey,
 	popModalHistory,
 	pushModalHistory,
+	registerEscapeFallback,
 } from './modalHistory';
 
 describe('modalHistory', () => {
@@ -85,5 +87,48 @@ describe('modalHistory', () => {
 		// Next real Back closes modal-a:
 		handleBrowserPopState();
 		expect(closeA).toHaveBeenCalledTimes(1);
+	});
+
+	it('dismisses modals in strict LIFO order on Escape and respects onEscape hooks', () => {
+		const closeA = vi.fn(() => popModalHistory('modal-a'));
+		const closeB = vi.fn(() => popModalHistory('modal-b'));
+		let stepConsumed = true;
+		const onEscapeB = vi.fn(() => {
+			if (stepConsumed) {
+				stepConsumed = false;
+				return true;
+			}
+			return false;
+		});
+
+		pushModalHistory('modal-a', closeA);
+		pushModalHistory('modal-b', closeB, onEscapeB);
+
+		expect(handleEscapeKey()).toBe(true);
+		expect(onEscapeB).toHaveBeenCalledTimes(1);
+		expect(closeB).not.toHaveBeenCalled();
+
+		expect(handleEscapeKey()).toBe(true);
+		expect(closeB).toHaveBeenCalledTimes(1);
+		expect(closeA).not.toHaveBeenCalled();
+
+		expect(handleEscapeKey()).toBe(true);
+		expect(closeA).toHaveBeenCalledTimes(1);
+		expect(handleEscapeKey()).toBe(false);
+	});
+
+	it('invokes registered Escape fallbacks only when no modal is stacked', () => {
+		const fallback = vi.fn(() => true);
+		registerEscapeFallback(fallback);
+
+		const closeA = vi.fn(() => popModalHistory('modal-a'));
+		pushModalHistory('modal-a', closeA);
+
+		expect(handleEscapeKey()).toBe(true);
+		expect(closeA).toHaveBeenCalledTimes(1);
+		expect(fallback).not.toHaveBeenCalled();
+
+		expect(handleEscapeKey()).toBe(true);
+		expect(fallback).toHaveBeenCalledTimes(1);
 	});
 });

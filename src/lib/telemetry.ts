@@ -5,13 +5,6 @@ import { escapeHtml, isSectionOpen, openModalFocus, closeModalFocus, requestElem
 import { COLO_NAMES, getVisitorInfoCached, haversineKm } from './colo';
 import { COLO_COORDS } from './coloCoords';
 
-declare global {
-	interface Window {
-		__pushModalHistory?: (id: string, closeFn: () => void) => void;
-		__popModalHistory?: (id: string) => void;
-	}
-}
-
 const STANDARD_SCALES = [1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3];
 const STANDARD_RATES = [60, 75, 90, 100, 120, 144, 165, 180, 200, 240, 280, 360, 480, 500, 540];
 
@@ -180,7 +173,6 @@ function detectOS(gpu: string): { display: string; tooltip: string } {
 	};
 }
 
-let telemetryModuleBound = false;
 let heavyProbesStarter: (() => void) | null = null;
 
 export function triggerHeavyTelemetryProbes(): void {
@@ -332,8 +324,20 @@ export function initTelemetry(): void {
 		if (!leafletPromise) {
 			leafletPromise = Promise.all([
 				import('leaflet'),
-				import('leaflet/dist/leaflet.css'),
-			]).then(([L]) => (L as any).default ?? L);
+				import('leaflet/dist/leaflet.css?inline'),
+			]).then(([L, cssMod]) => {
+				if (!document.getElementById('leaflet-css')) {
+					const style = document.createElement('style');
+					style.id = 'leaflet-css';
+					// Replace unused default-icon / layer-control relative image URLs cleanly
+					style.textContent = (cssMod.default || '').replace(
+						/url\((['"]?)images\/[^)]+\1\)/g,
+						'none'
+					);
+					document.head.appendChild(style);
+				}
+				return (L as any).default ?? L;
+			});
 		}
 		return leafletPromise;
 	}
@@ -455,6 +459,8 @@ export function initTelemetry(): void {
 		}
 	}
 
+	let mapNativeFsActive = false;
+
 	function updateMapMaximizeUi(maximized: boolean) {
 		const modal = document.getElementById('map-applet-modal');
 		const maxBtn = document.getElementById('map-applet-maximize-btn');
@@ -479,10 +485,10 @@ export function initTelemetry(): void {
 		const currentlyMaximized = !!document.fullscreenElement || modal.classList.contains('is-maximized');
 		const target = !currentlyMaximized;
 		if (target) {
-			void requestElementFullscreen(modal).then((entered) => {
-				if (!entered || document.fullscreenElement !== modal) updateMapMaximizeUi(true);
-			});
+			updateMapMaximizeUi(true);
+			void requestElementFullscreen(modal);
 		} else {
+			mapNativeFsActive = false;
 			void exitAnyFullscreen();
 			updateMapMaximizeUi(false);
 		}
@@ -491,6 +497,7 @@ export function initTelemetry(): void {
 	function closeMapApplet() {
 		const modal = document.getElementById('map-applet-modal');
 		if (!modal || modal.classList.contains('hidden')) return;
+		mapNativeFsActive = false;
 		if (document.fullscreenElement === modal) {
 			void exitAnyFullscreen();
 		}
@@ -504,7 +511,14 @@ export function initTelemetry(): void {
 	document.addEventListener('fullscreenchange', () => {
 		const modal = document.getElementById('map-applet-modal');
 		if (!modal || modal.classList.contains('hidden')) return;
-		updateMapMaximizeUi(document.fullscreenElement === modal);
+		const fsEl = document.fullscreenElement;
+		if (fsEl === modal) {
+			mapNativeFsActive = true;
+			updateMapMaximizeUi(true);
+		} else if (mapNativeFsActive && !fsEl) {
+			mapNativeFsActive = false;
+			updateMapMaximizeUi(false);
+		}
 	});
 
 	document.getElementById('map-applet-min-btn')?.addEventListener('click', closeMapApplet);
@@ -1657,24 +1671,5 @@ export function initTelemetry(): void {
 
 	if (window.location.hash === '#debug') {
 		runHeavyTelemetryProbes();
-	}
-
-	if (!telemetryModuleBound) {
-		telemetryModuleBound = true;
-		window.addEventListener('keydown', (e) => {
-			if (e.key !== 'Escape' && e.key !== 'Esc') return;
-			const mapModal = document.getElementById('map-applet-modal');
-			const wgModal = document.getElementById('webgpu-applet-modal');
-			if (mapModal && !mapModal.classList.contains('hidden')) {
-				e.preventDefault();
-				e.stopPropagation();
-				(document.getElementById('map-applet-close-btn') as HTMLElement | null)?.click();
-			}
-			if (wgModal && !wgModal.classList.contains('hidden')) {
-				e.preventDefault();
-				e.stopPropagation();
-				(document.getElementById('webgpu-applet-close-btn') as HTMLElement | null)?.click();
-			}
-		});
 	}
 }

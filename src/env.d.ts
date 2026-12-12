@@ -14,6 +14,12 @@ interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
 
+interface Window {
+  __pushModalHistory?: (id: string, closeFn: () => void, onEscape?: () => boolean | void) => void;
+  __popModalHistory?: (id: string) => void;
+  __registerEscapeFallback?: (handler: () => boolean) => void;
+}
+
 declare module 'occt-import-js' {
   export interface OcctOptions {
     locateFile?: (path: string, prefix?: string) => string;

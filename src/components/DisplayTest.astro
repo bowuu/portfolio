@@ -1064,11 +1064,7 @@
 			if ((e.key === ' ' || e.key === 'Enter') && target?.closest('button, a, input, select, [role="button"]')) {
 				return;
 			}
-			if (e.key === 'Escape' || e.key === 'Esc') {
-				e.preventDefault();
-				e.stopPropagation();
-				closePixelChecker();
-			} else if (e.key === ' ' || e.key === 'ArrowRight' || e.key === 'Enter') {
+			if (e.key === ' ' || e.key === 'ArrowRight' || e.key === 'Enter') {
 				e.preventDefault();
 				nextPixelColor();
 			} else if (e.key === 'ArrowLeft') {

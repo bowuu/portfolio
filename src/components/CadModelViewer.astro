@@ -254,11 +254,11 @@ const defaultModel = manifest[0];
 			const loadingOverlay = document.getElementById('cad-loading-overlay');
 			if (loadingOverlay) loadingOverlay.classList.remove('hidden');
 
-			let THREE: typeof ThreeTypes;
+			let THREE: typeof import('../lib/threeCad');
 			let OrbitControls: typeof import('three/examples/jsm/controls/OrbitControls.js').OrbitControls;
 			try {
 				const [threeMod, orbitMod] = await Promise.all([
-					import('three'),
+					import('../lib/threeCad'),
 					import('three/examples/jsm/controls/OrbitControls.js'),
 				]);
 				THREE = threeMod;

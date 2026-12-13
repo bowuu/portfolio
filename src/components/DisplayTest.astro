@@ -116,7 +116,7 @@
 	</div>
 
 	<!-- PIXEL CHECKER FULLSCREEN MODAL -->
-	<div id="pixel-checker-modal" class="pixel-modal hidden" aria-hidden="true" inert role="dialog" aria-modal="true" aria-label="Dead Pixel Checker">
+	<div id="pixel-checker-modal" class="pixel-modal hidden" aria-hidden="true" inert role="dialog" aria-modal="true" aria-label="Dead Pixel Checker" tabindex="-1">
 		<div id="pixel-canvas-plane" class="pixel-plane">
 			<div id="pixel-shape-1" class="pixel-moving-shape hidden"></div>
 			<div id="pixel-shape-2" class="pixel-moving-shape hidden"></div>
@@ -978,7 +978,7 @@
 		function openPixelChecker() {
 			if (!pixelModal) return;
 			pixelModal.classList.remove('hidden');
-			openModalFocus(pixelModal, closePixelBtn);
+			openModalFocus(pixelModal, pixelModal);
 			document.documentElement.classList.add('pixel-checker-active');
 			document.body.classList.add('pixel-checker-active');
 			document.documentElement.style.overflow = 'hidden';
@@ -1345,6 +1345,10 @@
 		-ms-overflow-style: none;
 	}
 
+	.pixel-modal:focus {
+		outline: none;
+	}
+
 	.pixel-modal::-webkit-scrollbar {
 		display: none !important;
 		width: 0 !important;
@@ -1363,6 +1367,10 @@
 		overflow: hidden;
 		scrollbar-width: none;
 		-ms-overflow-style: none;
+	}
+
+	.pixel-modal:focus {
+		outline: none;
 	}
 
 	.pixel-modal:fullscreen::-webkit-scrollbar,

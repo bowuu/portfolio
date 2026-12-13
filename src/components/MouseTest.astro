@@ -271,6 +271,7 @@
 		type ReactionState = 'IDLE' | 'WAITING' | 'READY' | 'TOO_SOON' | 'RESULT';
 		let reactionState: ReactionState = 'IDLE';
 		let stateTimer: any = null;
+		let readyTimestamp = 0;
 		let greenTimestamp = 0;
 		let reactionScores: number[] = [];
 		let bestReflex = Infinity;
@@ -503,6 +504,8 @@
 
 		function startReactionTest() {
 			reactionState = 'WAITING';
+			readyTimestamp = 0;
+			greenTimestamp = 0;
 			if (pollReflexBox) pollReflexBox.className = 'poll-reflex-box waiting';
 			if (reactionHeadline) reactionHeadline.textContent = 'Wait for green...';
 			if (reactionSub) reactionSub.textContent = 'Do not click yet!';
@@ -511,6 +514,7 @@
 			clearTimeout(stateTimer);
 			stateTimer = setTimeout(() => {
 				reactionState = 'READY';
+				readyTimestamp = performance.now();
 				if (pollReflexBox) pollReflexBox.className = 'poll-reflex-box ready';
 				if (reactionHeadline) reactionHeadline.textContent = 'CLICK NOW!';
 				if (reactionSub) reactionSub.textContent = 'Click as fast as you can';
@@ -533,7 +537,7 @@
 				if (reactionHeadline) reactionHeadline.textContent = 'Too Soon!';
 				if (reactionSub) reactionSub.textContent = 'Clicked before green. Click to retry.';
 			} else if (reactionState === 'READY') {
-				const base = greenTimestamp > 0 ? greenTimestamp : downTime;
+				const base = greenTimestamp > 0 ? greenTimestamp : (readyTimestamp > 0 ? readyTimestamp : downTime);
 				const reactionDelta = Math.max(1, Math.round(downTime - base));
 				reactionState = 'RESULT';
 				reactionScores.push(reactionDelta);
@@ -576,6 +580,8 @@
 			pollReflexBox.addEventListener('pointercancel', () => {
 				if (reactionState === 'WAITING') {
 					clearTimeout(stateTimer);
+					readyTimestamp = 0;
+					greenTimestamp = 0;
 					reactionState = 'IDLE';
 					if (pollReflexBox) pollReflexBox.className = 'poll-reflex-box idle';
 					if (reactionHeadline) reactionHeadline.textContent = 'Click to Test Reflex';

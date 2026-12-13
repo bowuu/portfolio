@@ -15,7 +15,7 @@ import { SITE_TITLE } from '../consts';
 	</head>
 	<body>
 		<a href="#main-content" class="skip-link">Skip to main content</a>
-		<Header />
+		<Header activeNav={false} showTerminal={false} />
 		<main id="main-content" tabindex="-1">
 			<section class="card error-404-card" aria-labelledby="error-404-heading">
 				<div class="error-code mono">HTTP 404</div>
@@ -31,7 +31,7 @@ import { SITE_TITLE } from '../consts';
 				</div>
 			</section>
 		</main>
-		<Footer />
+		<Footer showExtras={false} />
 	</body>
 </html>
 

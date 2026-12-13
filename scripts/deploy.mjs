@@ -15,11 +15,11 @@ if (status) {
 	process.exit(1);
 }
 
+console.log('🧪 Running pre-deploy verification suite (tests, build, typecheck, dry-run)...');
+execSync('npm run check', { stdio: 'inherit' });
+
 console.log('🚀 Pushing latest commit to origin main...');
 execSync('git push origin main', { stdio: 'inherit' });
-
-console.log('⚡ Building fresh production artifacts...');
-execSync('npm run build', { stdio: 'inherit' });
 
 console.log('⚡ Deploying with Wrangler...');
 execSync('npx wrangler deploy', { stdio: 'inherit' });

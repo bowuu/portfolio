@@ -78,7 +78,7 @@
 		<div class="audio-col hero-visualizer-col">
 			<div class="col-head">
 				<div class="col-head-left">
-					<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" class="col-icon">
+					<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" class="col-icon" aria-hidden="true">
 						<path d="M2 12h4l3 8 4-16 3 8h6"/>
 					</svg>
 					<span class="col-title">Visualizer</span>
@@ -95,7 +95,7 @@
 			<div class="visualizer-stage">
 				<!-- HERO CANVAS CONTAINER -->
 				<div class="hero-canvas-box" id="hero-canvas-box">
-					<canvas id="audio-hero-canvas" width="600" height="310"></canvas>
+					<canvas id="audio-hero-canvas" width="600" height="310" role="img" aria-label="Audio signal visualizer canvas"></canvas>
 
 					<!-- TIME-DOMAIN PHASE CORRELATION BAR (Active in waveform mode) -->
 					<div class="waveform-hud-bar" id="waveform-hud-bar" style="display: none;">
@@ -114,7 +114,7 @@
 
 				<!-- DEDICATED HORIZONTAL STEREO PEAK / VU METER (FULL HORIZONTAL WIDTH) -->
 				<div class="stereo-meter-box" id="stereo-meter-box" title="Stereo Peak / VU Meter (Left & Right Channels in dBFS)">
-					<canvas id="audio-meter-canvas" width="600" height="58"></canvas>
+					<canvas id="audio-meter-canvas" width="600" height="58" role="img" aria-label="Stereo left and right peak level meter"></canvas>
 				</div>
 			</div>
 		</div>
@@ -125,7 +125,7 @@
 			<div class="control-group">
 				<div class="group-header">
 					<div class="group-header-left">
-						<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" class="group-icon">
+						<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" class="group-icon" aria-hidden="true">
 							<path d="M2 12h4l3 8 4-16 3 8h6"/>
 						</svg>
 						<span class="group-title">Tone Generator &amp; Sweeper</span>
@@ -136,8 +136,8 @@
 				<div class="tone-controls-section">
 					<!-- SWEEP ACTIONS -->
 					<div class="sweep-actions-row">
-						<button id="run-sweep-btn" class="sweep-btn" type="button" title="Run 10-second frequency sweep (20 Hz–20,000 Hz)">
-							<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" class="sweep-icon">
+						<button id="run-sweep-btn" class="sweep-btn" type="button" aria-pressed="false" title="Run 10-second frequency sweep (20 Hz–20,000 Hz)">
+							<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" class="sweep-icon" aria-hidden="true">
 								<path d="M2 18l6-6 4 4 10-10"/>
 								<polyline points="16 6 22 6 22 12"/>
 							</svg>
@@ -152,8 +152,8 @@
 							<span class="slider-hz-val mono" id="slider-hz-display">1,000 Hz</span>
 						</div>
 						<div class="slider-input-wrap">
-							<button id="btn-play-tone" class="slider-play-btn" type="button" title="Play or Stop Sine Tone" aria-label="Play or Stop Sine Tone">
-								<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" class="play-icon" id="play-tone-icon">
+							<button id="btn-play-tone" class="slider-play-btn" type="button" aria-pressed="false" title="Play or Stop Sine Tone" aria-label="Play or Stop Sine Tone">
+								<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" class="play-icon" id="play-tone-icon" aria-hidden="true">
 									<polygon points="6 4 20 12 6 20 6 4"/>
 								</svg>
 								<span id="tone-play-text">Play</span>
@@ -164,32 +164,32 @@
 
 					<!-- PRESET BUTTONS (Compact 3-Column Grid) -->
 					<div class="freq-buttons-grid">
-						<button class="tone-btn freq-btn" data-hz="20" type="button">
+						<button class="tone-btn freq-btn" data-hz="20" type="button" aria-pressed="false">
 							<span class="tone-pill mono">20 Hz</span>
 							<span class="tone-name">Sub</span>
 						</button>
 
-						<button class="tone-btn freq-btn" data-hz="60" type="button">
+						<button class="tone-btn freq-btn" data-hz="60" type="button" aria-pressed="false">
 							<span class="tone-pill mono">60 Hz</span>
 							<span class="tone-name">Bass</span>
 						</button>
 
-						<button class="tone-btn freq-btn" data-hz="250" type="button">
+						<button class="tone-btn freq-btn" data-hz="250" type="button" aria-pressed="false">
 							<span class="tone-pill mono">250 Hz</span>
 							<span class="tone-name">Mid</span>
 						</button>
 
-						<button class="tone-btn freq-btn" data-hz="1000" type="button">
+						<button class="tone-btn freq-btn" data-hz="1000" type="button" aria-pressed="false">
 							<span class="tone-pill mono">1 kHz</span>
 							<span class="tone-name">Ref</span>
 						</button>
 
-						<button class="tone-btn freq-btn" data-hz="8000" type="button">
+						<button class="tone-btn freq-btn" data-hz="8000" type="button" aria-pressed="false">
 							<span class="tone-pill mono">8 kHz</span>
 							<span class="tone-name">Pres</span>
 						</button>
 
-						<button class="tone-btn freq-btn" data-hz="16000" type="button">
+						<button class="tone-btn freq-btn" data-hz="16000" type="button" aria-pressed="false">
 							<span class="tone-pill mono">16 kHz</span>
 							<span class="tone-name">Treble</span>
 						</button>
@@ -201,7 +201,7 @@
 			<div class="control-group">
 				<div class="group-header">
 					<div class="group-header-left">
-						<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" class="group-icon">
+						<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" class="group-icon" aria-hidden="true">
 							<circle cx="12" cy="12" r="10"/>
 							<line x1="12" y1="2" x2="12" y2="22"/>
 						</svg>
@@ -210,32 +210,32 @@
 				</div>
 
 				<div class="tone-buttons-grid">
-					<button class="tone-btn" id="btn-tone-left" type="button">
+					<button class="tone-btn" id="btn-tone-left" type="button" aria-pressed="false">
 						<span class="tone-pill cyan">L</span>
 						<span class="tone-name">Left Channel</span>
 					</button>
 
-					<button class="tone-btn" id="btn-tone-right" type="button">
+					<button class="tone-btn" id="btn-tone-right" type="button" aria-pressed="false">
 						<span class="tone-pill amber">R</span>
 						<span class="tone-name">Right Channel</span>
 					</button>
 
-					<button class="tone-btn" id="btn-tone-inphase" type="button">
+					<button class="tone-btn" id="btn-tone-inphase" type="button" aria-pressed="false">
 						<span class="tone-pill green">0&deg;</span>
 						<span class="tone-name">Center Channel</span>
 					</button>
 
-					<button class="tone-btn" id="btn-tone-outphase" type="button">
+					<button class="tone-btn" id="btn-tone-outphase" type="button" aria-pressed="false">
 						<span class="tone-pill warn">180&deg;</span>
 						<span class="tone-name">Out-of-Phase</span>
 					</button>
 
-					<button class="tone-btn" id="btn-noise-pink" data-noise="pink" type="button">
+					<button class="tone-btn" id="btn-noise-pink" data-noise="pink" type="button" aria-pressed="false">
 						<span class="tone-pill pink">P</span>
 						<span class="tone-name">Pink Noise</span>
 					</button>
 
-					<button class="tone-btn" id="btn-noise-white" data-noise="white" type="button">
+					<button class="tone-btn" id="btn-noise-white" data-noise="white" type="button" aria-pressed="false">
 						<span class="tone-pill white">W</span>
 						<span class="tone-name">White Noise</span>
 					</button>
@@ -855,6 +855,7 @@
 		function updateTonePlayButtonUI(isPlaying: boolean) {
 			if (!btnPlayTone) return;
 			btnPlayTone.classList.toggle('active', isPlaying);
+			btnPlayTone.setAttribute('aria-pressed', String(isPlaying));
 			if (tonePlayText) tonePlayText.textContent = isPlaying ? 'Stop' : 'Play';
 			if (playToneIcon) {
 				playToneIcon.innerHTML = isPlaying
@@ -926,9 +927,15 @@
 			}
 
 			activeMode = 'none';
-			audioCard?.querySelectorAll('.tone-btn').forEach(b => b.classList.remove('active'));
+			audioCard?.querySelectorAll('.tone-btn').forEach((b) => {
+				b.classList.remove('active');
+				b.setAttribute('aria-pressed', 'false');
+			});
 			updateTonePlayButtonUI(false);
-			if (runSweepBtn) runSweepBtn.classList.remove('active');
+			if (runSweepBtn) {
+				runSweepBtn.classList.remove('active');
+				runSweepBtn.setAttribute('aria-pressed', 'false');
+			}
 			if (runSweepText) runSweepText.textContent = 'Auto Frequency Sweep (10s)';
 
 			updateHudOverlay();
@@ -968,7 +975,9 @@
 				}
 				freqBtns.forEach((p) => {
 					const pillHz = parseInt(p.getAttribute('data-hz') || '0', 10);
-					p.classList.toggle('active', pillHz === hz);
+					const isMatch = pillHz === hz && activeMode === 'tone';
+					p.classList.toggle('active', isMatch);
+					p.setAttribute('aria-pressed', String(isMatch));
 				});
 			});
 		}
@@ -1033,7 +1042,9 @@
 
 			freqBtns.forEach((p) => {
 				const hz = parseInt(p.getAttribute('data-hz') || '0', 10);
-				p.classList.toggle('active', hz === currentToneHz);
+				const isMatch = hz === currentToneHz;
+				p.classList.toggle('active', isMatch);
+				p.setAttribute('aria-pressed', String(isMatch));
 			});
 
 			updateHudOverlay();
@@ -1077,7 +1088,10 @@
 			osc.start();
 			currentOsc = osc;
 
-			if (runSweepBtn) runSweepBtn.classList.add('active');
+			if (runSweepBtn) {
+				runSweepBtn.classList.add('active');
+				runSweepBtn.setAttribute('aria-pressed', 'true');
+			}
 			if (runSweepText) {
 				runSweepText.textContent = maxSweepHz < 18000 ? `Stop Sweep (Nyquist ${Math.round(maxSweepHz / 1000)} kHz)` : 'Stop Frequency Sweep';
 			}
@@ -1172,7 +1186,9 @@
 			noiseNode = noiseSource;
 
 			btnNoisePink?.classList.toggle('active', activeNoiseType === 'pink');
+			btnNoisePink?.setAttribute('aria-pressed', String(activeNoiseType === 'pink'));
 			btnNoiseWhite?.classList.toggle('active', activeNoiseType === 'white');
+			btnNoiseWhite?.setAttribute('aria-pressed', String(activeNoiseType === 'white'));
 			updateHudOverlay();
 			ensureVisualizerRunning();
 		}
@@ -1196,7 +1212,9 @@
 				inphase: 'btn-tone-inphase',
 				outphase: 'btn-tone-outphase'
 			};
-			document.getElementById(btnMap[mode])?.classList.add('active');
+			const activeToneBtn = document.getElementById(btnMap[mode]);
+			activeToneBtn?.classList.add('active');
+			activeToneBtn?.setAttribute('aria-pressed', 'true');
 			updateHudOverlay();
 
 			const buf = await loadVoiceBuffer(mode);
@@ -3023,8 +3041,8 @@
 	}
 
 	.slider-play-btn.active {
-		background: #ea580c !important;
-		border-color: #c2410c !important;
+		background: var(--accent-fill) !important;
+		border-color: var(--accent-dark) !important;
 		color: #ffffff !important;
 		box-shadow: 0 0 10px rgba(234, 88, 12, 0.4);
 	}

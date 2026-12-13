@@ -389,6 +389,10 @@
 
 	function bootDebugAndCodec() {
 		bindCodecTriggersOnce();
+		(window as any).__triggerTelemetryProbes = () => {
+			initTelemetry();
+			return triggerHeavyTelemetryProbes();
+		};
 		if ('requestIdleCallback' in window) {
 			(window as any).requestIdleCallback(() => initTelemetry(), { timeout: 2000 });
 		} else {

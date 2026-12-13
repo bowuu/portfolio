@@ -174,10 +174,10 @@ function detectOS(gpu: string): { display: string; tooltip: string } {
 	};
 }
 
-let heavyProbesStarter: (() => void) | null = null;
+let heavyProbesStarter: (() => Promise<void>) | null = null;
 
-export function triggerHeavyTelemetryProbes(): void {
-	heavyProbesStarter?.();
+export function triggerHeavyTelemetryProbes(): Promise<void> {
+	return heavyProbesStarter ? heavyProbesStarter() : Promise.resolve();
 }
 
 export function initTelemetry(): void {
@@ -1512,34 +1512,46 @@ export function initTelemetry(): void {
 			else if (edgeIp) currentIpv4 = edgeIp;
 			renderIpDisplay();
 
+			const extraIpProbes: Promise<void>[] = [];
 			if (!currentIpv4 || currentIpv4.includes('Localhost')) {
-				fetchTextWithTimeout('https://ipv4.icanhazip.com', 3000)
-					.then((t) => {
-						const ip = t.trim();
-						if (ip && !ip.includes(':')) {
-							currentIpv4 = ip;
-							renderIpDisplay();
-						}
-					})
-					.catch(() => {
-						if (!currentIpv4) {
-							currentIpv4 = 'Unavailable';
-							renderIpDisplay();
-						}
-					});
+				extraIpProbes.push(
+					fetchTextWithTimeout('https://ipv4.icanhazip.com', 3000)
+						.then((t) => {
+							const ip = t.trim();
+							if (ip && !ip.includes(':')) {
+								currentIpv4 = ip;
+								renderIpDisplay();
+							}
+						})
+						.catch(() => {
+							if (!currentIpv4) {
+								currentIpv4 = 'Unavailable';
+								renderIpDisplay();
+							}
+						})
+				);
 			}
 
 			if (!currentIpv6) {
-				fetchTextWithTimeout('https://ipv6.icanhazip.com', 3000)
-					.then((t) => {
-						const ip = t.trim();
-						currentIpv6 = ip && ip.includes(':') ? ip : 'none';
-						renderIpDisplay();
-					})
-					.catch(() => {
-						currentIpv6 = 'none';
-						renderIpDisplay();
-					});
+				extraIpProbes.push(
+					fetchTextWithTimeout('https://ipv6.icanhazip.com', 3000)
+						.then((t) => {
+							const ip = t.trim();
+							currentIpv6 = ip && ip.includes(':') ? ip : 'none';
+							renderIpDisplay();
+						})
+						.catch(() => {
+							currentIpv6 = 'none';
+							renderIpDisplay();
+						})
+				);
+			}
+
+			if (extraIpProbes.length > 0) {
+				await Promise.race([
+					Promise.allSettled(extraIpProbes),
+					new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+				]);
 			}
 
 			const locParts = [data.city, data.region, data.country].filter(Boolean);
@@ -1635,16 +1647,19 @@ export function initTelemetry(): void {
 		}
 	}
 
-	let heavyProbesStarted = false;
-	function runHeavyTelemetryProbes() {
-		if (heavyProbesStarted) return;
-		heavyProbesStarted = true;
-		probeWebGPU();
-		probeDAC();
-		probeCodecs();
-		probeEncoder();
-		probeDRM();
-		probeVisitorInfo();
+	let heavyProbesPromise: Promise<void> | null = null;
+	function runHeavyTelemetryProbes(): Promise<void> {
+		if (!heavyProbesPromise) {
+			heavyProbesPromise = Promise.allSettled([
+				probeWebGPU(),
+				Promise.resolve(probeDAC()),
+				probeCodecs(),
+				probeEncoder(),
+				probeDRM(),
+				probeVisitorInfo(),
+			]).then(() => undefined);
+		}
+		return heavyProbesPromise;
 	}
 	heavyProbesStarter = runHeavyTelemetryProbes;
 

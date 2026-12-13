@@ -22,6 +22,8 @@ const NO_STORE_JSON_HEADERS = {
 	'Content-Type': 'application/json',
 	'Cache-Control': 'no-store, no-cache, must-revalidate',
 	'X-Content-Type-Options': 'nosniff',
+	'X-Frame-Options': 'DENY',
+	'Referrer-Policy': 'strict-origin-when-cross-origin',
 } as const;
 
 function jsonResponse(payload: unknown, status = 200): Response {

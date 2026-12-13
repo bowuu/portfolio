@@ -140,6 +140,7 @@
 		isBenchmarking = true;
 		benchmarkAbortCtrl = new AbortController();
 		const runSignal = benchmarkAbortCtrl.signal;
+		const visitorPromise = clientLat && clientLon && detectedColo ? null : resolveEdgeDatacenter();
 
 		const btn = document.getElementById('run-speedtest-btn') as HTMLButtonElement | null;
 		const btnText = document.getElementById('speedtest-btn-text');
@@ -628,6 +629,9 @@
 			}
 
 			// Physics: Great-circle distance & speed of light in optical glass (c_glass ~ 204 km/ms)
+			if (visitorPromise) {
+				await visitorPromise;
+			}
 			let distanceKm = 0;
 			let fiberRttMs = '0';
 			const coloCoord = detectedColo ? COLO_COORDS[detectedColo] : undefined;
@@ -673,7 +677,23 @@
 		if (!labEl || !btn || labEl.dataset.bound === '1') return;
 		labEl.dataset.bound = '1';
 		btn.addEventListener('click', runBenchmark);
-		resolveEdgeDatacenter();
+		if ('IntersectionObserver' in window) {
+			const edgeObs = new IntersectionObserver(
+				(entries) => {
+					for (const entry of entries) {
+						if (entry.isIntersecting) {
+							edgeObs.disconnect();
+							resolveEdgeDatacenter();
+							break;
+						}
+					}
+				},
+				{ rootMargin: '400px' }
+			);
+			edgeObs.observe(labEl);
+		} else {
+			resolveEdgeDatacenter();
+		}
 	}
 
 	setupBenchmarkBtn();

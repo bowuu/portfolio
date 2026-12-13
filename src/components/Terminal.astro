@@ -356,7 +356,19 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 						target.isContentEditable)
 			);
 			const kbEl = document.getElementById('keyboard-lab');
-			const isTestingKeyboard = Boolean(kbEl && kbEl.contains(target));
+			const kbRect = kbEl?.getBoundingClientRect();
+			const isKbVisible = Boolean(
+				kbEl &&
+				isSectionOpen(kbEl) &&
+				kbRect &&
+				kbRect.bottom > 0 &&
+				kbRect.top < window.innerHeight
+			);
+			const isTestingKeyboard = Boolean(
+				kbEl &&
+				!modal.classList.contains('open') &&
+				(kbEl.contains(target) || isKbVisible)
+			);
 
 			if ((e.code === 'Backquote' || e.key === '`' || e.key === '~') && !isTypingField && !isTestingKeyboard) {
 				e.preventDefault();
@@ -1217,6 +1229,7 @@ ${escapeHtml(cadList)}
 
 				case 'diag':
 				case 'export': {
+					await ((window as any).__triggerTelemetryProbes?.() ?? Promise.resolve());
 					const readText = (id: string) => document.getElementById(id)?.textContent?.trim() || null;
 					const report = {
 						generatedAt: new Date().toISOString(),
@@ -1363,12 +1376,13 @@ ${escapeHtml(cadList)}
 					break;
 
 				case 'whoami':
+					await ((window as any).__triggerTelemetryProbes?.() ?? Promise.resolve());
 					const ipEl = document.getElementById('t-ipv4') || document.getElementById('t-ip');
 					const locEl = document.getElementById('t-location') || document.getElementById('t-loc');
 					const coloEl = document.getElementById('t-edge') || document.getElementById('t-colo');
-					const ip = ipEl ? ipEl.textContent : 'Detected at edge';
-					const loc = locEl ? locEl.textContent : 'Global';
-					const colo = coloEl ? coloEl.textContent : 'Cloudflare Anycast';
+					const ip = ipEl?.textContent?.trim() || 'Detected at edge';
+					const loc = locEl?.textContent?.trim() || 'Global';
+					const colo = coloEl?.textContent?.trim() || 'Cloudflare Anycast';
 					appendOutput(`
 <span class="term-head">Visitor Telemetry Identity:</span>
   USER:       guest@brob

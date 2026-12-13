@@ -1,4 +1,10 @@
 ---
+interface Props {
+	showExtras?: boolean;
+}
+
+const { showExtras = true } = Astro.props;
+
 const commitDateStr = import.meta.env.PUBLIC_GIT_COMMIT_DATE || new Date().toISOString();
 const commitHash = import.meta.env.PUBLIC_GIT_COMMIT_HASH || '';
 const commitShortHash = import.meta.env.PUBLIC_GIT_COMMIT_SHORT_HASH || (commitHash ? commitHash.slice(0, 7) : '');
@@ -41,11 +47,15 @@ const commitUrl = commitHash ? `https://github.com/bowuu/portfolio/commit/${comm
 			<span class="meta-dot" aria-hidden="true">▪</span>
 			<span class="visitor-counter">Visitor #<span id="visitor-count-val">...</span></span>
 		</span>
-		<span class="meta-dot no-print" aria-hidden="true">▪</span>
-		<button id="footer-extras-btn" class="footer-extras-btn no-print" type="button" aria-expanded="false" aria-controls="lab-extras-modal" title="Hardware Lab Extras (Wafer Sort, Multiplier, Zero-G & 3D Tilt)">
-			<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="extras-sparkle-icon"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
-			<span>Lab Extras</span>
-		</button>
+		{showExtras && (
+			<>
+				<span class="meta-dot no-print" aria-hidden="true">▪</span>
+				<button id="footer-extras-btn" class="footer-extras-btn no-print" type="button" aria-expanded="false" aria-controls="lab-extras-modal" title="Hardware Lab Extras (Wafer Sort, Multiplier, Zero-G & 3D Tilt)">
+					<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="extras-sparkle-icon" aria-hidden="true"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+					<span>Lab Extras</span>
+				</button>
+			</>
+		)}
 	</div>
 
 	<!-- COPYRIGHT -->

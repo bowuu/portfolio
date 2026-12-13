@@ -102,7 +102,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 </div>
 
 <script>
-	import { escapeHtml, openModalFocus, closeModalFocus, openSection, isSectionOpen } from '../lib/ui';
+	import { escapeHtml, openModalFocus, closeModalFocus, openSection, isSectionOpen, applyTheme } from '../lib/ui';
 	import { pushModalHistory, popModalHistory } from '../lib/modalHistory';
 
 	let vfsMod: typeof import('../lib/vfs') | null = null;
@@ -1291,32 +1291,19 @@ ${escapeHtml(cadList)}
 
 				case 'theme': {
 					const sub = args[0]?.toLowerCase();
-					const metaTheme = document.getElementById('meta-theme-color');
-					const applyTermTheme = (dark: boolean, persist: boolean) => {
-						if (dark) {
-							document.documentElement.setAttribute('data-theme', 'dark');
-						} else {
-							document.documentElement.removeAttribute('data-theme');
-						}
-						metaTheme?.setAttribute('content', dark ? '#090a0d' : '#e4e9f0');
-						if (persist) {
-							try { window.localStorage.setItem('brob-theme', dark ? 'dark' : 'light'); } catch (_) {}
-						}
-					};
 					if (sub === 'dark') {
-						applyTermTheme(true, true);
+						applyTheme(true);
 						appendOutput('Theme switched to: <span class="term-hl">Obsidian Dark</span>');
 					} else if (sub === 'light') {
-						applyTermTheme(false, true);
+						applyTheme(false);
 						appendOutput('Theme switched to: <span class="term-hl">Daylight Neutral</span>');
 					} else if (sub === 'auto' || sub === 'system') {
-						try { window.localStorage.removeItem('brob-theme'); } catch (_) {}
-						const sysDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
-						applyTermTheme(sysDark, false);
+						const sysDark = !(window.matchMedia?.('(prefers-color-scheme: light)').matches ?? false);
+						applyTheme(sysDark);
 						appendOutput(`Theme synced to system preference (<span class="term-hl">${sysDark ? 'Obsidian Dark' : 'Daylight Neutral'}</span>).`);
 					} else {
 						const nextDark = document.documentElement.getAttribute('data-theme') !== 'dark';
-						applyTermTheme(nextDark, true);
+						applyTheme(nextDark);
 						appendOutput(`Theme toggled to: <span class="term-hl">${nextDark ? 'Obsidian Dark' : 'Daylight Neutral'}</span>`);
 					}
 					break;

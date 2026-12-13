@@ -21,25 +21,7 @@ const { title, description, image = '/og-image.png' } = Astro.props;
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 <meta name="generator" content={Astro.generator} />
-<meta name="theme-color" id="meta-theme-color" content="#e4e9f0" />
-
-<!-- Theme Init (Prevents Flash of Unstyled Content) -->
-<script is:inline>
-	(function() {
-		var saved = null;
-		try { saved = window.localStorage.getItem('brob-theme'); } catch (_) {}
-		var isDark = saved === 'dark' || (saved !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-		if (isDark) {
-			document.documentElement.setAttribute('data-theme', 'dark');
-		} else {
-			document.documentElement.removeAttribute('data-theme');
-		}
-		var metaTheme = document.getElementById('meta-theme-color');
-		if (metaTheme) {
-			metaTheme.setAttribute('content', isDark ? '#090a0d' : '#e4e9f0');
-		}
-	})();
-</script>
+<meta name="theme-color" id="meta-theme-color" content="#090a0d" />
 
 <!-- Font preloads -->
 <link rel="preload" href="/fonts/atkinson-regular.woff" as="font" type="font/woff" crossorigin />

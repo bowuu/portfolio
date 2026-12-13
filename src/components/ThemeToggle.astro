@@ -21,28 +21,7 @@
 </button>
 
 <script>
-	let themeMediaBound = false;
-
-	function applyTheme(isDark: boolean, persist = false) {
-		if (isDark) {
-			document.documentElement.setAttribute('data-theme', 'dark');
-		} else {
-			document.documentElement.removeAttribute('data-theme');
-		}
-		const metaTheme = document.getElementById('meta-theme-color');
-		if (metaTheme) {
-			metaTheme.setAttribute('content', isDark ? '#090a0d' : '#e4e9f0');
-		}
-		const toggleBtn = document.getElementById('theme-toggle');
-		if (toggleBtn) {
-			toggleBtn.setAttribute('aria-pressed', String(isDark));
-		}
-		if (persist) {
-			try {
-				window.localStorage.setItem('brob-theme', isDark ? 'dark' : 'light');
-			} catch (_) {}
-		}
-	}
+	import { applyTheme } from '../lib/ui';
 
 	function setupThemeToggle() {
 		const toggleBtn = document.getElementById('theme-toggle');
@@ -52,20 +31,8 @@
 
 		toggleBtn.addEventListener('click', () => {
 			const isDark = document.documentElement.getAttribute('data-theme') !== 'dark';
-			applyTheme(isDark, true);
+			applyTheme(isDark);
 		});
-
-		if (!themeMediaBound && window.matchMedia) {
-			themeMediaBound = true;
-			const mq = window.matchMedia('(prefers-color-scheme: dark)');
-			mq.addEventListener?.('change', (e) => {
-				let saved: string | null = null;
-				try { saved = window.localStorage.getItem('brob-theme'); } catch (_) {}
-				if (saved !== 'dark' && saved !== 'light') {
-					applyTheme(e.matches, false);
-				}
-			});
-		}
 	}
 
 	setupThemeToggle();

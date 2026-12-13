@@ -19,6 +19,24 @@ export function escapeHtml(value: unknown): string {
 		.replace(/'/g, '&#39;');
 }
 
+/** Apply Obsidian Dark or Clean Light theme to the current document without client storage. */
+export function applyTheme(isDark: boolean): void {
+	if (typeof document === 'undefined') return;
+	if (isDark) {
+		document.documentElement.setAttribute('data-theme', 'dark');
+	} else {
+		document.documentElement.removeAttribute('data-theme');
+	}
+	const metaTheme = document.getElementById('meta-theme-color');
+	if (metaTheme) {
+		metaTheme.setAttribute('content', isDark ? '#090a0d' : '#e4e9f0');
+	}
+	const toggleBtn = document.getElementById('theme-toggle');
+	if (toggleBtn) {
+		toggleBtn.setAttribute('aria-pressed', String(isDark));
+	}
+}
+
 export function isSectionOpen(el: Element | null): boolean {
 	if (!el) return false;
 	if (el instanceof HTMLDetailsElement) return el.open;

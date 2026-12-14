@@ -98,11 +98,13 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 		if (menuBtn && dropdown) {
 			function closeMenu() {
 				if (!dropdown?.classList.contains('open')) return;
+				const restoreFocus = document.activeElement instanceof Node && dropdown.contains(document.activeElement);
 				dropdown.classList.remove('open');
 				menuBtn?.classList.remove('open');
 				menuBtn?.setAttribute('aria-expanded', 'false');
 				dropdown.setAttribute('aria-hidden', 'true');
 				dropdown.setAttribute('inert', '');
+				if (restoreFocus) menuBtn?.focus({ preventScroll: true });
 				popModalHistory('mobile-menu');
 			}
 

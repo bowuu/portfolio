@@ -125,7 +125,11 @@ export function getVisitorInfoCached(): Promise<VisitorInfoResponse | null> {
 	if (!win.__visitorInfoPromise) {
 		win.__visitorInfoPromise = fetch('/api/visitor-info', { cache: 'no-store' })
 			.then((res) => (res.ok ? (res.json() as Promise<VisitorInfoResponse>) : null))
-			.catch(() => null);
+			.catch(() => null)
+			.then((data) => {
+				if (!data) win.__visitorInfoPromise = undefined;
+				return data;
+			});
 	}
 	return win.__visitorInfoPromise;
 }

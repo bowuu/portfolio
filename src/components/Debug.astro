@@ -725,21 +725,28 @@
 	.t-subhead-pill-btn {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.35em;
+		gap: 0.32em;
+		max-width: 100%;
 		background: var(--bg-control);
 		border: 1px solid var(--border-color);
 		color: rgb(var(--gray));
 		border-radius: 999px;
-		padding: 0.08em 0.52em;
+		padding: 0.08em 0.48em;
 		font-size: 0.76em;
 		font-weight: 700;
 		text-transform: uppercase;
-		letter-spacing: 0.05em;
+		letter-spacing: 0.03em;
 		cursor: default;
 		transition: all 0.15s ease;
 		line-height: 1.35;
 		font-family: inherit;
 		white-space: nowrap;
+		overflow: hidden;
+	}
+	.t-subhead-pill-btn > span {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.t-subhead-pill-btn svg {
 		flex-shrink: 0;
@@ -1016,6 +1023,13 @@
 		}
 		.webgpu-specs-grid :global(.webgpu-tile-sub) {
 			font-size: 0.85em;
+		}
+	}
+	@media (max-width: 1120px) and (min-width: 861px) {
+		.t-subhead-pill-btn {
+			font-size: 0.7em;
+			padding: 0.08em 0.42em;
+			gap: 0.25em;
 		}
 	}
 	@media (max-width: 860px) {

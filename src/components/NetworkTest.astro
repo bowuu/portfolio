@@ -97,6 +97,7 @@
 <script>
 	import { COLO_NAMES, getVisitorInfoCached, haversineKm } from '../lib/colo';
 	import { COLO_COORDS } from '../lib/coloCoords';
+	import { escapeHtml } from '../lib/ui';
 
 	let isBenchmarking = false;
 	let benchmarkAbortCtrl: AbortController | null = null;
@@ -658,6 +659,7 @@
 		} catch (err: any) {
 			console.error('Speedtest encountered error:', err);
 			if (statusText) statusText.textContent = 'Test interrupted or blocked by browser extensions.';
+			if (progressBar) progressBar.style.width = '0%';
 		} finally {
 			isBenchmarking = false;
 			benchmarkAbortCtrl = null;

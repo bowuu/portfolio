@@ -833,6 +833,18 @@ function initWaferInspector() {
 			cancelAnimationFrame(scanRafId);
 			scanRafId = 0;
 			isScanning = false;
+			if (dies.length > 0) {
+				dies.forEach((d) => { d.tested = true; });
+				const goodCount = dies.filter((d) => d.bin !== 'x').length;
+				const bxCount = dies.length - goodCount;
+				const finalYield = ((goodCount / dies.length) * 100).toFixed(1);
+				const yieldValEl = document.getElementById('wafer-yield-val');
+				const yieldBarEl = document.getElementById('wafer-yield-bar');
+				const d0El = document.getElementById('wafer-d0-val');
+				if (yieldValEl) yieldValEl.textContent = `${finalYield}%`;
+				if (yieldBarEl) yieldBarEl.style.width = `${finalYield}%`;
+				if (d0El) d0El.textContent = `D₀: ${(0.068 + (bxCount / dies.length) * 0.14).toFixed(3)}/cm²`;
+			}
 		}
 		closeModalFocus(modal);
 		modal.classList.add('hidden');
@@ -1013,17 +1025,17 @@ export function initAllEasterEggs(): void {
 	}
 	window.__updateDrawerActiveUI = updateDrawerActiveUI;
 
-	function closeAllActiveModes() {
-		if (isZeroG) resetZeroG();
+	function closeAllActiveModes(immediate = false) {
+		if (isZeroG) resetZeroG(immediate);
 		if (isTilt) toggleTilt(false);
 		if (isDegauss) resetDegauss();
-		if (isSphere) resetSphere();
+		if (isSphere) resetSphere(immediate);
 		if (isQuantum) resetQuantum();
 		if (isThermal) resetThermal();
 		if (isMultiplier) closeMultiplier();
 		window.__closeWaferMap?.();
 	}
-	window.__closeAllEasterEggs = closeAllActiveModes;
+	window.__closeAllEasterEggs = () => closeAllActiveModes(true);
 
 	// --- 1. ZERO-G VERLET COLLAPSE ---
 	interface PhysicsBody {
@@ -1051,7 +1063,7 @@ export function initAllEasterEggs(): void {
 
 	function startZeroG() {
 		if (isZeroG) return;
-		closeAllActiveModes();
+		closeAllActiveModes(true);
 		if (zeroGCleanupTimer) {
 			window.clearTimeout(zeroGCleanupTimer);
 			zeroGCleanupTimer = 0;
@@ -1096,7 +1108,7 @@ export function initAllEasterEggs(): void {
 		updateDrawerActiveUI();
 	}
 
-	function resetZeroG() {
+	function resetZeroG(immediate = false) {
 		if (!isZeroG) return;
 		isZeroG = false;
 		draggedBody = null;
@@ -1110,22 +1122,36 @@ export function initAllEasterEggs(): void {
 		document.body.style.overflow = '';
 		window.dispatchEvent(new CustomEvent('resume-cad-render'));
 
-		bodies.forEach((b) => {
-			b.el.style.transition = 'transform 0.55s cubic-bezier(0.25, 1, 0.5, 1)';
-			b.el.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
-			b.el.style.cursor = '';
-		});
-		if (zeroGCleanupTimer) window.clearTimeout(zeroGCleanupTimer);
-		zeroGCleanupTimer = window.setTimeout(() => {
+		if (zeroGCleanupTimer) {
+			window.clearTimeout(zeroGCleanupTimer);
 			zeroGCleanupTimer = 0;
-			if (isZeroG) return;
+		}
+
+		if (immediate) {
 			bodies.forEach((b) => {
 				b.el.style.transition = '';
 				b.el.style.willChange = '';
 				b.el.style.transform = '';
+				b.el.style.cursor = '';
 			});
 			bodies = [];
-		}, 600);
+		} else {
+			bodies.forEach((b) => {
+				b.el.style.transition = 'transform 0.55s cubic-bezier(0.25, 1, 0.5, 1)';
+				b.el.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+				b.el.style.cursor = '';
+			});
+			zeroGCleanupTimer = window.setTimeout(() => {
+				zeroGCleanupTimer = 0;
+				if (isZeroG) return;
+				bodies.forEach((b) => {
+					b.el.style.transition = '';
+					b.el.style.willChange = '';
+					b.el.style.transform = '';
+				});
+				bodies = [];
+			}, 600);
+		}
 		updateDrawerActiveUI();
 	}
 
@@ -1227,13 +1253,15 @@ export function initAllEasterEggs(): void {
 			lastPointerY = e.clientY;
 		}
 	});
-	window.addEventListener('pointerup', () => {
+	const releaseZeroGDrag = () => {
 		if (draggedBody) {
 			draggedBody.el.style.cursor = 'grab';
 			draggedBody = null;
 		}
-	});
-	zerogResetBtn?.addEventListener('click', resetZeroG);
+	};
+	window.addEventListener('pointerup', releaseZeroGDrag);
+	window.addEventListener('pointercancel', releaseZeroGDrag);
+	zerogResetBtn?.addEventListener('click', () => resetZeroG(false));
 
 	// --- 2. 3D TILT VIEWPORT ---
 	const mainEl = document.querySelector('main') as HTMLElement | null;
@@ -1252,7 +1280,7 @@ export function initAllEasterEggs(): void {
 	function toggleTilt(force?: boolean) {
 		const next = typeof force === 'boolean' ? force : !isTilt;
 		if (next === isTilt) return;
-		if (next) closeAllActiveModes();
+		if (next) closeAllActiveModes(true);
 		isTilt = next;
 
 		if (isTilt) {
@@ -1439,7 +1467,7 @@ export function initAllEasterEggs(): void {
 
 	function startDegauss() {
 		if (isDegauss) return;
-		closeAllActiveModes();
+		closeAllActiveModes(true);
 		isDegauss = true;
 		if (degaussHud) {
 			degaussHud.style.display = 'flex';
@@ -1520,7 +1548,7 @@ export function initAllEasterEggs(): void {
 
 	function startSphere() {
 		if (isSphere) return;
-		closeAllActiveModes();
+		closeAllActiveModes(true);
 		if (sphereCleanupTimer) {
 			window.clearTimeout(sphereCleanupTimer);
 			sphereCleanupTimer = 0;
@@ -1572,6 +1600,7 @@ export function initAllEasterEggs(): void {
 		window.addEventListener('pointerdown', handleSpherePointerDown, { signal: sig });
 		window.addEventListener('pointermove', handleSpherePointerMove, { signal: sig });
 		window.addEventListener('pointerup', handleSpherePointerUp, { signal: sig });
+		window.addEventListener('pointercancel', handleSpherePointerUp, { signal: sig });
 
 		function loopSphere() {
 			if (!isSphere) return;
@@ -1618,7 +1647,7 @@ export function initAllEasterEggs(): void {
 		updateDrawerActiveUI();
 	}
 
-	function resetSphere() {
+	function resetSphere(immediate = false) {
 		if (!isSphere) return;
 		isSphere = false;
 		isSphereDragging = false;
@@ -1640,16 +1669,12 @@ export function initAllEasterEggs(): void {
 		document.body.style.overflow = '';
 		window.dispatchEvent(new CustomEvent('resume-cad-render'));
 
-		spherePoints.forEach((p) => {
-			p.el.style.transition = 'transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s ease';
-			p.el.style.transform = '';
-			p.el.style.opacity = '';
-			p.el.style.zIndex = '';
-		});
-		if (sphereCleanupTimer) window.clearTimeout(sphereCleanupTimer);
-		sphereCleanupTimer = window.setTimeout(() => {
+		if (sphereCleanupTimer) {
+			window.clearTimeout(sphereCleanupTimer);
 			sphereCleanupTimer = 0;
-			if (isSphere) return;
+		}
+
+		if (immediate) {
 			spherePoints.forEach((p) => {
 				p.el.style.transition = '';
 				p.el.style.willChange = '';
@@ -1658,10 +1683,29 @@ export function initAllEasterEggs(): void {
 				p.el.style.zIndex = '';
 			});
 			spherePoints = [];
-		}, 500);
+		} else {
+			spherePoints.forEach((p) => {
+				p.el.style.transition = 'transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s ease';
+				p.el.style.transform = '';
+				p.el.style.opacity = '';
+				p.el.style.zIndex = '';
+			});
+			sphereCleanupTimer = window.setTimeout(() => {
+				sphereCleanupTimer = 0;
+				if (isSphere) return;
+				spherePoints.forEach((p) => {
+					p.el.style.transition = '';
+					p.el.style.willChange = '';
+					p.el.style.transform = '';
+					p.el.style.opacity = '';
+					p.el.style.zIndex = '';
+				});
+				spherePoints = [];
+			}, 500);
+		}
 		updateDrawerActiveUI();
 	}
-	sphereExitBtn?.addEventListener('click', resetSphere);
+	sphereExitBtn?.addEventListener('click', () => resetSphere(false));
 
 	// --- 5. QUANTUM TUNNELING (Pointer Events, Pre-rendered Glow Sprites, 0% Idle rAF) ---
 	let quantumAnimId = 0;
@@ -1885,7 +1929,7 @@ export function initAllEasterEggs(): void {
 
 	function startQuantum() {
 		if (isQuantum || !quantumCanvas) return;
-		closeAllActiveModes();
+		closeAllActiveModes(true);
 		isQuantum = true;
 		if (quantumHud) {
 			quantumHud.style.display = 'flex';
@@ -2077,7 +2121,7 @@ export function initAllEasterEggs(): void {
 
 	function startThermal() {
 		if (isThermal || !thermalCanvas) return;
-		closeAllActiveModes();
+		closeAllActiveModes(true);
 		isThermal = true;
 		initThermalSprites();
 
@@ -2810,7 +2854,7 @@ export function initAllEasterEggs(): void {
 	});
 
 	function openMultiplier() {
-		closeAllActiveModes();
+		closeAllActiveModes(true);
 		isMultiplier = true;
 		if (multiplierModal) {
 			multiplierModal.classList.remove('hidden');

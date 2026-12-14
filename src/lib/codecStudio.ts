@@ -411,7 +411,11 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				statusText.textContent = `Extracting ${selectedScene.toUpperCase()} frames (${i + 1}/${TEST_WINDOW_FRAMES})...`;
 			}
 			const globalFrame = rangeStartFrame + i;
-			const targetTime = (globalFrame + 0.5) / 24;
+			const rawTime = (globalFrame + 0.5) / 24;
+			const targetTime =
+				Number.isFinite(srcVideo.duration) && srcVideo.duration > 0
+					? Math.min(rawTime, Math.max(0, srcVideo.duration - 0.02))
+					: rawTime;
 
 			await new Promise<void>((resolve) => {
 				let resolved = false;
@@ -1064,7 +1068,14 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		}
 	}
 
-	async function computeAllQualityMetrics(totalFrames: number, width: number, height: number, runId: number) {
+	async function computeAllQualityMetrics(
+		totalFrames: number,
+		width: number,
+		height: number,
+		runId: number,
+		expectedScene: '4k' | '1080p' | 'smpte' | 'custom',
+		expectedStartFrame: number
+	) {
 		frameQualityMetrics = [];
 		let sumPsnr = 0;
 		let sumSsim = 0;
@@ -1084,11 +1095,11 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		if (!sCtx || !dCtx) return;
 
 		for (let i = 0; i < totalFrames; i++) {
-			if (runId !== activeRunId || codecModal?.classList.contains('hidden')) return;
+			if (runId !== activeRunId || codecModal?.classList.contains('hidden') || selectedScene !== expectedScene) return;
 			if (!decodedBitmaps[i]) continue;
 
-			if (selectedScene === 'smpte') {
-				drawSmpteScene(sCtx, sampleW, sampleH, rangeStartFrame + i, 60);
+			if (expectedScene === 'smpte') {
+				drawSmpteScene(sCtx, sampleW, sampleH, expectedStartFrame + i, 60);
 			} else if (sourceBitmaps[i]) {
 				sCtx.drawImage(sourceBitmaps[i], 0, 0, sampleW, sampleH);
 			} else {
@@ -1408,7 +1419,13 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		} else if (srcVideo) {
 			if (srcCanvas && !srcCanvas.classList.contains('hidden')) srcCanvas.classList.add('hidden');
 			srcVideo.classList.remove('hidden');
-			srcVideo.currentTime = (globalFrame + 0.5) / 24;
+			if (!isPlaying) {
+				const rawTime = (globalFrame + 0.5) / 24;
+				srcVideo.currentTime =
+					Number.isFinite(srcVideo.duration) && srcVideo.duration > 0
+						? Math.min(rawTime, Math.max(0, srcVideo.duration - 0.02))
+						: rawTime;
+			}
 		}
 
 		if (hasCachedDecoded && decCanvas) {
@@ -1496,8 +1513,11 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			};
 			playbackRaf = requestAnimationFrame(loop);
 		} else if (srcVideo) {
-			const startTime = rangeStartFrame / 24;
-			const endTime = (rangeStartFrame + TEST_WINDOW_FRAMES) / 24;
+			const rawStartTime = rangeStartFrame / 24;
+			const hasFiniteDur = Number.isFinite(srcVideo.duration) && srcVideo.duration > 0;
+			const startTime = hasFiniteDur ? Math.min(rawStartTime, Math.max(0, srcVideo.duration - 0.1)) : rawStartTime;
+			const rawEndTime = (rangeStartFrame + TEST_WINDOW_FRAMES) / 24;
+			const endTime = hasFiniteDur ? Math.min(rawEndTime, Math.max(startTime + 0.04, srcVideo.duration - 0.02)) : rawEndTime;
 			if (srcVideo.currentTime >= endTime - 0.05 || srcVideo.currentTime < startTime - 0.05) {
 				srcVideo.currentTime = startTime;
 			}
@@ -1936,7 +1956,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		latencyMode: 'quality' | 'realtime',
 		bitrateMode: 'variable' | 'constant',
 		hwMode: 'prefer-hardware' | 'prefer-software',
-		frames: ImageBitmap[]
+		frames: ImageBitmap[],
+		runId: number
 	) {
 		const encodedChunks: EncodedVideoChunk[] = [];
 		let decoderConfig: VideoDecoderConfig | null = null;
@@ -1982,10 +2003,11 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				offCanvas.height = height;
 				const offCtx = offCanvas.getContext('2d')!;
 				for (let i = 0; i < totalFrames; i++) {
-					if (encError) break;
-					while (encoder.encodeQueueSize >= 6 && !encError) {
+					if (encError || runId !== activeRunId) break;
+					while (encoder.encodeQueueSize >= 6 && !encError && runId === activeRunId) {
 						await new Promise((r) => setTimeout(r, 2));
 					}
+					if (encError || runId !== activeRunId) break;
 					drawSmpteScene(offCtx, width, height, rangeStartFrame + i, 60);
 					const frame = new VideoFrame(offCanvas, {
 						timestamp: i * frameIntervalUs,
@@ -1999,10 +2021,11 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				}
 			} else {
 				for (let i = 0; i < totalFrames; i++) {
-					if (encError) break;
-					while (encoder.encodeQueueSize >= 6 && !encError) {
+					if (encError || runId !== activeRunId) break;
+					while (encoder.encodeQueueSize >= 6 && !encError && runId === activeRunId) {
 						await new Promise((r) => setTimeout(r, 2));
 					}
+					if (encError || runId !== activeRunId) break;
 					const frame = new VideoFrame(frames[i], {
 						timestamp: i * frameIntervalUs,
 						duration: frameIntervalUs,
@@ -2015,7 +2038,9 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				}
 			}
 
-			await encoder.flush();
+			if (runId === activeRunId && !encError) {
+				await encoder.flush();
+			}
 			const encEndTime = performance.now();
 			encDuration = Math.max(1, encEndTime - encStartTime);
 		} finally {
@@ -2039,7 +2064,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		chosenCodec: string,
 		hwMode: 'prefer-hardware' | 'prefer-software',
 		encodedChunks: EncodedVideoChunk[],
-		decoderConfig: VideoDecoderConfig | null
+		decoderConfig: VideoDecoderConfig | null,
+		runId: number
 	) {
 		decodedBitmaps.forEach((b) => { try { b?.close(); } catch {} });
 		decodedBitmaps = new Array(totalFrames);
@@ -2089,13 +2115,16 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			decoder.configure(decConfig);
 			const decStartTime = performance.now();
 			for (const chunk of encodedChunks) {
-				if (decError) break;
-				while (decoder.decodeQueueSize >= 6 && !decError) {
+				if (decError || runId !== activeRunId) break;
+				while (decoder.decodeQueueSize >= 6 && !decError && runId === activeRunId) {
 					await new Promise((r) => setTimeout(r, 2));
 				}
+				if (decError || runId !== activeRunId) break;
 				decoder.decode(chunk);
 			}
-			await decoder.flush();
+			if (runId === activeRunId && !decError) {
+				await decoder.flush();
+			}
 			if (decBmpPromises.length > 0) await Promise.all(decBmpPromises);
 			const decEndTime = performance.now();
 			decDuration = Math.max(1, decEndTime - decStartTime);
@@ -2313,6 +2342,9 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			}
 			if (selectedPipeline !== 'encode' && decPlaceholder) decPlaceholder.style.display = 'none';
 
+			const runScene = selectedScene;
+			const runStartFrame = rangeStartFrame;
+
 			const encResult = await encodeFrames(
 				width,
 				height,
@@ -2324,7 +2356,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				latencyMode,
 				bitrateMode,
 				selectedPipeline === 'decode' ? encPrepMode : selectedMode,
-				frames
+				frames,
+				runId
 			);
 			if (runId !== activeRunId) return;
 
@@ -2338,7 +2371,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 					chosenCodec,
 					selectedMode,
 					encResult.encodedChunks,
-					encResult.decoderConfig
+					encResult.decoderConfig,
+					runId
 				);
 				if (runId !== activeRunId) return;
 				decCanvas.setAttribute('data-has-frame', 'true');
@@ -2397,12 +2431,12 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				}
 			}
 
-			processedStartFrameLoaded = rangeStartFrame;
-			decodedStartFrameLoaded = selectedPipeline === 'encode' ? -1 : rangeStartFrame;
-			decodedSceneLoaded = selectedPipeline === 'encode' ? '' : selectedScene;
+			processedStartFrameLoaded = runStartFrame;
+			decodedStartFrameLoaded = selectedPipeline === 'encode' ? -1 : runStartFrame;
+			decodedSceneLoaded = selectedPipeline === 'encode' ? '' : runScene;
 			currentFrameIdx = 0;
 			if (selectedPipeline !== 'encode') {
-				computeAllQualityMetrics(totalFrames, width, height, runId);
+				computeAllQualityMetrics(totalFrames, width, height, runId, runScene, runStartFrame);
 			}
 			drawGopSparkline();
 			syncTimelineUI(0);

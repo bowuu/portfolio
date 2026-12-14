@@ -108,6 +108,7 @@ const defaultModel = manifest[0];
 		<div id="cad-loading-overlay" class="cad-loading hidden" role="status" aria-live="polite">
 			<div class="spinner" id="cad-loading-spinner"></div>
 			<span id="cad-loading-text">Loading 3D CAD Mesh...</span>
+			<button type="button" id="cad-loading-dismiss" class="cad-mini-btn hidden">Dismiss</button>
 		</div>
 		<div id="cad-drop-overlay" class="cad-drop-overlay hidden" aria-hidden="true">
 			<span>Drop 3D CAD file (.stp, .igs, .stl, .obj, .3mf, .glb)</span>
@@ -806,11 +807,13 @@ const defaultModel = manifest[0];
 				const meta = manifestMap[id];
 				const loadingSpinner = document.getElementById('cad-loading-spinner');
 				const loadingText = document.getElementById('cad-loading-text');
+				const loadingDismissBtn = document.getElementById('cad-loading-dismiss');
 				let hadError = false;
 
 				if (geometryCache[id]) {
 					const cached = geometryCache[id];
 					applyModelData(cached.data, cached.geometry, meta);
+					loadingDismissBtn?.classList.add('hidden');
 					if (loadingOverlay) loadingOverlay.classList.add('hidden');
 					return;
 				}
@@ -820,10 +823,12 @@ const defaultModel = manifest[0];
 					const geometry = buildGeometryFromPayload(uploaded.data);
 					geometryCache[id] = { data: uploaded.data, geometry };
 					applyModelData(uploaded.data, geometry, meta);
+					loadingDismissBtn?.classList.add('hidden');
 					if (loadingOverlay) loadingOverlay.classList.add('hidden');
 					return;
 				}
 
+				loadingDismissBtn?.classList.add('hidden');
 				if (loadingSpinner) loadingSpinner.style.display = '';
 				if (loadingText) loadingText.textContent = 'Loading 3D CAD Mesh...';
 				if (loadingOverlay) loadingOverlay.classList.remove('hidden');
@@ -848,6 +853,7 @@ const defaultModel = manifest[0];
 						if (seq === activeLoadSeq && loadingOverlay) {
 							if (loadingSpinner) loadingSpinner.style.display = 'none';
 							if (loadingText) loadingText.textContent = 'Unable to load CAD mesh. Select another model or retry.';
+							loadingDismissBtn?.classList.remove('hidden');
 							loadingOverlay.classList.remove('hidden');
 						}
 					}
@@ -913,6 +919,8 @@ const defaultModel = manifest[0];
 				const seq = ++activeLoadSeq;
 				const loadingSpinner = document.getElementById('cad-loading-spinner');
 				const loadingText = document.getElementById('cad-loading-text');
+				const loadingDismissBtn = document.getElementById('cad-loading-dismiss');
+				loadingDismissBtn?.classList.add('hidden');
 				if (loadingSpinner) loadingSpinner.style.display = '';
 				if (loadingText) loadingText.textContent = `Converting ${file.name}...`;
 				if (loadingOverlay) loadingOverlay.classList.remove('hidden');
@@ -949,10 +957,19 @@ const defaultModel = manifest[0];
 					if (seq === activeLoadSeq && loadingOverlay) {
 						if (loadingSpinner) loadingSpinner.style.display = 'none';
 						if (loadingText) loadingText.textContent = err?.message || 'Unable to convert CAD file.';
+						loadingDismissBtn?.classList.remove('hidden');
 						loadingOverlay.classList.remove('hidden');
 					}
 				}
 			}
+
+			const loadingDismissEl = document.getElementById('cad-loading-dismiss');
+			loadingDismissEl?.addEventListener('click', () => {
+				loadingOverlay?.classList.add('hidden');
+				loadingDismissEl.classList.add('hidden');
+				const loadingSpinner = document.getElementById('cad-loading-spinner');
+				if (loadingSpinner) loadingSpinner.style.display = '';
+			}, { signal });
 
 			if (uploadBtn && uploadInput) {
 				uploadBtn.addEventListener('click', () => uploadInput.click(), { signal });
@@ -1530,6 +1547,8 @@ const defaultModel = manifest[0];
 		align-items: center;
 		justify-content: center;
 		gap: 0.6em;
+		padding: 0 1.25em;
+		text-align: center;
 		font-size: 0.88em;
 		font-weight: 600;
 		color: rgb(var(--gray-dark));

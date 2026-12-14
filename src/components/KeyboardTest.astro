@@ -622,14 +622,35 @@
 		}
 
 		let lastHardwareKeyDownAt = 0;
+		let isKbInViewport = true;
+		if ('IntersectionObserver' in window) {
+			const kbViewportObserver = new IntersectionObserver(
+				(entries) => {
+					for (const entry of entries) {
+						isKbInViewport = entry.isIntersecting;
+					}
+				},
+				{ threshold: 0.05 }
+			);
+			kbViewportObserver.observe(kbCard);
+		}
 
 		function shouldIgnoreGlobalKeys(eTarget: EventTarget | null): boolean {
 			if (!isSectionOpen(kbCard)) return true;
 			if (hasActiveModal()) return true;
-			const el = eTarget as HTMLElement | null;
+			const el = (eTarget instanceof HTMLElement ? eTarget : document.activeElement) as HTMLElement | null;
 			if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') && el !== mobileInput) {
 				return true;
 			}
+			// Do not hijack Space/Arrows/letters when user is actively focused on an external control or canvas
+			const focusedElsewhere =
+				el !== null &&
+				el !== document.body &&
+				el !== document.documentElement &&
+				!kbCard!.contains(el) &&
+				el.matches('a, button, input, textarea, select, summary, canvas, [contenteditable="true"], [role="button"], [role="slider"]');
+			if (focusedElsewhere) return true;
+			if (!isKbInViewport && !(el && kbCard!.contains(el))) return true;
 			return false;
 		}
 
@@ -685,7 +706,7 @@
 				? ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'F1', 'F3', 'F7', 'ContextMenu']
 				: ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', 'F1', 'F3', 'F7', 'ContextMenu'];
 
-			if (isFocused && keysToPrevent.includes(e.code)) {
+			if (isFocused && keysToPrevent.includes(code)) {
 				e.preventDefault();
 			}
 
@@ -746,9 +767,10 @@
 		}
 
 		function handleKeyUp(e: KeyboardEvent) {
-			if (shouldIgnoreGlobalKeys(e.target)) return;
 			const code = e.code || resolveCodeFromKey(e.key);
 			if (!code) return;
+			// Always let already-active keys release cleanly so focus/scroll shifts cannot leave stuck highlights
+			if (shouldIgnoreGlobalKeys(e.target) && !activeKeys.has(code)) return;
 
 			// PrintScreen often fires keyup-only on Windows/Linux
 			if (code === 'PrintScreen' && !testedKeys.has(code)) {
@@ -842,6 +864,9 @@
 
 			keyEl.addEventListener('pointerdown', (e) => {
 				e.preventDefault();
+				if (document.activeElement !== mobileInput) {
+					container?.focus({ preventScroll: true });
+				}
 				soundEngine.play(code);
 				activeKeys.add(code);
 				testedKeys.add(code);
@@ -875,6 +900,15 @@
 		});
 
 		window.addEventListener('keydown', handleKeyDown);
+		window.addEventListener('keypress', (e: KeyboardEvent) => {
+			if (shouldIgnoreGlobalKeys(e.target)) return;
+			const inMobileInput = document.activeElement === mobileInput;
+			const isFocused = document.activeElement === container ||
+				(container !== null && container.contains(document.activeElement) && !inMobileInput);
+			if (isFocused && (e.key === ' ' || e.code === 'Space')) {
+				e.preventDefault();
+			}
+		});
 		window.addEventListener('keyup', handleKeyUp);
 		if (resetBtn) resetBtn.addEventListener('click', resetMatrix);
 

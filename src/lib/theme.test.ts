@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { applyTheme } from './ui';
+import { applyTheme, escapeHtml } from './ui';
 
 function collectSourceFiles(dir: string): string[] {
 	const files: string[] = [];
@@ -73,6 +73,24 @@ describe('theme & zero-storage invariants', () => {
 		for (const filePath of collectSourceFiles(path.join(root, 'src'))) {
 			const content = fs.readFileSync(filePath, 'utf-8');
 			expect(content, `Unexpected client storage API in ${filePath}`).not.toMatch(storagePattern);
+		}
+	});
+
+	it('escapes HTML special characters and ensures every Astro caller imports escapeHtml', () => {
+		expect(escapeHtml(`<img src="x" onerror='alert(1 & 2)'>`)).toBe(
+			'&lt;img src=&quot;x&quot; onerror=&#39;alert(1 &amp; 2)&#39;&gt;'
+		);
+		expect(escapeHtml(null)).toBe('');
+
+		const root = process.cwd();
+		for (const filePath of collectSourceFiles(path.join(root, 'src'))) {
+			if (!filePath.endsWith('.astro')) continue;
+			const content = fs.readFileSync(filePath, 'utf-8');
+			if (/\bescapeHtml\s*\(/.test(content)) {
+				expect(content, `Missing escapeHtml import in ${filePath}`).toMatch(
+					/import\s*\{[^}]*\bescapeHtml\b[^}]*\}\s*from\s*['"][^'"]*\/ui['"]/
+				);
+			}
 		}
 	});
 });

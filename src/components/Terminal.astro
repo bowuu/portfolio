@@ -102,7 +102,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 </div>
 
 <script>
-	import { escapeHtml, openModalFocus, closeModalFocus, openSection, isSectionOpen, applyTheme } from '../lib/ui';
+	import { escapeHtml, openModalFocus, closeModalFocus, hasActiveModal, openSection, isSectionOpen, applyTheme } from '../lib/ui';
 	import { pushModalHistory, popModalHistory } from '../lib/modalHistory';
 
 	let vfsMod: typeof import('../lib/vfs') | null = null;
@@ -370,7 +370,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 				(kbEl.contains(target) || isKbVisible)
 			);
 
-			if ((e.code === 'Backquote' || e.key === '`' || e.key === '~') && !isTypingField && !isTestingKeyboard) {
+			if ((e.code === 'Backquote' || e.key === '`' || e.key === '~') && !isTypingField && !isTestingKeyboard && (modal.classList.contains('open') || !hasActiveModal())) {
 				e.preventDefault();
 				toggleTerminal();
 			}
@@ -1646,7 +1646,7 @@ Hit any key to stop autoboot:  0
            . [#] [#] [#] [#] [#] .
              . . [#] [#] [#] . .
                  . . . . . .
-                    \_/ (Wafer Notch)</span>
+                    \\_/ (Wafer Notch)</span>
 
 <span class="term-col">Wafer Sort Summary</span>:
   Diameter: 300 mm (12 in)  |  Process: 3nm FinFET (HPC)  |  Gross Die: 83
@@ -1773,6 +1773,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 				case 'boop':
 					if (typeof (window as any).__boopDog === 'function') {
 						closeTerminal();
+						(window as any).__closeAllEasterEggs?.();
 						(window as any).__boopDog();
 						appendOutput('<span class="term-hl">[Chief Morale Officer]</span> Silicon binning overdrive triggered! Good girl boosted.');
 					} else {
@@ -1864,23 +1865,24 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 				}
 
-				case 'head': {
-					const vfs = await ensureVfs();
-					const headNIdx = args.findIndex(a => a === '-n');
-					const headLines = headNIdx !== -1 && args[headNIdx + 1] ? parseInt(args[headNIdx + 1], 10) || 10 : 10;
-					const headTarget = args.find((a, i) => !a.startsWith('-') && (headNIdx === -1 || i !== headNIdx + 1)) || '';
-					const headRes = vfs.headFile(headTarget, headLines);
-					appendOutput(headRes.output);
-					break;
-				}
-
+				case 'head':
 				case 'tail': {
 					const vfs = await ensureVfs();
-					const tailNIdx = args.findIndex(a => a === '-n');
-					const tailLines = tailNIdx !== -1 && args[tailNIdx + 1] ? parseInt(args[tailNIdx + 1], 10) || 10 : 10;
-					const tailTarget = args.find((a, i) => !a.startsWith('-') && (tailNIdx === -1 || i !== tailNIdx + 1)) || '';
-					const tailRes = vfs.tailFile(tailTarget, tailLines);
-					appendOutput(tailRes.output);
+					let lineCount = 10;
+					let skipIdx = -1;
+					const nIdx = args.indexOf('-n');
+					if (nIdx !== -1 && args[nIdx + 1] && /^\d+$/.test(args[nIdx + 1])) {
+						lineCount = Math.max(1, parseInt(args[nIdx + 1], 10) || 10);
+						skipIdx = nIdx + 1;
+					} else {
+						const shortFlag = args.find(a => /^-\d+$/.test(a));
+						if (shortFlag) lineCount = Math.max(1, parseInt(shortFlag.slice(1), 10) || 10);
+					}
+					const targetPath = args.find((a, i) => !a.startsWith('-') && i !== skipIdx) || '';
+					const res = cmd === 'head'
+						? vfs.headFile(targetPath, lineCount)
+						: vfs.tailFile(targetPath, lineCount);
+					appendOutput(res.output);
 					break;
 				}
 
@@ -2003,11 +2005,24 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 				if (!current.trim()) return;
 
 				const tokens = current.split(/\s+/);
-				if (tokens.length <= 1) {
+				if (tokens.length <= 1 && !current.endsWith(' ')) {
 					const prefix = tokens[0].toLowerCase();
-					const match = COMMANDS.find(c => c.startsWith(prefix));
-					if (match) {
-						input.value = match + ' ';
+					const matches = COMMANDS.filter(c => c.startsWith(prefix));
+					if (matches.length === 1) {
+						input.value = matches[0] + ' ';
+					} else if (matches.length > 1) {
+						let lcp = matches[0];
+						for (let i = 1; i < matches.length; i++) {
+							while (!matches[i].startsWith(lcp)) {
+								lcp = lcp.slice(0, -1);
+							}
+						}
+						if (lcp.length > prefix.length) {
+							input.value = lcp;
+						} else {
+							appendEchoLine(current);
+							appendOutput(matches.map(m => `<span class="term-cyan">${escapeHtml(m)}</span>`).join('  '));
+						}
 					}
 				} else {
 					const lastToken = tokens[tokens.length - 1];

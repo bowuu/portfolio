@@ -697,6 +697,9 @@
 			};
 			try {
 				const res = await fetch(fileMap[mode]);
+				if (!res.ok) {
+					throw new Error(`HTTP ${res.status} loading voice prompt`);
+				}
 				const arr = await res.arrayBuffer();
 				const ctx = getAudioContext();
 				const buf = await ctx.decodeAudioData(arr);
@@ -885,8 +888,13 @@
 				noiseNode = null;
 				const now = audioCtx.currentTime;
 				try {
-					fadeNode.gain.cancelScheduledValues(now);
-					fadeNode.gain.setValueAtTime(fadeNode.gain.value, now);
+					const gainParam = fadeNode.gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
+					if (typeof gainParam.cancelAndHoldAtTime === 'function') {
+						gainParam.cancelAndHoldAtTime(now);
+					} else {
+						fadeNode.gain.cancelScheduledValues(now);
+						fadeNode.gain.setValueAtTime(Math.max(0.0001, fadeNode.gain.value), now);
+					}
 					fadeNode.gain.linearRampToValueAtTime(0.0001, now + 0.012);
 				} catch (_) {}
 				setTimeout(() => {
@@ -1810,7 +1818,7 @@
 		}
 
 		function renderSpectrogramScope() {
-			if (!heroCtx || !heroCanvas || !specHistoryCanvas) return;
+			if (!heroCtx || !heroCanvas) return;
 			const w = heroCanvas.width;
 			const h = heroCanvas.height;
 			const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -1823,8 +1831,10 @@
 			heroCtx.fillStyle = isDark ? '#090a0d' : '#d9dee5';
 			heroCtx.fillRect(0, 0, w, h);
 
-			// Blit waterfall history
-			heroCtx.drawImage(specHistoryCanvas, 0, 0);
+			// Blit waterfall history (unavailable before audio engine initializes)
+			if (specHistoryCanvas) {
+				heroCtx.drawImage(specHistoryCanvas, 0, 0);
+			}
 
 			const minFreq = 20;
 			const maxFreq = 20000;
@@ -1858,6 +1868,12 @@
 				heroCtx.stroke();
 				heroCtx.setLineDash([]);
 			}
+		}
+
+		// Keep spectrogram waterfall theme-synced cleanly even when audio engine hasn't started yet
+		function ensureSpectrogramThemeSync() {
+			if (!specHistoryCanvas) return;
+			updateSpectrogramBuffer();
 		}
 
 		// -------------------------------------------------------------
@@ -2090,6 +2106,8 @@
 			// Keep spectrogram waterfall recording continuously in background once audio is enabled
 			if (audioCtx) {
 				updateSpectrogramBuffer();
+			} else {
+				ensureSpectrogramThemeSync();
 			}
 
 			if (activeHeroMode === 'waveform') {
@@ -2116,6 +2134,7 @@
 
 		// Responsive canvas resizing (DPR Retina scaling)
 		function resizeCanvases() {
+			if (document.getElementById('audio-lab-content')?.hasAttribute('hidden')) return;
 			const dpr = Math.min(window.devicePixelRatio || 1, 2);
 			if (heroCanvas) {
 				const rect = heroCanvas.getBoundingClientRect();
@@ -2155,12 +2174,21 @@
 			ro.observe(heroBox);
 		}
 
-		// 0% CPU consumption when off-screen or idle
-		const cardEl = document.getElementById('audio-lab');
-		if (cardEl && window.IntersectionObserver) {
+		// 0% CPU consumption when off-screen, collapsed, or idle
+		const audioContent = document.getElementById('audio-lab-content');
+		const observeTarget = heroBox || document.getElementById('audio-lab');
+		const stopHiddenRenderLoop = () => {
+			isAudioVisible = false;
+			if (rafVisualizerId) {
+				cancelAnimationFrame(rafVisualizerId);
+				rafVisualizerId = null;
+			}
+		};
+		if (observeTarget && window.IntersectionObserver) {
 			const obs = new IntersectionObserver((entries) => {
 				entries.forEach((e) => {
-					isAudioVisible = e.isIntersecting;
+					const isAccordionCollapsed = audioContent?.hasAttribute('hidden') ?? false;
+					isAudioVisible = e.isIntersecting && !isAccordionCollapsed;
 					if (isAudioVisible) {
 						if (!rafVisualizerId) {
 							renderActiveVisualizer();
@@ -2171,17 +2199,17 @@
 					}
 				});
 			}, { threshold: 0.05 });
-			obs.observe(cardEl);
+			obs.observe(observeTarget);
 		} else {
-			isAudioVisible = true;
-			renderActiveVisualizer();
+			isAudioVisible = !(audioContent?.hasAttribute('hidden') ?? false);
+			if (isAudioVisible) renderActiveVisualizer();
 		}
 
 		// Redraw canvas instantly when theme swaps while idle
 		const themeObserver = new MutationObserver((mutations) => {
 			for (const mutation of mutations) {
 				if (mutation.type === 'attributes' && mutation.attributeName === 'data-theme') {
-					if (!rafVisualizerId) {
+					if (!rafVisualizerId && !(audioContent?.hasAttribute('hidden') ?? false)) {
 						renderActiveVisualizer(true);
 					}
 					break;
@@ -2190,7 +2218,13 @@
 		});
 		themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
-		audioCard.addEventListener('section-toggle', () => {
+		audioCard.addEventListener('section-toggle', (e: Event) => {
+			const open = (e as CustomEvent<{ open?: boolean }>).detail?.open ?? !(audioContent?.hasAttribute('hidden') ?? false);
+			if (!open) {
+				stopHiddenRenderLoop();
+				return;
+			}
+			isAudioVisible = true;
 			requestAnimationFrame(resizeCanvases);
 		});
 

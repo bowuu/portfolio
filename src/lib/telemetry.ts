@@ -403,7 +403,13 @@ export function initTelemetry(): void {
 		document.documentElement.style.overflow = 'hidden';
 		pushModalHistory('map-modal', closeMapApplet);
 
-		if (loader) loader.style.display = 'flex';
+		const spinnerEl = loader?.querySelector('.map-spinner') as HTMLElement | null;
+		const loaderMsgEl = loader?.querySelector('span');
+		if (loader) {
+			loader.style.display = 'flex';
+			if (spinnerEl) spinnerEl.style.display = '';
+			if (loaderMsgEl) loaderMsgEl.textContent = 'Loading OpenStreetMap...';
+		}
 		try {
 			const L = await ensureLeaflet();
 			if (!leafletMap) {
@@ -453,10 +459,13 @@ export function initTelemetry(): void {
 			}
 
 			setTimeout(() => leafletMap?.invalidateSize(), 60);
-		} catch {
-			// Ignore map load errors silently
-		} finally {
 			if (loader) loader.style.display = 'none';
+		} catch {
+			if (loader) {
+				loader.style.display = 'flex';
+				if (spinnerEl) spinnerEl.style.display = 'none';
+				if (loaderMsgEl) loaderMsgEl.textContent = 'Map engine failed to load. Try "Open in OSM" below.';
+			}
 		}
 	}
 
@@ -1269,52 +1278,54 @@ export function initTelemetry(): void {
 			},
 		];
 
-		const supported: string[] = [];
-		for (const c of candidates) {
-			let isHw = false;
-			let hasExplicitSwOnly = false;
+		const probeResults = await Promise.all(
+			candidates.map(async (c) => {
+				let isHw = false;
+				let hasExplicitSwOnly = false;
 
-			if (navigator.mediaCapabilities?.decodingInfo) {
-				for (const cfg of c.configs) {
-					try {
-						const res = await navigator.mediaCapabilities.decodingInfo(cfg as any);
-						if (res.supported) {
-							if (res.powerEfficient) {
-								isHw = true;
-								hasExplicitSwOnly = false;
-								break;
-							} else {
-								hasExplicitSwOnly = true;
+				if (navigator.mediaCapabilities?.decodingInfo) {
+					for (const cfg of c.configs) {
+						try {
+							const res = await navigator.mediaCapabilities.decodingInfo(cfg as any);
+							if (res.supported) {
+								if (res.powerEfficient) {
+									isHw = true;
+									hasExplicitSwOnly = false;
+									break;
+								} else {
+									hasExplicitSwOnly = true;
+								}
 							}
-						}
-					} catch {}
+						} catch {}
+					}
 				}
-			}
 
-			if (typeof VideoDecoder !== 'undefined' && typeof VideoDecoder.isConfigSupported === 'function') {
-				for (const codec of c.wcCodecs) {
-					try {
-						const wcRes = await VideoDecoder.isConfigSupported({
-							codec,
-							codedWidth: 1920,
-							codedHeight: 1080,
-							hardwareAcceleration: 'prefer-hardware',
-						});
-						if (wcRes?.supported === false) {
-							continue;
-						}
-						if (wcRes?.supported === true && !hasExplicitSwOnly) {
-							if (!wcRes.config?.hardwareAcceleration || wcRes.config.hardwareAcceleration === 'prefer-hardware') {
-								isHw = true;
-								break;
+				if (typeof VideoDecoder !== 'undefined' && typeof VideoDecoder.isConfigSupported === 'function') {
+					for (const codec of c.wcCodecs) {
+						try {
+							const wcRes = await VideoDecoder.isConfigSupported({
+								codec,
+								codedWidth: 1920,
+								codedHeight: 1080,
+								hardwareAcceleration: 'prefer-hardware',
+							});
+							if (wcRes?.supported === false) {
+								continue;
 							}
-						}
-					} catch {}
+							if (wcRes?.supported === true && !hasExplicitSwOnly) {
+								if (!wcRes.config?.hardwareAcceleration || wcRes.config.hardwareAcceleration === 'prefer-hardware') {
+									isHw = true;
+									break;
+								}
+							}
+						} catch {}
+					}
 				}
-			}
 
-			if (isHw && !hasExplicitSwOnly) supported.push(c.name);
-		}
+				return isHw && !hasExplicitSwOnly ? c.name : null;
+			})
+		);
+		const supported = probeResults.filter((name): name is string => !!name);
 
 		if (supported.length > 0) {
 			codecsEl.textContent = supported.join(' ▪ ');
@@ -1363,48 +1374,50 @@ export function initTelemetry(): void {
 			},
 		];
 
-		const supported: string[] = [];
-		for (const c of encCandidates) {
-			let isHw = false;
-			let hasMcSwOnly = false;
-			if (navigator.mediaCapabilities?.encodingInfo) {
-				for (const cfg of c.mcConfigs) {
-					try {
-						const res = await navigator.mediaCapabilities.encodingInfo(cfg as any);
-						if (res?.supported) {
-							if (res.powerEfficient) {
-								isHw = true;
-								hasMcSwOnly = false;
-								break;
-							} else {
-								hasMcSwOnly = true;
+		const encResults = await Promise.all(
+			encCandidates.map(async (c) => {
+				let isHw = false;
+				let hasMcSwOnly = false;
+				if (navigator.mediaCapabilities?.encodingInfo) {
+					for (const cfg of c.mcConfigs) {
+						try {
+							const res = await navigator.mediaCapabilities.encodingInfo(cfg as any);
+							if (res?.supported) {
+								if (res.powerEfficient) {
+									isHw = true;
+									hasMcSwOnly = false;
+									break;
+								} else {
+									hasMcSwOnly = true;
+								}
 							}
-						}
-					} catch {}
+						} catch {}
+					}
 				}
-			}
 
-			if (!isHw && !hasMcSwOnly && typeof VideoEncoder !== 'undefined' && typeof VideoEncoder.isConfigSupported === 'function') {
-				for (const codec of c.codecs) {
-					try {
-						const res = await VideoEncoder.isConfigSupported({
-							codec,
-							width: 1920,
-							height: 1080,
-							bitrate: 5000000,
-							framerate: 60,
-							hardwareAcceleration: 'prefer-hardware',
-						});
-						if (res?.supported === true && (!res.config?.hardwareAcceleration || res.config.hardwareAcceleration === 'prefer-hardware')) {
-							isHw = true;
-							break;
-						}
-					} catch {}
+				if (!isHw && !hasMcSwOnly && typeof VideoEncoder !== 'undefined' && typeof VideoEncoder.isConfigSupported === 'function') {
+					for (const codec of c.codecs) {
+						try {
+							const res = await VideoEncoder.isConfigSupported({
+								codec,
+								width: 1920,
+								height: 1080,
+								bitrate: 5000000,
+								framerate: 60,
+								hardwareAcceleration: 'prefer-hardware',
+							});
+							if (res?.supported === true && (!res.config?.hardwareAcceleration || res.config.hardwareAcceleration === 'prefer-hardware')) {
+								isHw = true;
+								break;
+							}
+						} catch {}
+					}
 				}
-			}
 
-			if (isHw) supported.push(c.name);
-		}
+				return isHw ? c.name : null;
+			})
+		);
+		const supported = encResults.filter((name): name is string => !!name);
 
 		if (supported.length > 0) {
 			encoderEl.textContent = supported.join(' ▪ ');
@@ -1452,23 +1465,31 @@ export function initTelemetry(): void {
 			},
 		];
 
-		const found: string[] = [];
-		for (const item of drmCandidates) {
-			if (item.id === 'com.microsoft.playready' && found.some((f) => f.includes('PlayReady'))) continue;
-			if (item.id === 'com.apple.fps.1_0' && found.some((f) => f.includes('FairPlay'))) continue;
-			try {
-				await navigator.requestMediaKeySystemAccess(item.id, item.config as any);
-				if (item.id === 'com.widevine.alpha' && item.hwConfig) {
-					try {
-						await navigator.requestMediaKeySystemAccess(item.id, item.hwConfig as any);
-						found.push('Widevine L1 (Hardware TrustZone)');
-					} catch {
-						found.push('Widevine L3 (Software CDM)');
+		const rawDrmResults = await Promise.all(
+			drmCandidates.map(async (item) => {
+				try {
+					await navigator.requestMediaKeySystemAccess(item.id, item.config as any);
+					if (item.id === 'com.widevine.alpha' && item.hwConfig) {
+						try {
+							await navigator.requestMediaKeySystemAccess(item.id, item.hwConfig as any);
+							return 'Widevine L1 (Hardware TrustZone)';
+						} catch {
+							return 'Widevine L3 (Software CDM)';
+						}
 					}
-				} else {
-					found.push(item.name);
+					return item.name;
+				} catch {
+					return null;
 				}
-			} catch {}
+			})
+		);
+
+		const found: string[] = [];
+		for (const label of rawDrmResults) {
+			if (!label) continue;
+			if (label.includes('PlayReady') && found.some((f) => f.includes('PlayReady'))) continue;
+			if (label.includes('FairPlay') && found.some((f) => f.includes('FairPlay'))) continue;
+			found.push(label);
 		}
 
 		if (found.length > 0) {
@@ -1547,13 +1568,6 @@ export function initTelemetry(): void {
 				);
 			}
 
-			if (extraIpProbes.length > 0) {
-				await Promise.race([
-					Promise.allSettled(extraIpProbes),
-					new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
-				]);
-			}
-
 			const locParts = [data.city, data.region, data.country].filter(Boolean);
 			const locString = locParts.length > 0 ? locParts.join(', ') : 'Location unavailable';
 			if (locEl) {
@@ -1606,8 +1620,6 @@ export function initTelemetry(): void {
 				const openEdgeMapBtn = document.getElementById('open-edge-map-btn') as HTMLButtonElement | null;
 				const itemEdge = document.getElementById('item-edge');
 				const edgeCoords = coloCode ? COLO_COORDS[coloCode] : undefined;
-				const lat = parseFloat(String(data.latitude ?? ''));
-				const lon = parseFloat(String(data.longitude ?? ''));
 				if (openEdgeMapBtn && edgeCoords && !isNaN(lat) && !isNaN(lon)) {
 					const openEdgeHandler = (e: Event) => {
 						e.stopPropagation();
@@ -1636,6 +1648,13 @@ export function initTelemetry(): void {
 				const isp = data.isp ? `${data.isp}` : 'Broadband Provider';
 				ispEl.textContent = asn ? `${isp} (${asn})` : isp;
 				ispEl.title = 'Autonomous System Number (ASN) and network operator resolved from BGP routing metadata.';
+			}
+
+			if (extraIpProbes.length > 0) {
+				await Promise.race([
+					Promise.allSettled(extraIpProbes),
+					new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
+				]);
 			}
 		} catch {
 			currentIpv4 = '127.0.0.1 (Local Edge)';

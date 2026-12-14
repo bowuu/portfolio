@@ -673,6 +673,9 @@
 		}
 
 		function onPointerDown(e: PointerEvent) {
+			if (e.button === 1 || e.button === 3 || e.button === 4) {
+				e.preventDefault();
+			}
 			btnZone?.focus({ preventScroll: true });
 			const info = getButtonInfo(e.button, e.target as HTMLElement | SVGElement | null);
 			activePointerBtns.set(`${e.pointerId}:${e.button}`, { el: info.el, id: info.id });
@@ -747,6 +750,9 @@
 		}
 
 		if (btnZone) {
+			btnZone.addEventListener('mousedown', (e) => {
+				if (e.button === 1 || e.button === 3 || e.button === 4) e.preventDefault();
+			});
 			btnZone.addEventListener('pointerdown', onPointerDown);
 			btnZone.addEventListener('pointerup', onPointerUp);
 			btnZone.addEventListener('pointercancel', onPointerUp);

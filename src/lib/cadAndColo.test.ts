@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isSupportedCadFile } from './cadConverter';
 import { mergeMeshesToCadJson } from './cadMeshCore.mjs';
-import { COLO_NAMES, haversineKm } from './colo';
+import { COLO_NAMES, getVisitorInfoCached, haversineKm } from './colo';
 import { COLO_COORDS } from './coloCoords';
 import manifest from '../../public/models/manifest.json';
 
@@ -58,5 +58,37 @@ describe('colo & CAD invariants', () => {
 			expect(fs.existsSync(stpPath)).toBe(true);
 			expect(entry.stepFile).not.toContain('Artwrest');
 		}
+	});
+});
+
+describe('getVisitorInfoCached', () => {
+	const originalWindow = (globalThis as any).window;
+	const originalFetch = globalThis.fetch;
+
+	afterEach(() => {
+		if (originalWindow === undefined) delete (globalThis as any).window;
+		else (globalThis as any).window = originalWindow;
+		globalThis.fetch = originalFetch;
+	});
+
+	it('deduplicates concurrent fetches and retries after a transient failure', async () => {
+		const mockWin: Record<string, unknown> = {};
+		(globalThis as any).window = mockWin;
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce({ ok: false })
+			.mockResolvedValueOnce({ ok: true, json: async () => ({ coloCode: 'IAD' }) });
+		globalThis.fetch = fetchMock as any;
+
+		const [firstA, firstB] = await Promise.all([getVisitorInfoCached(), getVisitorInfoCached()]);
+		expect(firstA).toBeNull();
+		expect(firstB).toBeNull();
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+
+		const second = await getVisitorInfoCached();
+		const cached = await getVisitorInfoCached();
+		expect(second).toEqual({ coloCode: 'IAD' });
+		expect(cached).toEqual({ coloCode: 'IAD' });
+		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 });

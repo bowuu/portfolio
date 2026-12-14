@@ -182,19 +182,30 @@
 		let droppedFrames = 0;
 		let expectedFrameMs = 16.67;
 
-		// Detect HDR & Color Bit Depth
-		const isHDR = window.matchMedia('(dynamic-range: high)').matches || window.matchMedia('(video-dynamic-range: high)').matches;
-		const isRec2020 = window.matchMedia('(color-gamut: rec2020)').matches;
-		const isP3 = window.matchMedia('(color-gamut: p3)').matches;
-		const depth = window.screen.colorDepth || 24;
+		// Detect HDR & Color Bit Depth (and react dynamically when monitor / HDR settings change)
+		const hdrMq = window.matchMedia('(dynamic-range: high)');
+		const videoHdrMq = window.matchMedia('(video-dynamic-range: high)');
+		const rec2020Mq = window.matchMedia('(color-gamut: rec2020)');
+		const p3Mq = window.matchMedia('(color-gamut: p3)');
+		function updateDisplayProfile() {
+			const isHDR = hdrMq.matches || videoHdrMq.matches;
+			const isRec2020 = rec2020Mq.matches;
+			const isP3 = p3Mq.matches;
+			const depth = window.screen.colorDepth || 24;
 
-		if (hdrTagEl) {
-			hdrTagEl.textContent = isHDR ? 'HDR' : 'SDR';
+			if (hdrTagEl) {
+				hdrTagEl.textContent = isHDR ? 'HDR' : 'SDR';
+			}
+			if (depthTagEl) {
+				const gamut = isRec2020 ? 'Rec.2020' : (isP3 ? 'Display P3' : 'sRGB');
+				depthTagEl.textContent = `${depth}-bit color ▪ ${gamut}`;
+			}
 		}
-		if (depthTagEl) {
-			const gamut = isRec2020 ? 'Rec.2020' : (isP3 ? 'Display P3' : 'sRGB');
-			depthTagEl.textContent = `${depth}-bit color ▪ ${gamut}`;
-		}
+		updateDisplayProfile();
+		hdrMq.addEventListener?.('change', updateDisplayProfile);
+		videoHdrMq.addEventListener?.('change', updateDisplayProfile);
+		rec2020Mq.addEventListener?.('change', updateDisplayProfile);
+		p3Mq.addEventListener?.('change', updateDisplayProfile);
 
 		// Responsive canvas sizing
 		function resizeCanvas() {
@@ -1068,10 +1079,12 @@
 			if (e.key === ' ' || e.key === 'ArrowRight' || e.key === 'Enter') {
 				e.preventDefault();
 				nextPixelColor();
+				showPixelHud();
 			} else if (e.key === 'ArrowLeft') {
 				e.preventDefault();
 				currentPixelIdx = (currentPixelIdx - 1 + PIXEL_MODES.length) % PIXEL_MODES.length;
 				applyPixelColor();
+				showPixelHud();
 			}
 		});
 	}

@@ -995,6 +995,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	const diffSrcCanvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(960, 540) : document.createElement('canvas');
 	const diffDecCanvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(960, 540) : document.createElement('canvas');
 	const diffOutCanvas = document.createElement('canvas');
+	diffOutCanvas.width = 960;
+	diffOutCanvas.height = 540;
 	let diffOutImg: ImageData | null = null;
 
 	function renderDiffFrame(
@@ -1009,7 +1011,14 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		const workW = Math.min(width, 960);
 		const workH = Math.max(2, Math.round((workW * height) / Math.max(1, width)));
 
-		if (diffSrcCanvas.width !== workW || diffSrcCanvas.height !== workH) {
+		if (
+			diffSrcCanvas.width !== workW ||
+			diffSrcCanvas.height !== workH ||
+			diffDecCanvas.width !== workW ||
+			diffDecCanvas.height !== workH ||
+			diffOutCanvas.width !== workW ||
+			diffOutCanvas.height !== workH
+		) {
 			diffSrcCanvas.width = workW;
 			diffSrcCanvas.height = workH;
 			diffDecCanvas.width = workW;

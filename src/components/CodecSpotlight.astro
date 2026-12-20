@@ -178,6 +178,26 @@
 						</div>
 					</div>
 				</div>
+
+				<div class="codec-cap-legend" role="note" aria-label="Codec acceleration indicator legend">
+					<span class="codec-cap-legend-label">Support:</span>
+					<span class="codec-cap-legend-item" title="Hardware ASIC Encode and Decode supported">
+						<span class="codec-badge-dot hw" aria-hidden="true"></span>
+						<span>Full HW</span>
+					</span>
+					<span class="codec-cap-legend-item" title="Hardware Decode or Encode only; other direction uses CPU/SW (left half = Decode HW, right half = Encode HW)">
+						<span class="codec-badge-dot hw-dec" aria-hidden="true"></span>
+						<span>Partial HW</span>
+					</span>
+					<span class="codec-cap-legend-item" title="Software-only CPU/WASM fallback (no hardware ASIC detected)">
+						<span class="codec-badge-dot sw" aria-hidden="true"></span>
+						<span>SW only</span>
+					</span>
+					<span class="codec-cap-legend-item" title="Unsupported in this browser">
+						<span class="codec-badge-dot na" aria-hidden="true"></span>
+						<span>Unsupported</span>
+					</span>
+				</div>
 			</div>
 
 			<div id="codec-status-bar" class="codec-status-bar">
@@ -912,19 +932,52 @@
 		color: #ffffff;
 		border-color: var(--accent-fill);
 	}
+	.codec-cap-legend {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 0.35em 0.9em;
+		padding-top: 0.55em;
+		border-top: 1px solid var(--border-subtle);
+		font-size: 0.68em;
+		line-height: 1.25;
+		color: rgb(var(--gray));
+	}
+	.codec-cap-legend-label {
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+		opacity: 0.85;
+	}
+	.codec-cap-legend-item {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.38em;
+		white-space: nowrap;
+		cursor: help;
+	}
 	:global(.codec-badge-dot) {
 		display: inline-block;
 		box-sizing: border-box;
-		width: 6px;
-		height: 6px;
+		width: 8px;
+		height: 8px;
 		border-radius: 50%;
-		margin-left: 4px;
+		flex-shrink: 0;
+	}
+	:global(.codec-seg-btn .codec-badge-dot) {
+		margin-left: 5px;
 		vertical-align: middle;
 	}
-	:global(.codec-badge-dot.hw) { background: #22c55e; box-shadow: 0 0 4px #22c55e; }
-	:global(.codec-badge-dot.hw-dec) { background: linear-gradient(90deg, #facc15 50%, transparent 50%); border: 1.5px solid #facc15; }
-	:global(.codec-badge-dot.sw) { background: transparent; border: 1.5px solid #38bdf8; }
-	:global(.codec-badge-dot.na) { background: #ef4444; opacity: 0.8; }
+	:global(.codec-badge-dot.hw) { background: #16a34a; box-shadow: 0 0 0 1px rgba(22, 163, 74, 0.22); }
+	:global(.codec-badge-dot.hw-dec) { background: linear-gradient(90deg, #ca8a04 50%, transparent 50%); border: 1.5px solid #ca8a04; }
+	:global(.codec-badge-dot.hw-enc) { background: linear-gradient(270deg, #ca8a04 50%, transparent 50%); border: 1.5px solid #ca8a04; }
+	:global(.codec-badge-dot.sw) { background: transparent; border: 1.5px solid #0284c7; }
+	:global(.codec-badge-dot.na) { background: #dc2626; opacity: 0.85; }
+	:global(html[data-theme="dark"] .codec-badge-dot.hw) { background: #22c55e; box-shadow: 0 0 4px #22c55e; }
+	:global(html[data-theme="dark"] .codec-badge-dot.hw-dec) { background: linear-gradient(90deg, #facc15 50%, transparent 50%); border: 1.5px solid #facc15; }
+	:global(html[data-theme="dark"] .codec-badge-dot.hw-enc) { background: linear-gradient(270deg, #facc15 50%, transparent 50%); border: 1.5px solid #facc15; }
+	:global(html[data-theme="dark"] .codec-badge-dot.sw) { background: transparent; border: 1.5px solid #38bdf8; }
+	:global(html[data-theme="dark"] .codec-badge-dot.na) { background: #ef4444; opacity: 0.85; }
 	.codec-seg-btn.unsupported { opacity: 0.45; text-decoration: line-through; }
 
 	.codec-sparkline-wrap {
@@ -1388,6 +1441,7 @@
 		}
 		.codec-rack { padding: 0.55em 0.65em !important; gap: 0.5em !important; }
 		.codec-rack-controls, .codec-rack-bottom { gap: 0.5em !important; flex-wrap: wrap !important; }
+		.codec-cap-legend { padding-top: 0.45em !important; gap: 0.3em 0.7em !important; font-size: 0.65em !important; }
 		.codec-ctrl-label { font-size: 0.68em !important; }
 		.codec-seg-btn { padding: 0.28em 0.5em !important; font-size: 0.72em !important; }
 		.codec-run-btn {

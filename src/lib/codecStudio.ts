@@ -920,6 +920,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				btn.setAttribute('data-base-title', baseTitle);
 			}
 
+			btn.classList.remove('unsupported');
 			const dot = document.createElement('span');
 			dot.className = 'codec-badge-dot';
 			let statusDesc = '';
@@ -928,7 +929,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				statusDesc = 'Full HW: Hardware ASIC Encode + Decode supported';
 			} else if (cap.decHw) {
 				dot.classList.add('hw-dec');
-				statusDesc = 'Decode-only HW: Hardware Decode (NVDEC/VDU); Encode via CPU/SW';
+				statusDesc = 'Partial HW (Decode-only): Hardware Decode (NVDEC/VDU); Encode via CPU/SW';
+			} else if (cap.encHw) {
+				dot.classList.add('hw-enc');
+				statusDesc = 'Partial HW (Encode-only): Hardware Encode; Decode via CPU/SW';
 			} else if (cap.encSw || cap.decSw) {
 				dot.classList.add('sw');
 				statusDesc = 'Software Only: CPU/WASM fallback (No hardware ASIC detected)';

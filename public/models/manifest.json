@@ -6,10 +6,12 @@
     "category": "Networking & Hardware Mounts",
     "desc": "Wall mount bracket for ASUS RT-BE92U Wi-Fi 7 router with thermal venting.",
     "dimensions": "241 x 28 x 76 mm",
-    "jsonFile": "/models/be92u.json",
     "stepFile": "/models/BE92UMount.stp",
     "triangles": 26272,
-    "vertices": 17971
+    "vertices": 17971,
+    "binFile": "/models/be92u.bin",
+    "meshVolCm3": 72.37,
+    "plasticVolCm3": 43.34
   },
   {
     "id": "network-switch-stand",
@@ -18,10 +20,12 @@
     "category": "Networking & Hardware Mounts",
     "desc": "Vertical desktop dock for multi-port switches with thermal airflow vents.",
     "dimensions": "54 x 120 x 30 mm",
-    "jsonFile": "/models/network-switch-stand.json",
     "stepFile": "/models/NetworkSwitchStand.stp",
     "triangles": 13418,
-    "vertices": 9249
+    "vertices": 9249,
+    "binFile": "/models/network-switch-stand.bin",
+    "meshVolCm3": 34.48,
+    "plasticVolCm3": 24.64
   },
   {
     "id": "laptop-vertical-stand",
@@ -30,10 +34,12 @@
     "category": "Workstation & Peripherals",
     "desc": "Dual-slot vertical laptop workstation stand with convective airflow.",
     "dimensions": "210 x 60 x 150 mm",
-    "jsonFile": "/models/laptop-vertical-stand.json",
     "stepFile": "/models/LaptopDivider.stp",
     "triangles": 23076,
-    "vertices": 14984
+    "vertices": 14984,
+    "binFile": "/models/laptop-vertical-stand.bin",
+    "meshVolCm3": 617.32,
+    "plasticVolCm3": 341.85
   },
   {
     "id": "dual-keyboard-mount",
@@ -42,10 +48,12 @@
     "category": "Workstation & Peripherals",
     "desc": "Under-desk sliding cradle for dual compact wireless keyboards.",
     "dimensions": "308 x 30 x 122 mm",
-    "jsonFile": "/models/dual-keyboard-mount.json",
     "stepFile": "/models/K380_KZ450_Both.stp",
     "triangles": 14296,
-    "vertices": 9772
+    "vertices": 9772,
+    "binFile": "/models/dual-keyboard-mount.bin",
+    "meshVolCm3": 50.88,
+    "plasticVolCm3": 45.95
   },
   {
     "id": "ikea-tertial",
@@ -54,10 +62,12 @@
     "category": "Workstation & Peripherals",
     "desc": "Reinforced heavy-duty desk clamp mount for IKEA Tertial task lamps.",
     "dimensions": "100 x 90 x 40 mm",
-    "jsonFile": "/models/ikea-tertial.json",
     "stepFile": "/models/IkeaTertialMount.stp",
     "triangles": 27810,
-    "vertices": 17769
+    "vertices": 17769,
+    "binFile": "/models/ikea-tertial.bin",
+    "meshVolCm3": 141.76,
+    "plasticVolCm3": 74.86
   },
   {
     "id": "r70x-headband",
@@ -66,10 +76,12 @@
     "category": "Audio & Smart Devices",
     "desc": "Snap-fit replacement headband joiner clip for ATH-R70x headphones.",
     "dimensions": "28 x 9 x 30 mm",
-    "jsonFile": "/models/r70x-headband.json",
     "stepFile": "/models/R70XHeadbandJoiner.stp",
     "triangles": 20477,
-    "vertices": 12671
+    "vertices": 12671,
+    "binFile": "/models/r70x-headband.bin",
+    "meshVolCm3": 5.81,
+    "plasticVolCm3": 4.31
   },
   {
     "id": "lenovo-clock-stand",
@@ -78,10 +90,12 @@
     "category": "Audio & Smart Devices",
     "desc": "Acoustic desk riser for Lenovo Smart Clock Essential with cable channel.",
     "dimensions": "85 x 69 x 20 mm",
-    "jsonFile": "/models/lenovo-clock-stand.json",
     "stepFile": "/models/LenovoClockEssential.stp",
     "triangles": 1360,
-    "vertices": 1440
+    "vertices": 1440,
+    "binFile": "/models/lenovo-clock-stand.bin",
+    "meshVolCm3": 28.23,
+    "plasticVolCm3": 23.41
   },
   {
     "id": "remote-mount",
@@ -90,10 +104,12 @@
     "category": "Audio & Smart Devices",
     "desc": "Low-profile magnetic wall cradle for smart home remote controls.",
     "dimensions": "59 x 15 x 70 mm",
-    "jsonFile": "/models/remote-mount.json",
     "stepFile": "/models/RemoteMountImproved.stp",
     "triangles": 8920,
-    "vertices": 5956
+    "vertices": 5956,
+    "binFile": "/models/remote-mount.bin",
+    "meshVolCm3": 18.55,
+    "plasticVolCm3": 15.09
   },
   {
     "id": "brz-armrest",
@@ -102,10 +118,13 @@
     "category": "Automotive & Mechanical",
     "desc": "Center console cup holder gap blocker for Subaru BRZ and Toyota GR86.",
     "dimensions": "60 x 24 x 120 mm",
-    "jsonFile": "/models/brz-armrest.json",
+    "rotateXDeg": 180,
     "stepFile": "/models/BRZArmrestBlocker.stp",
     "triangles": 13978,
-    "vertices": 9295
+    "vertices": 9295,
+    "binFile": "/models/brz-armrest.bin",
+    "meshVolCm3": 27.55,
+    "plasticVolCm3": 22.17
   },
   {
     "id": "skil-battery",
@@ -114,10 +133,12 @@
     "category": "Workshop & Tools",
     "desc": "Magnetic under-shelf mounting bar for Skil PWRCore 12V batteries.",
     "dimensions": "60 x 18 x 60 mm",
-    "jsonFile": "/models/skil-battery.json",
     "stepFile": "/models/Skil12VBatteryHolderMagnetBar.stp",
     "triangles": 12414,
-    "vertices": 8752
+    "vertices": 8752,
+    "binFile": "/models/skil-battery.bin",
+    "meshVolCm3": 31.64,
+    "plasticVolCm3": 20.89
   },
   {
     "id": "gilmour-handle",
@@ -126,9 +147,11 @@
     "category": "Functional Mechanical Repair",
     "desc": "Ergonomic replacement trigger handle for Gilmour garden spray nozzles.",
     "dimensions": "38 x 20 x 45 mm",
-    "jsonFile": "/models/gilmour-handle.json",
     "stepFile": "/models/Gilmour3PatternHandleFULL.stp",
     "triangles": 23848,
-    "vertices": 14299
+    "vertices": 14299,
+    "binFile": "/models/gilmour-handle.bin",
+    "meshVolCm3": 9.87,
+    "plasticVolCm3": 6.85
   }
 ]

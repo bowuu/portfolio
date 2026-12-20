@@ -488,6 +488,11 @@
 
 			source.start(time);
 			source.stop(time + dur);
+			source.onended = () => {
+				try { source.disconnect(); } catch {}
+				try { filter.disconnect(); } catch {}
+				try { gain.disconnect(); } catch {}
+			};
 		}
 	}
 
@@ -524,6 +529,12 @@
 
 		const allKeyElements = document.querySelectorAll<HTMLElement>('.keyboard-board .key');
 		const totalKeys = allKeyElements.length; // 104 keys
+		const keyElementMap = new Map<string, HTMLElement>();
+		allKeyElements.forEach((el) => {
+			const code = el.getAttribute('data-code');
+			if (code) keyElementMap.set(code, el);
+		});
+		const virtualPulseTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 		// State
 		const activeKeys = new Set<string>();
@@ -614,11 +625,7 @@
 
 		function findKeyElement(code: string): HTMLElement | null {
 			if (!code) return null;
-			try {
-				return document.querySelector<HTMLElement>(`.keyboard-board [data-code="${CSS.escape(code)}"]`);
-			} catch (_) {
-				return null;
-			}
+			return keyElementMap.get(code) ?? null;
 		}
 
 		let lastHardwareKeyDownAt = 0;
@@ -639,7 +646,7 @@
 			if (!isSectionOpen(kbCard)) return true;
 			if (hasActiveModal()) return true;
 			const el = (eTarget instanceof HTMLElement ? eTarget : document.activeElement) as HTMLElement | null;
-			if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') && el !== mobileInput) {
+			if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable || el.closest('[contenteditable="true"]')) && el !== mobileInput) {
 				return true;
 			}
 			// Do not hijack Space/Arrows/letters when user is actively focused on an external control or canvas
@@ -662,11 +669,15 @@
 			const keyEl = findKeyElement(code);
 			if (keyEl) {
 				keyEl.classList.add('key-pressed', 'key-tested');
-				setTimeout(() => {
+				const prevTimer = virtualPulseTimers.get(code);
+				if (prevTimer) clearTimeout(prevTimer);
+				const timer = setTimeout(() => {
+					virtualPulseTimers.delete(code);
 					activeKeys.delete(code);
 					keyEl.classList.remove('key-pressed');
 					updateRolloverUI();
 				}, 130);
+				virtualPulseTimers.set(code, timer);
 			}
 			if (evCodeEl) evCodeEl.textContent = code;
 			if (evKeyEl) evKeyEl.textContent = label === ' ' ? 'Space' : label;
@@ -680,6 +691,7 @@
 		function handleKeyDown(e: KeyboardEvent) {
 			if (shouldIgnoreGlobalKeys(e.target)) return;
 			const now = performance.now();
+			const eventTs = e.timeStamp && e.timeStamp > 0 ? e.timeStamp : now;
 			const code = e.code || resolveCodeFromKey(e.key);
 			if (!code) return;
 			if (
@@ -720,16 +732,17 @@
 				}
 			}
 
-			// 2. Switch Chatter / Rebound Bounce Monitor (<15ms repeat on same key)
+			// 2. Switch Chatter / Rebound Bounce Monitor (<15ms repeat on same key using event timestamp)
 			const lastRelease = keyReleaseTimes.get(code);
-			if (lastRelease && (now - lastRelease) < 15 && !e.repeat) {
+			const bounceDelta = lastRelease !== undefined ? eventTs - lastRelease : -1;
+			if (bounceDelta >= 0 && bounceDelta < 15 && !e.repeat) {
 				chatterCount++;
 				if (chatterStatusEl) {
 					chatterStatusEl.textContent = 'Warning';
 					chatterStatusEl.style.color = 'var(--danger-text)';
 				}
 				if (chatterSubEl) {
-					chatterSubEl.textContent = `${chatterCount} bounce(s) on ${code} (${(now - lastRelease).toFixed(1)}ms)`;
+					chatterSubEl.textContent = `${chatterCount} bounce(s) on ${code} (${bounceDelta.toFixed(1)}ms)`;
 					chatterSubEl.style.color = 'var(--danger-text)';
 				}
 			}
@@ -781,7 +794,8 @@
 			}
 
 			activeKeys.delete(code);
-			keyReleaseTimes.set(code, performance.now());
+			const releaseTs = e.timeStamp && e.timeStamp > 0 ? e.timeStamp : performance.now();
+			keyReleaseTimes.set(code, releaseTs);
 
 			const keyEl = findKeyElement(code);
 			if (keyEl) {

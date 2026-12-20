@@ -147,8 +147,11 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
 	if (originHeader) {
 		try {
-			const originHost = new URL(originHeader).hostname.toLowerCase();
-			if (originHost !== hostname) {
+			const parsedOrigin = new URL(originHeader);
+			const originMatches = PRODUCTION_HOSTS.has(hostname)
+				? parsedOrigin.origin === reqUrl.origin
+				: parsedOrigin.hostname.toLowerCase() === hostname;
+			if (!originMatches) {
 				return jsonResponse({ status: 'ignored', reason: 'cross_origin' }, 403);
 			}
 		} catch {
@@ -199,22 +202,24 @@ export const POST: APIRoute = async ({ request, locals }) => {
 			// 4. Compute 30-day rolling epoch hash (with expiry date stored in `day` for schema-compatible cleanup)
 			const epochHash = await computeEpochHash(normalizedIp, String(epochIndex), salt);
 
-			const insertResult = await db.prepare(
-				`INSERT OR IGNORE INTO daily_visitors (hash, day) VALUES (?1, ?2);`
-			).bind(epochHash, expiresOn).run();
+			// Single transactional D1 batch: insert dedup hash, conditionally increment counter if newly inserted, and read final count.
+			const batchResults = await db.batch([
+				db.prepare(`INSERT OR IGNORE INTO daily_visitors (hash, day) VALUES (?1, ?2);`).bind(epochHash, expiresOn),
+				db.prepare(
+					`INSERT INTO site_counter (id, count)
+					 SELECT 'visitors', ?1
+					 WHERE changes() > 0
+					 ON CONFLICT(id) DO UPDATE SET count = count + 1;`
+				).bind(BASELINE_COUNT + 1),
+				db.prepare(`SELECT count FROM site_counter WHERE id = 'visitors';`),
+			]);
 
-			if (insertResult.meta?.changes && insertResult.meta.changes > 0) {
-				const result = await db.prepare(
-					`INSERT INTO site_counter (id, count) VALUES ('visitors', ?1)
-				 ON CONFLICT(id) DO UPDATE SET count = count + 1
-				 RETURNING count;`
-				).bind(BASELINE_COUNT + 1).first<{ count: number }>();
-
-				return { count: result?.count ?? BASELINE_COUNT, shouldPurge: true };
-			}
-
-			const row = await db.prepare(`SELECT count FROM site_counter WHERE id = 'visitors'`).first<{ count: number }>();
-			return { count: row ? row.count : BASELINE_COUNT, shouldPurge: false };
+			const inserted = Boolean(batchResults[0]?.meta?.changes && batchResults[0].meta.changes > 0);
+			const row = (batchResults[2]?.results?.[0] as { count?: number } | undefined) ?? null;
+			return {
+				count: typeof row?.count === 'number' ? row.count : BASELINE_COUNT,
+				shouldPurge: inserted,
+			};
 		});
 
 		if (shouldPurge) {

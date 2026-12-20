@@ -141,12 +141,15 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 			});
 
 			const desktopMq = window.matchMedia?.('(min-width: 769px)');
-			desktopMq?.addEventListener?.('change', (e) => {
-				if (e.matches) closeMenu();
-			});
-			window.addEventListener('resize', () => {
-				if (window.innerWidth > 768) closeMenu();
-			}, { passive: true });
+			if (desktopMq?.addEventListener) {
+				desktopMq.addEventListener('change', (e) => {
+					if (e.matches) closeMenu();
+				});
+			} else {
+				window.addEventListener('resize', () => {
+					if (window.innerWidth > 768) closeMenu();
+				}, { passive: true });
+			}
 		}
 
 		// 2. Dynamic Scroll / Nav Highlight

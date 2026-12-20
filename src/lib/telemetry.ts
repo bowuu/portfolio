@@ -1053,12 +1053,21 @@ export function initTelemetry(): void {
 				const workerUrl = URL.createObjectURL(workerBlob);
 				const worker = new Worker(workerUrl);
 
+				let cleaned = false;
+				let safetyTimer: ReturnType<typeof setTimeout> | null = null;
 				const cleanup = () => {
+					if (cleaned) return;
+					cleaned = true;
+					if (safetyTimer !== null) {
+						clearTimeout(safetyTimer);
+						safetyTimer = null;
+					}
 					try { worker.terminate(); } catch {}
 					try { URL.revokeObjectURL(workerUrl); } catch {}
 					try { workerCanvas.remove(); } catch {}
 				};
 
+				safetyTimer = setTimeout(cleanup, 4000);
 				worker.onmessage = (e) => {
 					if (Array.isArray(e.data) && e.data.length >= 8) {
 						processDeltas(e.data.slice(2));
@@ -1657,12 +1666,12 @@ export function initTelemetry(): void {
 				]);
 			}
 		} catch {
-			currentIpv4 = '127.0.0.1 (Local Edge)';
+			currentIpv4 = 'Unavailable';
 			currentIpv6 = 'none';
 			renderIpDisplay();
-			if (locEl) locEl.textContent = 'Direct Connection';
-			if (edgeEl) edgeEl.textContent = 'Localhost (Dev Edge)';
-			if (ispEl) ispEl.textContent = 'Cloudflare Protected';
+			if (locEl) locEl.textContent = 'Unavailable';
+			if (edgeEl) edgeEl.textContent = 'Edge unreachable';
+			if (ispEl) ispEl.textContent = 'Unavailable';
 		}
 	}
 

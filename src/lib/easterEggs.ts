@@ -39,6 +39,22 @@ class ExtrasAudioEngine {
 	private thermalSprayFilter: BiquadFilterNode | null = null;
 	private thermalSprayGain: GainNode | null = null;
 	private thermalNoiseBuffer: AudioBuffer | null = null;
+	private shortNoiseBuffer: AudioBuffer | null = null;
+
+	private getShortNoiseBuffer(): AudioBuffer | null {
+		if (!this.ctx) return null;
+		if (this.shortNoiseBuffer && this.shortNoiseBuffer.sampleRate === this.ctx.sampleRate) {
+			return this.shortNoiseBuffer;
+		}
+		const size = Math.max(64, Math.floor(this.ctx.sampleRate * 0.04));
+		const buf = this.ctx.createBuffer(1, size, this.ctx.sampleRate);
+		const data = buf.getChannelData(0);
+		for (let i = 0; i < size; i++) {
+			data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (size * 0.25));
+		}
+		this.shortNoiseBuffer = buf;
+		return buf;
+	}
 
 	private init() {
 		if (!this.ctx) {
@@ -88,14 +104,8 @@ class ExtrasAudioEngine {
 
 	private playPlasticClack(time: number, freq: number, Q: number, dur: number, vol: number) {
 		const out = this.getOutputNode();
-		if (!this.ctx || !out) return;
-		const sampleRate = this.ctx.sampleRate;
-		const bufferSize = Math.max(32, Math.floor(sampleRate * Math.min(dur, 0.03)));
-		const buffer = this.ctx.createBuffer(1, bufferSize, sampleRate);
-		const data = buffer.getChannelData(0);
-		for (let i = 0; i < bufferSize; i++) {
-			data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.22));
-		}
+		const buffer = this.getShortNoiseBuffer();
+		if (!this.ctx || !out || !buffer) return;
 
 		const source = this.ctx.createBufferSource();
 		source.buffer = buffer;
@@ -114,6 +124,11 @@ class ExtrasAudioEngine {
 		gain.connect(out);
 		source.start(time);
 		source.stop(time + dur);
+		source.onended = () => {
+			try { source.disconnect(); } catch {}
+			try { filter.disconnect(); } catch {}
+			try { gain.disconnect(); } catch {}
+		};
 	}
 
 	private playThump(time: number, startFreq: number, endFreq: number, dur: number, vol: number) {
@@ -130,6 +145,10 @@ class ExtrasAudioEngine {
 		gain.connect(out);
 		osc.start(time);
 		osc.stop(time + dur);
+		osc.onended = () => {
+			try { osc.disconnect(); } catch {}
+			try { gain.disconnect(); } catch {}
+		};
 	}
 
 	private playTone(time: number, freq: number, type: OscillatorType, dur: number, vol: number) {
@@ -145,17 +164,16 @@ class ExtrasAudioEngine {
 		gain.connect(out);
 		osc.start(time);
 		osc.stop(time + dur);
+		osc.onended = () => {
+			try { osc.disconnect(); } catch {}
+			try { gain.disconnect(); } catch {}
+		};
 	}
 
 	private playImpulse(time: number, centerFreq: number, dur: number, vol: number) {
 		const out = this.getOutputNode();
-		if (!this.ctx || !out) return;
-		const bufferSize = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
-		const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-		const data = buffer.getChannelData(0);
-		for (let i = 0; i < bufferSize; i++) {
-			data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
-		}
+		const buffer = this.getShortNoiseBuffer();
+		if (!this.ctx || !out || !buffer) return;
 
 		const source = this.ctx.createBufferSource();
 		source.buffer = buffer;
@@ -174,6 +192,11 @@ class ExtrasAudioEngine {
 		gain.connect(out);
 		source.start(time);
 		source.stop(time + dur);
+		source.onended = () => {
+			try { source.disconnect(); } catch {}
+			try { filter.disconnect(); } catch {}
+			try { gain.disconnect(); } catch {}
+		};
 	}
 
 	public playDogChime(step: number) {
@@ -1060,6 +1083,8 @@ export function initAllEasterEggs(): void {
 	let dragOffsetY = 0;
 	let lastPointerX = 0;
 	let lastPointerY = 0;
+	let zeroGAbortController: AbortController | null = null;
+	const prefersReducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 	function startZeroG() {
 		if (isZeroG) return;
@@ -1069,6 +1094,13 @@ export function initAllEasterEggs(): void {
 			zeroGCleanupTimer = 0;
 		}
 		isZeroG = true;
+		zeroGAbortController?.abort();
+		zeroGAbortController = new AbortController();
+		const zSig = zeroGAbortController.signal;
+		window.addEventListener('pointerdown', handleZeroGPointerDown, { signal: zSig });
+		window.addEventListener('pointermove', handleZeroGPointerMove, { signal: zSig });
+		window.addEventListener('pointerup', releaseZeroGDrag, { signal: zSig });
+		window.addEventListener('pointercancel', releaseZeroGDrag, { signal: zSig });
 		if (zerogHud) {
 			zerogHud.style.display = 'flex';
 			zerogHud.classList.remove('hidden');
@@ -1078,6 +1110,7 @@ export function initAllEasterEggs(): void {
 		window.dispatchEvent(new CustomEvent('pause-cad-render'));
 
 		const winH = window.innerHeight;
+		const reduced = prefersReducedMotion();
 		const elements = Array.from(document.querySelectorAll<HTMLElement>(PHYSICS_SELECTOR)).filter((el) => {
 			const rect = el.getBoundingClientRect();
 			return rect.width > 0 && rect.height > 0 && rect.bottom > -150 && rect.top < winH + 350;
@@ -1093,10 +1126,10 @@ export function initAllEasterEggs(): void {
 				el,
 				x: rect.left,
 				y: rect.top,
-				prevX: rect.left + (Math.random() - 0.5) * 4,
-				prevY: rect.top - Math.random() * 3,
+				prevX: reduced ? rect.left : rect.left + (Math.random() - 0.5) * 4,
+				prevY: reduced ? rect.top : rect.top - Math.random() * 3,
 				angle: 0,
-				prevAngle: (Math.random() - 0.5) * 0.03,
+				prevAngle: reduced ? 0 : (Math.random() - 0.5) * 0.03,
 				width: rect.width,
 				height: rect.height,
 				initialLeft: rect.left,
@@ -1112,6 +1145,8 @@ export function initAllEasterEggs(): void {
 		if (!isZeroG) return;
 		isZeroG = false;
 		draggedBody = null;
+		zeroGAbortController?.abort();
+		zeroGAbortController = null;
 		cancelAnimationFrame(animId);
 		animId = 0;
 		if (zerogHud) {
@@ -1232,7 +1267,7 @@ export function initAllEasterEggs(): void {
 		animId = requestAnimationFrame(step);
 	}
 
-	window.addEventListener('pointerdown', (e) => {
+	function handleZeroGPointerDown(e: PointerEvent) {
 		if (!isZeroG) return;
 		const target = (e.target as HTMLElement).closest(PHYSICS_SELECTOR) as HTMLElement | null;
 		if (!target) return;
@@ -1246,21 +1281,19 @@ export function initAllEasterEggs(): void {
 			body.el.style.cursor = 'grabbing';
 			if (!animId) runPhysicsLoop();
 		}
-	});
-	window.addEventListener('pointermove', (e) => {
+	}
+	function handleZeroGPointerMove(e: PointerEvent) {
 		if (draggedBody) {
 			lastPointerX = e.clientX;
 			lastPointerY = e.clientY;
 		}
-	});
+	}
 	const releaseZeroGDrag = () => {
 		if (draggedBody) {
 			draggedBody.el.style.cursor = 'grab';
 			draggedBody = null;
 		}
 	};
-	window.addEventListener('pointerup', releaseZeroGDrag);
-	window.addEventListener('pointercancel', releaseZeroGDrag);
 	zerogResetBtn?.addEventListener('click', () => resetZeroG(false));
 
 	// --- 2. 3D TILT VIEWPORT ---
@@ -1293,7 +1326,7 @@ export function initAllEasterEggs(): void {
 				(DeviceOrientationEvent as any)
 					.requestPermission()
 					.then((state: string) => {
-						if (state === 'granted') window.addEventListener('deviceorientation', handleOrientation);
+						if (state === 'granted' && isTilt) window.addEventListener('deviceorientation', handleOrientation);
 					})
 					.catch(() => {});
 			} else {
@@ -1366,6 +1399,7 @@ export function initAllEasterEggs(): void {
 			}
 
 			const decay = Math.exp(-3.2 * t);
+			const reduced = prefersReducedMotion();
 			const omega60 = 2 * Math.PI * 60 * t;
 			const omega30 = 2 * Math.PI * 30 * t;
 			const omega15 = 2 * Math.PI * 15 * t;
@@ -1375,23 +1409,25 @@ export function initAllEasterEggs(): void {
 			const cos30 = Math.cos(omega30 + 0.4);
 			const sin15 = Math.sin(omega15);
 
-			const tx = sin60 * 16 * decay;
-			const ty = cos60 * 10 * decay;
-			const sx = 1.0 + sin60 * 0.055 * decay;
-			const sy = 1.0 - sin60 * 0.055 * decay;
-			const skewX = sin30 * 4.8 * decay;
-			const skewY = cos30 * 2.8 * decay;
-			const rot = sin15 * 1.6 * decay;
+			const tx = reduced ? 0 : sin60 * 16 * decay;
+			const ty = reduced ? 0 : cos60 * 10 * decay;
+			const sx = reduced ? 1 : 1.0 + sin60 * 0.055 * decay;
+			const sy = reduced ? 1 : 1.0 - sin60 * 0.055 * decay;
+			const skewX = reduced ? 0 : sin30 * 4.8 * decay;
+			const skewY = reduced ? 0 : cos30 * 2.8 * decay;
+			const rot = reduced ? 0 : sin15 * 1.6 * decay;
 
 			if (mainEl) {
-				mainEl.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)}) skew(${skewX.toFixed(2)}deg, ${skewY.toFixed(2)}deg) rotate(${rot.toFixed(2)}deg)`;
-				const flash = t < 0.16 ? (1 - t / 0.16) * 0.85 : 0;
-				const bright = 1.0 + flash + 0.15 * decay;
-				const contrast = 1.0 + 0.75 * decay;
-				const sat = 1.0 + 1.2 * decay;
-				const redShift = (-15 * sin60 * decay).toFixed(1);
-				const cyanShift = (15 * sin60 * decay).toFixed(1);
-				mainEl.style.filter = `brightness(${bright.toFixed(2)}) contrast(${contrast.toFixed(2)}) saturate(${sat.toFixed(2)}) drop-shadow(${redShift}px 0 0 rgba(255, 0, 85, ${(0.8 * decay).toFixed(2)})) drop-shadow(${cyanShift}px 0 0 rgba(0, 245, 255, ${(0.8 * decay).toFixed(2)}))`;
+				if (!reduced) {
+					mainEl.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)}) skew(${skewX.toFixed(2)}deg, ${skewY.toFixed(2)}deg) rotate(${rot.toFixed(2)}deg)`;
+					const flash = t < 0.16 ? (1 - t / 0.16) * 0.85 : 0;
+					const bright = 1.0 + flash + 0.15 * decay;
+					const contrast = 1.0 + 0.75 * decay;
+					const sat = 1.0 + 1.2 * decay;
+					const redShift = (-15 * sin60 * decay).toFixed(1);
+					const cyanShift = (15 * sin60 * decay).toFixed(1);
+					mainEl.style.filter = `brightness(${bright.toFixed(2)}) contrast(${contrast.toFixed(2)}) saturate(${sat.toFixed(2)}) drop-shadow(${redShift}px 0 0 rgba(255, 0, 85, ${(0.8 * decay).toFixed(2)})) drop-shadow(${cyanShift}px 0 0 rgba(0, 245, 255, ${(0.8 * decay).toFixed(2)}))`;
+				}
 			}
 
 			if (ctx) {
@@ -1554,6 +1590,8 @@ export function initAllEasterEggs(): void {
 			sphereCleanupTimer = 0;
 		}
 		isSphere = true;
+		sphereVelX = 0;
+		sphereVelY = prefersReducedMotion() ? 0 : 0.005;
 		if (sphereHud) {
 			sphereHud.style.display = 'flex';
 			sphereHud.classList.remove('hidden');
@@ -1604,9 +1642,12 @@ export function initAllEasterEggs(): void {
 
 		function loopSphere() {
 			if (!isSphere) return;
-			if (!isSphereDragging) {
+			if (!isSphereDragging && !prefersReducedMotion()) {
 				sphereVelX *= 0.95;
 				sphereVelY = sphereVelY * 0.95 + 0.003 * 0.05;
+			} else if (!isSphereDragging) {
+				sphereVelX *= 0.9;
+				sphereVelY *= 0.9;
 			}
 			sphereRotX += sphereVelX;
 			sphereRotY += sphereVelY;
@@ -1830,6 +1871,7 @@ export function initAllEasterEggs(): void {
 					c.style.opacity = '';
 					c.style.transform = '';
 					c.style.pointerEvents = '';
+					c.style.transition = '';
 				});
 				dissolvedCards.clear();
 				qParticles = [];
@@ -1978,6 +2020,7 @@ export function initAllEasterEggs(): void {
 			c.style.opacity = '';
 			c.style.transform = '';
 			c.style.pointerEvents = '';
+			c.style.transition = '';
 			c.classList.remove('quantum-targetable');
 		});
 		dissolvedCards.clear();
@@ -2228,9 +2271,9 @@ export function initAllEasterEggs(): void {
 			const now = performance.now();
 			if (now - lastDomUpdate > 60) {
 				lastDomUpdate = now;
-				cpuTemp += (Math.random() - 0.49) * 0.3;
-				vrmTemp += (Math.random() - 0.49) * 0.4;
-				memTemp += (Math.random() - 0.49) * 0.2;
+				cpuTemp = Math.max(92, Math.min(104, cpuTemp + (98.4 - cpuTemp) * 0.04 + (Math.random() - 0.5) * 0.45));
+				vrmTemp = Math.max(98, Math.min(112, vrmTemp + (104.2 - vrmTemp) * 0.04 + (Math.random() - 0.5) * 0.55));
+				memTemp = Math.max(67, Math.min(76, memTemp + (71.5 - memTemp) * 0.04 + (Math.random() - 0.5) * 0.3));
 				if (tCpuVal) tCpuVal.textContent = `${cpuTemp.toFixed(1)}°C`;
 				if (tVrmVal) tVrmVal.textContent = `${vrmTemp.toFixed(1)}°C`;
 				if (tMemVal) tMemVal.textContent = `${memTemp.toFixed(1)}°C`;
@@ -2853,8 +2896,14 @@ export function initAllEasterEggs(): void {
 		}
 	});
 
+	let multiplierSvgBuilt = false;
+
 	function openMultiplier() {
 		closeAllActiveModes(true);
+		if (!multiplierSvgBuilt) {
+			buildMultiplierSvg();
+			multiplierSvgBuilt = true;
+		}
 		isMultiplier = true;
 		if (multiplierModal) {
 			multiplierModal.classList.remove('hidden');
@@ -2882,8 +2931,6 @@ export function initAllEasterEggs(): void {
 
 	multCloseBtn?.addEventListener('click', closeMultiplier);
 	multBackdrop?.addEventListener('click', closeMultiplier);
-
-	buildMultiplierSvg();
 
 	// --- Wire Global API ---
 	window.__toggleZeroG = () => (isZeroG ? resetZeroG() : startZeroG());
@@ -2985,7 +3032,7 @@ export function initAllEasterEggs(): void {
 			const drawer = document.getElementById('lab-extras-modal');
 			if (drawer && !drawer.classList.contains('hidden')) {
 				if (!drawer.contains(target) && !target.closest('#footer-extras-btn')) {
-					closeLabExtras(true);
+					closeLabExtras(false);
 				}
 			}
 		});

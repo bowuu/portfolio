@@ -94,7 +94,8 @@ export function pushModalHistory(
 	if (typeof window === 'undefined') return;
 	const existingIdx = modalStack.findIndex((m) => m.id === id);
 	if (existingIdx !== -1) {
-		modalStack.splice(existingIdx, 1);
+		modalStack[existingIdx] = { id, close: closeFn, onEscape };
+		return;
 	}
 	// Mark the base history entry manual before pushState so unwinding never restores stale scroll
 	disableScrollRestorationDuringUnwind();
@@ -129,6 +130,8 @@ export function popModalHistory(id: string) {
 	) {
 		pendingHistoryUnwind++;
 		scheduleHistoryUnwind();
+	} else if (modalStack.length === 0 && pendingHistoryUnwind === 0 && ignoredPopEvents === 0) {
+		scheduleRestoreScrollRestoration(0);
 	}
 }
 

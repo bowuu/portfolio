@@ -89,12 +89,58 @@ function round4(n) {
 	return Math.round(n * 10000) / 10000;
 }
 
+const BCAD_MAGIC = 0x44414342; // 'BCAD' in little-endian
+const BCAD_VERSION = 1;
+const BCAD_HEADER_BYTES = 32;
+
 /**
- * Merges one or more triangle meshes, preserves authentic normals,
- * centers at origin, normalizes max span to 40 viewer units, and builds the
- * portfolio CAD JSON payload.
+ * Computes solid mesh volume (cm³) via signed tetrahedron integration and
+ * estimates extruded PETG volume (cm³) assuming 6 walls + 20% crosshatch infill.
  */
-export function mergeMeshesToCadJson(meshInputs, meta = {}) {
+export function computeMeshVolumeMetrics(positions, indices, scaleToMm, fallbackBboxCm3 = 1) {
+	if (!positions || !positions.length || !indices || !indices.length || scaleToMm <= 0) {
+		return { meshVolCm3: 0, plasticVolCm3: fallbackBboxCm3 * 0.25 };
+	}
+	let signedVol = 0;
+	let surfArea = 0;
+	for (let i = 0; i < indices.length; i += 3) {
+		const a = indices[i] * 3;
+		const b = indices[i + 1] * 3;
+		const c = indices[i + 2] * 3;
+		const ax = positions[a], ay = positions[a + 1], az = positions[a + 2];
+		const bx = positions[b], by = positions[b + 1], bz = positions[b + 2];
+		const cx = positions[c], cy = positions[c + 1], cz = positions[c + 2];
+
+		signedVol += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6;
+
+		const ux = bx - ax, uy = by - ay, uz = bz - az;
+		const vx = cx - ax, vy = cy - ay, vz = cz - az;
+		const nx = uy * vz - uz * vy;
+		const ny = uz * vx - ux * vz;
+		const nz = ux * vy - uy * vx;
+		surfArea += 0.5 * Math.sqrt(nx * nx + ny * ny + nz * nz);
+	}
+
+	const meshVolCm3 = (Math.abs(signedVol) * Math.pow(scaleToMm, 3)) / 1000;
+	const meshAreaCm2 = (surfArea * Math.pow(scaleToMm, 2)) / 100;
+	if (meshVolCm3 <= 0.01) {
+		return { meshVolCm3: 0, plasticVolCm3: fallbackBboxCm3 * 0.25 };
+	}
+
+	// 6 walls (~2.52mm @ 0.42mm line width) & top/bottom layers (~1.2mm) -> ~2.1mm avg shell
+	const avgShellCm = 0.21;
+	const shellVolCm3 = meshVolCm3 * (1 - Math.exp(-(meshAreaCm2 * avgShellCm) / meshVolCm3));
+	const infillVolCm3 = 0.20 * (meshVolCm3 - shellVolCm3);
+	return {
+		meshVolCm3,
+		plasticVolCm3: Math.max(0.5, shellVolCm3 + infillVolCm3),
+	};
+}
+
+/**
+ * Normalizes one or more meshes into compact typed arrays without boxed JS number overhead.
+ */
+export function mergeMeshesToTypedCad(meshInputs, meta = {}) {
 	if (!meshInputs || !meshInputs.length) {
 		throw new Error('No mesh geometry to convert.');
 	}
@@ -148,9 +194,10 @@ export function mergeMeshesToCadJson(meshInputs, meta = {}) {
 	const cy = (minY + maxY) / 2;
 	const cz = (minZ + maxZ) / 2;
 
-	const positions = new Array(totalPosFloats);
-	const normals = new Array(totalPosFloats);
-	const indices = new Array(totalIndices);
+	const vertexCount = totalPosFloats / 3;
+	const positions = new Float32Array(totalPosFloats);
+	const normals = new Float32Array(totalPosFloats);
+	const indices = vertexCount <= 65535 ? new Uint16Array(totalIndices) : new Uint32Array(totalIndices);
 
 	let posOffset = 0;
 	let idxOffset = 0;
@@ -180,6 +227,14 @@ export function mergeMeshesToCadJson(meshInputs, meta = {}) {
 		height: Math.max(1, Math.round(spanY)),
 		depth: Math.max(1, Math.round(spanZ)),
 	};
+	const maxDimMm = Math.max(bbox.width, bbox.height, bbox.depth, 1);
+	const fallbackBboxCm3 = Math.max(1, (bbox.width * bbox.height * bbox.depth) / 1000);
+	const { meshVolCm3, plasticVolCm3 } = computeMeshVolumeMetrics(
+		positions,
+		indices,
+		maxDimMm / 40,
+		fallbackBboxCm3
+	);
 
 	return {
 		id: meta.id || 'uploaded-model',
@@ -189,9 +244,120 @@ export function mergeMeshesToCadJson(meshInputs, meta = {}) {
 		desc: meta.desc || `Client-converted ${meta.file || 'CAD'} mesh (${bbox.width} x ${bbox.height} x ${bbox.depth} mm).`,
 		bbox,
 		triangles: totalIndices / 3,
-		vertices: totalPosFloats / 3,
+		vertices: vertexCount,
+		meshVolCm3: Math.round(meshVolCm3 * 100) / 100,
+		plasticVolCm3: Math.round(plasticVolCm3 * 100) / 100,
 		positions,
 		normals,
 		indices,
+	};
+}
+
+/**
+ * Encodes a lossless BCAD v1 binary buffer (Float32 positions + Float32 normals + Uint16/Uint32 indices).
+ */
+export function encodeBcadBinary(model) {
+	const positions = model.positions instanceof Float32Array ? model.positions : new Float32Array(model.positions);
+	const normals = model.normals instanceof Float32Array ? model.normals : new Float32Array(model.normals);
+	const vertexCount = positions.length / 3;
+	const indexCount = model.indices.length;
+	const useUint32 = vertexCount > 65535;
+	const indices = useUint32
+		? (model.indices instanceof Uint32Array ? model.indices : new Uint32Array(model.indices))
+		: (model.indices instanceof Uint16Array ? model.indices : new Uint16Array(model.indices));
+
+	const totalBytes = BCAD_HEADER_BYTES + positions.byteLength + normals.byteLength + indices.byteLength;
+	const buffer = new ArrayBuffer(totalBytes);
+	const view = new DataView(buffer);
+	view.setUint32(0, BCAD_MAGIC, true);
+	view.setUint32(4, BCAD_VERSION, true);
+	view.setUint32(8, vertexCount, true);
+	view.setUint32(12, indexCount, true);
+	view.setUint32(16, useUint32 ? 1 : 0, true);
+	view.setFloat32(20, model.bbox?.width ?? 0, true);
+	view.setFloat32(24, model.bbox?.height ?? 0, true);
+	view.setFloat32(28, model.bbox?.depth ?? 0, true);
+
+	let offset = BCAD_HEADER_BYTES;
+	new Float32Array(buffer, offset, positions.length).set(positions);
+	offset += positions.byteLength;
+	new Float32Array(buffer, offset, normals.length).set(normals);
+	offset += normals.byteLength;
+	if (useUint32) {
+		new Uint32Array(buffer, offset, indices.length).set(indices);
+	} else {
+		new Uint16Array(buffer, offset, indices.length).set(indices);
+	}
+	return buffer;
+}
+
+/**
+ * Decodes a lossless BCAD v1 binary buffer using zero-copy typed-array views.
+ */
+export function decodeBcadBinary(buffer) {
+	if (!buffer || buffer.byteLength < BCAD_HEADER_BYTES) {
+		throw new Error('Invalid BCAD buffer: truncated header.');
+	}
+	const view = new DataView(buffer);
+	const magic = view.getUint32(0, true);
+	const version = view.getUint32(4, true);
+	if (magic !== BCAD_MAGIC || version !== BCAD_VERSION) {
+		throw new Error('Invalid BCAD binary header.');
+	}
+	const vertexCount = view.getUint32(8, true);
+	const indexCount = view.getUint32(12, true);
+	const flags = view.getUint32(16, true);
+	const useUint32 = (flags & 1) === 1;
+	const bbox = {
+		width: Math.round(view.getFloat32(20, true)),
+		height: Math.round(view.getFloat32(24, true)),
+		depth: Math.round(view.getFloat32(28, true)),
+	};
+
+	const posBytes = vertexCount * 3 * 4;
+	const idxBytes = indexCount * (useUint32 ? 4 : 2);
+	const expectedBytes = BCAD_HEADER_BYTES + posBytes * 2 + idxBytes;
+	if (buffer.byteLength < expectedBytes) {
+		throw new Error('Invalid BCAD buffer: truncated geometry payload.');
+	}
+
+	let offset = BCAD_HEADER_BYTES;
+	const positions = new Float32Array(buffer, offset, vertexCount * 3);
+	offset += posBytes;
+	const normals = new Float32Array(buffer, offset, vertexCount * 3);
+	offset += posBytes;
+	const indices = useUint32
+		? new Uint32Array(buffer, offset, indexCount)
+		: new Uint16Array(buffer, offset, indexCount);
+
+	return {
+		vertices: vertexCount,
+		triangles: indexCount / 3,
+		bbox,
+		positions,
+		normals,
+		indices,
+	};
+}
+
+/**
+ * Merges one or more triangle meshes, preserves authentic normals,
+ * centers at origin, normalizes max span to 40 viewer units, and builds the
+ * portfolio CAD JSON payload.
+ */
+export function mergeMeshesToCadJson(meshInputs, meta = {}) {
+	const typed = mergeMeshesToTypedCad(meshInputs, meta);
+	return {
+		id: typed.id,
+		name: typed.name,
+		file: typed.file,
+		category: typed.category,
+		desc: typed.desc,
+		bbox: typed.bbox,
+		triangles: typed.triangles,
+		vertices: typed.vertices,
+		positions: Array.from(typed.positions),
+		normals: Array.from(typed.normals),
+		indices: Array.from(typed.indices),
 	};
 }

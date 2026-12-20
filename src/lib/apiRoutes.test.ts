@@ -17,6 +17,10 @@ function createMockD1(handlers: MockD1Handlers = {}): D1Database {
 		prepare(sql: string) {
 			let bindings: unknown[] = [];
 			const stmt = {
+				sql,
+				get bindings() {
+					return bindings;
+				},
 				bind(...args: unknown[]) {
 					bindings = args;
 					return stmt;
@@ -153,6 +157,17 @@ describe('API routes', () => {
 		expect(xOriginRes.status).toBe(403);
 		expect(await xOriginRes.json()).toEqual({ status: 'ignored', reason: 'cross_origin' });
 
+		const xSchemeReq = new Request('https://brob.uk/api/visitor-counter', {
+			method: 'POST',
+			headers: {
+				'user-agent': 'Mozilla/5.0 Chrome/130.0',
+				origin: 'http://brob.uk',
+			},
+		});
+		const xSchemeRes = await POST({ request: xSchemeReq, locals: {} } as any);
+		expect(xSchemeRes.status).toBe(403);
+		expect(await xSchemeRes.json()).toEqual({ status: 'ignored', reason: 'cross_origin' });
+
 		const noOriginProdReq = new Request('https://brob.uk/api/visitor-counter', {
 			method: 'POST',
 			headers: {
@@ -187,28 +202,44 @@ describe('API routes', () => {
 		const seenHashes = new Set<string>();
 		let count = 144;
 		let purgeSqlCount = 0;
+		let batchCallCount = 0;
 
 		mockEnv.VISITOR_SALT = 'unit-test-salt';
 		mockEnv.DB = createMockD1({
-			onRun(sql, bindings) {
-				if (sql.startsWith('INSERT OR IGNORE INTO daily_visitors')) {
-					const hash = String(bindings[0]);
-					if (seenHashes.has(hash)) return { meta: { changes: 0 } };
-					seenHashes.add(hash);
-					return { meta: { changes: 1 } };
-				}
+			onBatch(stmts) {
+				batchCallCount++;
+				const list = stmts as Array<{ sql: string; bindings: unknown[] }>;
+				let lastChanges = 0;
+				return list.map((s) => {
+					if (s.sql.startsWith('INSERT OR IGNORE INTO daily_visitors')) {
+						const hash = String(s.bindings[0]);
+						if (seenHashes.has(hash)) {
+							lastChanges = 0;
+							return { success: true, meta: { changes: 0 } };
+						}
+						seenHashes.add(hash);
+						lastChanges = 1;
+						return { success: true, meta: { changes: 1 } };
+					}
+					if (s.sql.includes('WHERE changes() > 0')) {
+						if (lastChanges > 0) {
+							count++;
+							return { success: true, meta: { changes: 1 } };
+						}
+						return { success: true, meta: { changes: 0 } };
+					}
+					if (s.sql.startsWith('SELECT count FROM site_counter')) {
+						return { success: true, results: [{ count }] };
+					}
+					return { success: true };
+				});
+			},
+			onRun(sql) {
 				if (sql.startsWith('DELETE FROM daily_visitors')) {
 					purgeSqlCount++;
 					return { meta: { changes: 0 } };
 				}
 				return { meta: { changes: 0 } };
-			},
-			onFirst(sql) {
-				if (sql.includes('ON CONFLICT(id) DO UPDATE')) {
-					count++;
-					return { count };
-				}
-				return { count };
 			},
 		});
 
@@ -229,6 +260,7 @@ describe('API routes', () => {
 			locals: { cfContext: { waitUntil } },
 		} as any);
 		expect(await firstVisit.json()).toEqual({ count: 145 });
+		expect(batchCallCount).toBe(1);
 		expect(waitUntil).toHaveBeenCalledTimes(1);
 		await Promise.all(waitUntil.mock.calls.map((c) => c[0]));
 		expect(purgeSqlCount).toBe(1);
@@ -238,6 +270,7 @@ describe('API routes', () => {
 			locals: { cfContext: { waitUntil } },
 		} as any);
 		expect(await repeatVisit.json()).toEqual({ count: 145 });
+		expect(batchCallCount).toBe(2);
 		expect(waitUntil).toHaveBeenCalledTimes(1);
 	});
 

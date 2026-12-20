@@ -256,6 +256,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	let currentFrameIdx = 0;
 	let isPlaying = false;
 	let playbackRaf: number | null = null;
+	let videoFrameCallbackId: number | null = null;
+	let playbackToken = 0;
 	let sourceBitmaps: ImageBitmap[] = [];
 	let decodedBitmaps: ImageBitmap[] = [];
 	let sourceSceneLoaded = '';
@@ -359,7 +361,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		});
 	}
 
-	async function ensureSourceFrames(is4k: boolean, width: number, height: number): Promise<ImageBitmap[]> {
+	async function ensureSourceFrames(is4k: boolean, width: number, height: number, runId: number): Promise<ImageBitmap[]> {
 		if (selectedScene === 'smpte') {
 			sourceSceneLoaded = 'smpte';
 			sourceStartFrameLoaded = rangeStartFrame;
@@ -377,6 +379,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 		sourceBitmaps.forEach((b) => { try { b?.close(); } catch {} });
 		sourceBitmaps = new Array(TEST_WINDOW_FRAMES);
+		sourceSceneLoaded = '';
+		sourceStartFrameLoaded = -1;
 		if (!srcVideo) return [];
 
 		srcVideo.classList.remove('hidden');
@@ -396,7 +400,9 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		if (selectedScene !== 'custom') {
 			await loadVideoForScene(selectedScene === '4k' ? '4k' : '1080p', true);
 		}
+		if (runId !== activeRunId) return [];
 		await ensureVideoReady();
+		if (runId !== activeRunId) return [];
 		srcVideo.pause();
 
 		const extractCanvas =
@@ -405,8 +411,12 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		extractCanvas.height = height;
 		const extractCtx = extractCanvas.getContext('2d')!;
 
+		let completedAll = true;
 		for (let i = 0; i < TEST_WINDOW_FRAMES; i++) {
-			if (!isRunning) break;
+			if (runId !== activeRunId) {
+				completedAll = false;
+				break;
+			}
 			if (statusText && (i % 6 === 0 || i === TEST_WINDOW_FRAMES - 1)) {
 				statusText.textContent = `Extracting ${selectedScene.toUpperCase()} frames (${i + 1}/${TEST_WINDOW_FRAMES})...`;
 			}
@@ -439,13 +449,20 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				fallbackTimer = window.setTimeout(finish, is4k ? 400 : 250);
 			});
 
+			if (runId !== activeRunId) {
+				completedAll = false;
+				break;
+			}
 			extractCtx.drawImage(srcVideo, 0, 0, width, height);
 			sourceBitmaps[i] = await createImageBitmap(extractCanvas);
 		}
 
-		sourceSceneLoaded = selectedScene;
-		sourceStartFrameLoaded = rangeStartFrame;
-		return sourceBitmaps;
+		if (completedAll && runId === activeRunId && sourceBitmaps.every((b) => !!b)) {
+			sourceSceneLoaded = selectedScene;
+			sourceStartFrameLoaded = rangeStartFrame;
+			return sourceBitmaps;
+		}
+		return [];
 	}
 
 	function getInputFileSize(): string {
@@ -930,6 +947,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	const diffSrcCanvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(960, 540) : document.createElement('canvas');
 	const diffDecCanvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(960, 540) : document.createElement('canvas');
 	const diffOutCanvas = document.createElement('canvas');
+	let diffOutImg: ImageData | null = null;
 
 	function renderDiffFrame(
 		targetCanvas: HTMLCanvasElement,
@@ -950,6 +968,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			diffDecCanvas.height = workH;
 			diffOutCanvas.width = workW;
 			diffOutCanvas.height = workH;
+			diffOutImg = null;
 		}
 
 		const sCtx = diffSrcCanvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
@@ -963,7 +982,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 		const sData = sCtx.getImageData(0, 0, workW, workH);
 		const dData = dCtx.getImageData(0, 0, workW, workH);
-		const outImg = oCtx.createImageData(workW, workH);
+		if (!diffOutImg || diffOutImg.width !== workW || diffOutImg.height !== workH) {
+			diffOutImg = oCtx.createImageData(workW, workH);
+		}
+		const outImg = diffOutImg;
 		const sPix = sData.data;
 		const dPix = dData.data;
 		const outPix = outImg.data;
@@ -1142,6 +1164,14 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			}
 			return;
 		}
+
+		// Cancel any in-flight verification/extraction run before freeing shared bitmaps
+		activeRunId++;
+		isRunning = false;
+		if (runBtn) runBtn.disabled = false;
+		const btnLabel = document.getElementById('codec-btn-label');
+		if (btnLabel) btnLabel.textContent = 'Start';
+		stopPlayback();
 
 		if (customVideoUrl) {
 			try { URL.revokeObjectURL(customVideoUrl); } catch {}
@@ -1479,6 +1509,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			syncTimelineUI(0);
 		}
 		isPlaying = true;
+		const myPlaybackToken = ++playbackToken;
 		iconPlay?.classList.add('hidden');
 		iconPause?.classList.remove('hidden');
 
@@ -1489,7 +1520,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		if (isCanvasReady) {
 			let lastTime = 0;
 			const loop = (now: number) => {
-				if (!isPlaying) return;
+				if (!isPlaying || myPlaybackToken !== playbackToken) return;
 				if (!lastTime) {
 					lastTime = now;
 				} else if (now - lastTime >= 41.667) {
@@ -1522,7 +1553,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				srcVideo.currentTime = startTime;
 			}
 			const onVideoFrame = () => {
-				if (!isPlaying || !srcVideo || srcVideo.paused) return;
+				videoFrameCallbackId = null;
+				if (!isPlaying || myPlaybackToken !== playbackToken || !srcVideo || srcVideo.paused) return;
 				const curTime = srcVideo.currentTime;
 				const relIdx = Math.max(0, Math.min(TEST_WINDOW_FRAMES - 1, Math.round((curTime - startTime) * 24)));
 				syncTimelineUI(relIdx);
@@ -1537,13 +1569,13 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 					}
 				}
 				if ('requestVideoFrameCallback' in srcVideo) {
-					(srcVideo as any).requestVideoFrameCallback(onVideoFrame);
+					videoFrameCallbackId = (srcVideo as any).requestVideoFrameCallback(onVideoFrame);
 				} else {
 					playbackRaf = requestAnimationFrame(onVideoFrame);
 				}
 			};
 			if ('requestVideoFrameCallback' in srcVideo) {
-				(srcVideo as any).requestVideoFrameCallback(onVideoFrame);
+				videoFrameCallbackId = (srcVideo as any).requestVideoFrameCallback(onVideoFrame);
 			} else {
 				playbackRaf = requestAnimationFrame(onVideoFrame);
 			}
@@ -1552,10 +1584,15 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	}
 
 	function stopPlayback() {
+		playbackToken++;
 		isPlaying = false;
 		if (playbackRaf !== null) {
 			cancelAnimationFrame(playbackRaf);
 			playbackRaf = null;
+		}
+		if (videoFrameCallbackId !== null && srcVideo && typeof (srcVideo as any).cancelVideoFrameCallback === 'function') {
+			try { (srcVideo as any).cancelVideoFrameCallback(videoFrameCallbackId); } catch {}
+			videoFrameCallbackId = null;
 		}
 		if (srcVideo && !srcVideo.paused) srcVideo.pause();
 		iconPlay?.classList.remove('hidden');
@@ -2084,6 +2121,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				if ('transferToImageBitmap' in decOffCanvas && decOffCtx) {
 					try {
 						decOffCtx.drawImage(videoFrame, 0, 0, width, height);
+						decodedBitmaps[fIdx]?.close();
 						decodedBitmaps[fIdx] = (decOffCanvas as any).transferToImageBitmap();
 					} finally {
 						videoFrame.close();
@@ -2092,6 +2130,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 					// Keep VideoFrame owned by async createImageBitmap to avoid shared-canvas overwrite race on Safari
 					const p = createImageBitmap(videoFrame, { resizeWidth: width, resizeHeight: height })
 						.then((bmp) => {
+							decodedBitmaps[fIdx]?.close();
 							decodedBitmaps[fIdx] = bmp;
 						})
 						.catch(() => {})
@@ -2319,7 +2358,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				statusText.textContent = `Extracting ${selectedScene.toUpperCase()} reference frames...`;
 				statusText.style.color = '';
 			}
-			const frames = await ensureSourceFrames(isHighRes, width, height);
+			const frames = await ensureSourceFrames(isHighRes, width, height, runId);
 			if (!isRunning || runId !== activeRunId) return;
 
 			srcVideo?.classList.add('hidden');
@@ -2436,7 +2475,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			decodedSceneLoaded = selectedPipeline === 'encode' ? '' : runScene;
 			currentFrameIdx = 0;
 			if (selectedPipeline !== 'encode') {
-				computeAllQualityMetrics(totalFrames, width, height, runId, runScene, runStartFrame);
+				void computeAllQualityMetrics(totalFrames, width, height, runId, runScene, runStartFrame).catch(() => {});
 			}
 			drawGopSparkline();
 			syncTimelineUI(0);
@@ -2482,8 +2521,9 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			const modal = document.getElementById('codec-applet-modal');
 			if (!modal || modal.classList.contains('hidden')) return;
 
-			if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+			if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
 			if (e.code === 'Space') {
+				if (e.target instanceof HTMLElement && e.target.closest('button, a, [role="button"]')) return;
 				e.preventDefault();
 				togglePlayback();
 			} else if (e.code === 'ArrowLeft') {

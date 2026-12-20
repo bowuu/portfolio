@@ -142,6 +142,7 @@ const defaultModel = manifest[0];
 
 <script>
 	import type * as ThreeTypes from 'three';
+	import { computeMeshVolumeMetrics, decodeBcadBinary } from '../lib/cadMeshCore.mjs';
 
 	interface ModelMeta {
 		id: string;
@@ -150,10 +151,21 @@ const defaultModel = manifest[0];
 		category: string;
 		desc: string;
 		dimensions: string;
-		jsonFile: string;
+		binFile: string;
 		stepFile: string;
 		triangles: number;
 		vertices: number;
+		meshVolCm3?: number;
+		plasticVolCm3?: number;
+	}
+
+	interface CachedModelEntry {
+		id: string;
+		desc: string;
+		bbox: { width: number; height: number; depth: number };
+		meshVolCm3: number;
+		plasticVolCm3: number;
+		geometry: ThreeTypes.BufferGeometry;
 	}
 
 	interface MeshPayload {
@@ -199,7 +211,7 @@ const defaultModel = manifest[0];
 		let triggerCentrifugeExternal: ((active?: boolean) => void) | null = null;
 		let toggleGridExternal: (() => void) | null = null;
 		let toggleSlicerExternal: ((layerPct?: number) => void) | null = null;
-		let pendingAction: (() => void) | null = null;
+		let pendingActions: Array<() => void> = [];
 
 		const earlySelectEl = document.getElementById('cad-model-select') as HTMLSelectElement | null;
 		earlySelectEl?.addEventListener('change', () => {
@@ -226,7 +238,7 @@ const defaultModel = manifest[0];
 
 		(window as any).__triggerCadCentrifuge = (active?: boolean) => {
 			if (!isViewerInitialized) {
-				pendingAction = () => triggerCentrifugeExternal?.(active);
+				pendingActions.push(() => triggerCentrifugeExternal?.(active));
 				startCadScene();
 				return;
 			}
@@ -234,7 +246,7 @@ const defaultModel = manifest[0];
 		};
 		(window as any).__toggleCadGrid = () => {
 			if (!isViewerInitialized) {
-				pendingAction = () => toggleGridExternal?.();
+				pendingActions.push(() => toggleGridExternal?.());
 				startCadScene();
 				return;
 			}
@@ -242,7 +254,7 @@ const defaultModel = manifest[0];
 		};
 		(window as any).__toggleCadSlicer = (layerPct?: number) => {
 			if (!isViewerInitialized) {
-				pendingAction = () => toggleSlicerExternal?.(layerPct);
+				pendingActions.push(() => toggleSlicerExternal?.(layerPct));
 				startCadScene();
 				return;
 			}
@@ -328,6 +340,22 @@ const defaultModel = manifest[0];
 				() => {
 					sceneCleanup?.();
 					isViewerInitialized = false;
+					// Reset toggle buttons & HUDs to match the freshly recreated scene defaults
+					document.getElementById('cad-slicer-btn')?.classList.remove('active-slicer');
+					document.getElementById('cad-slicer-btn')?.setAttribute('aria-pressed', 'false');
+					document.getElementById('cad-slicer-hud')?.classList.add('hidden');
+					document.getElementById('cad-centrifuge-btn')?.classList.remove('active-centrifuge');
+					document.getElementById('cad-centrifuge-btn')?.setAttribute('aria-pressed', 'false');
+					document.getElementById('cad-centrifuge-hud')?.classList.add('hidden');
+					document.getElementById('cad-grid-btn')?.classList.add('active');
+					document.getElementById('cad-grid-btn')?.setAttribute('aria-pressed', 'true');
+					document.getElementById('cad-wireframe-btn')?.classList.remove('active');
+					document.getElementById('cad-wireframe-btn')?.setAttribute('aria-pressed', 'false');
+					document.querySelectorAll('.color-dot').forEach((d) => {
+						const isDefault = d.getAttribute('data-color') === '#ea580c';
+						d.classList.toggle('active', isDefault);
+						d.setAttribute('aria-pressed', String(isDefault));
+					});
 					startCadScene();
 				},
 				{ signal }
@@ -357,7 +385,7 @@ const defaultModel = manifest[0];
 			const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
 			function getGridColors(dark: boolean) {
 				return {
-					primary: dark ? 0x64748b : 0x64748b,
+					primary: 0x64748b,
 					secondary: dark ? 0x384556 : 0xb8c4d4,
 				};
 			}
@@ -381,7 +409,9 @@ const defaultModel = manifest[0];
 				grid.position.y = prevY;
 				grid.visible = prevVis;
 				scene.add(grid);
-				renderer.render(scene, camera);
+				if (isViewerVisible && !isPausedByEasterEgg) {
+					renderer.render(scene, camera);
+				}
 			}
 
 			const cadThemeObserver = new MutationObserver((mutations) => {
@@ -420,19 +450,29 @@ const defaultModel = manifest[0];
 			});
 
 			let currentMeshObj: ThreeTypes.Mesh | null = null;
-			const geometryCache: Record<string, { data: MeshPayload; geometry: ThreeTypes.BufferGeometry }> = {};
+			const geometryCache: Record<string, CachedModelEntry> = {};
 			const manifestMap: Record<string, ModelMeta> = {};
 
-			function buildGeometryFromPayload(data: MeshPayload): ThreeTypes.BufferGeometry {
+			function buildGeometryFromArrays(
+				positions: ArrayLike<number>,
+				normals: ArrayLike<number> | null,
+				indices: ArrayLike<number>
+			): ThreeTypes.BufferGeometry {
 				const geometry = new THREE.BufferGeometry();
-				geometry.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
-				if (data.normals && data.normals.length) {
+				const posArr = positions instanceof Float32Array ? positions : new Float32Array(positions);
+				geometry.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+				if (normals && normals.length) {
 					// Preserve authentic CAD NURBS/STEP normals
-					geometry.setAttribute('normal', new THREE.Float32BufferAttribute(data.normals, 3));
+					const normArr = normals instanceof Float32Array ? normals : new Float32Array(normals);
+					geometry.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
 				} else {
 					geometry.computeVertexNormals();
 				}
-				geometry.setIndex(data.indices);
+				if (indices instanceof Uint16Array || indices instanceof Uint32Array) {
+					geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+				} else {
+					geometry.setIndex(Array.from(indices));
+				}
 				geometry.computeBoundingBox();
 				return geometry;
 			}
@@ -493,7 +533,7 @@ const defaultModel = manifest[0];
 				slicePlane.constant = currentY;
 				toolpathGroup.position.y = currentY;
 
-				const currentLayer = Math.max(1, Math.round(activeTotalLayers * pct));
+				const currentLayer = Math.round(activeTotalLayers * pct);
 				const currentMm = (activeModelHeightMm * pct).toFixed(1);
 
 				// PETG mass (~1.27 g/cm³) from actual mesh shell (6 walls) + 20% crosshatch infill volume
@@ -618,13 +658,13 @@ const defaultModel = manifest[0];
 				const width = container!.clientWidth;
 				const height = container!.clientHeight;
 				if (width <= 0 || height <= 0) return;
+				renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 				camera.aspect = width / height;
 				camera.updateProjectionMatrix();
 				renderer.setSize(width, height, false);
 				renderer.render(scene, camera);
 			}
 			resize();
-			window.addEventListener('resize', resize, { signal });
 
 			let cadResizeRaf = 0;
 			const resizeObserver = new ResizeObserver(() => {
@@ -641,55 +681,6 @@ const defaultModel = manifest[0];
 				requestAnimationFrame(resize);
 			}, { signal });
 
-			/**
-			 * Computes actual solid mesh volume (cm³) via signed tetrahedron integration and
-			 * estimates extruded plastic volume (cm³) assuming 6 perimeter walls + 20% crosshatch infill.
-			 */
-			function computeMeshMetrics(
-				positions: number[],
-				indices: number[],
-				scaleToMm: number,
-				fallbackBboxCm3: number
-			): { meshVolCm3: number; plasticVolCm3: number } {
-				if (!positions.length || !indices.length || scaleToMm <= 0) {
-					return { meshVolCm3: 0, plasticVolCm3: fallbackBboxCm3 * 0.25 };
-				}
-				let signedVol = 0;
-				let surfArea = 0;
-				for (let i = 0; i < indices.length; i += 3) {
-					const a = indices[i] * 3;
-					const b = indices[i + 1] * 3;
-					const c = indices[i + 2] * 3;
-					const ax = positions[a], ay = positions[a + 1], az = positions[a + 2];
-					const bx = positions[b], by = positions[b + 1], bz = positions[b + 2];
-					const cx = positions[c], cy = positions[c + 1], cz = positions[c + 2];
-
-					signedVol += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6;
-
-					const ux = bx - ax, uy = by - ay, uz = bz - az;
-					const vx = cx - ax, vy = cy - ay, vz = cz - az;
-					const nx = uy * vz - uz * vy;
-					const ny = uz * vx - ux * vz;
-					const nz = ux * vy - uy * vx;
-					surfArea += 0.5 * Math.sqrt(nx * nx + ny * ny + nz * nz);
-				}
-
-				const meshVolCm3 = (Math.abs(signedVol) * Math.pow(scaleToMm, 3)) / 1000;
-				const meshAreaCm2 = (surfArea * Math.pow(scaleToMm, 2)) / 100;
-				if (meshVolCm3 <= 0.01) {
-					return { meshVolCm3: 0, plasticVolCm3: fallbackBboxCm3 * 0.25 };
-				}
-
-				// 6 walls (~2.52mm @ 0.42mm line width) & top/bottom layers (~1.2mm) -> ~2.1mm avg shell
-				const avgShellCm = 0.21;
-				const shellVolCm3 = meshVolCm3 * (1 - Math.exp(-(meshAreaCm2 * avgShellCm) / meshVolCm3));
-				const infillVolCm3 = 0.20 * (meshVolCm3 - shellVolCm3);
-				return {
-					meshVolCm3,
-					plasticVolCm3: Math.max(0.5, shellVolCm3 + infillVolCm3),
-				};
-			}
-
 			function formatVolumeCm3(volCm3: number): string {
 				if (volCm3 <= 0.01) return '— cm³';
 				if (volCm3 < 1) return `${volCm3.toFixed(2)} cm³`;
@@ -698,7 +689,6 @@ const defaultModel = manifest[0];
 			}
 
 			function updateBoundsFromOrientation(
-				data: MeshPayload,
 				geometry: ThreeTypes.BufferGeometry,
 				zUp: boolean,
 				w: number,
@@ -727,55 +717,39 @@ const defaultModel = manifest[0];
 				if (slicerActive) updateSlicer();
 			}
 
-			function applyModelData(data: MeshPayload, geometry: ThreeTypes.BufferGeometry, meta?: ModelMeta) {
+			function applyModelData(entry: CachedModelEntry, meta?: ModelMeta) {
 				if (currentMeshObj) {
 					modelGroup.remove(currentMeshObj);
 					currentMeshObj = null;
 				}
 
-				activeModelId = data.id;
-				currentMeshObj = new THREE.Mesh(geometry, material);
+				activeModelId = entry.id;
+				currentMeshObj = new THREE.Mesh(entry.geometry, material);
 				modelGroup.add(currentMeshObj);
 
-				const w = data.bbox?.width || (meta ? parseInt(meta.dimensions.split('x')[0]) : 0);
-				const h = data.bbox?.height || (meta ? parseInt(meta.dimensions.split('x')[1]) : 0);
-				const d = data.bbox?.depth || (meta ? parseInt(meta.dimensions.split('x')[2]) : 0);
-				const bboxVolumeCm3 = Math.max(1, (w * h * d) / 1000);
-				const uploadedEntry = uploadedPayloads[data.id];
+				const w = entry.bbox.width || (meta ? parseInt(meta.dimensions.split('x')[0]) : 0);
+				const h = entry.bbox.height || (meta ? parseInt(meta.dimensions.split('x')[1]) : 0);
+				const d = entry.bbox.depth || (meta ? parseInt(meta.dimensions.split('x')[2]) : 0);
+				const uploadedEntry = uploadedPayloads[entry.id];
 				const isZUp = uploadedEntry ? uploadedEntry.zUp : false;
 
-				let meshVolCm3 = 0;
-				if (geometry.boundingBox) {
-					const spanX = geometry.boundingBox.max.x - geometry.boundingBox.min.x;
-					const spanY = geometry.boundingBox.max.y - geometry.boundingBox.min.y;
-					const spanZ = geometry.boundingBox.max.z - geometry.boundingBox.min.z;
-					const maxSpan = Math.max(spanX, spanY, spanZ, 0.001);
-					const maxDimMm = Math.max(w, h, d, 1);
-
-					const metrics = computeMeshMetrics(
-						data.positions,
-						data.indices,
-						maxDimMm / maxSpan,
-						bboxVolumeCm3
-					);
-					meshVolCm3 = metrics.meshVolCm3;
-					activePlasticVolumeCm3 = metrics.plasticVolCm3;
-					updateBoundsFromOrientation(data, geometry, isZUp, w, h, d);
+				activePlasticVolumeCm3 = entry.plasticVolCm3;
+				if (entry.geometry.boundingBox) {
+					updateBoundsFromOrientation(entry.geometry, isZUp, w, h, d);
 				} else {
 					modelGroup.rotation.x = 0;
-					activePlasticVolumeCm3 = bboxVolumeCm3 * 0.25;
 				}
 
 				activeModelRadiusM = Math.max(w, d) > 0 ? Math.max(w, d) / 2 / 1000 : 0.05;
 				if (specDimEl) specDimEl.textContent = `${w} x ${h} x ${d} mm`;
-				if (specVolEl) specVolEl.textContent = formatVolumeCm3(meshVolCm3);
-				const desc = meta?.desc || data.desc;
+				if (specVolEl) specVolEl.textContent = formatVolumeCm3(entry.meshVolCm3);
+				const desc = meta?.desc || entry.desc;
 				if (descTextEl && desc) {
 					descTextEl.textContent = desc;
 					descTextEl.setAttribute('title', desc);
 				}
 
-				const activeMeta = meta || manifestMap[data.id];
+				const activeMeta = meta || manifestMap[entry.id];
 				if (uploadedEntry) {
 					downloadBtn?.classList.add('hidden');
 					if (orientBtn) {
@@ -801,6 +775,40 @@ const defaultModel = manifest[0];
 				startAnimationLoop?.();
 			}
 
+			function buildCachedEntry(
+				id: string,
+				desc: string,
+				bbox: { width: number; height: number; depth: number },
+				geometry: ThreeTypes.BufferGeometry,
+				positions: ArrayLike<number>,
+				indices: ArrayLike<number>,
+				precomputedMeshVol?: number,
+				precomputedPlasticVol?: number
+			): CachedModelEntry {
+				const fallbackBboxCm3 = Math.max(1, (bbox.width * bbox.height * bbox.depth) / 1000);
+				let meshVolCm3 = precomputedMeshVol ?? 0;
+				let plasticVolCm3 = precomputedPlasticVol ?? fallbackBboxCm3 * 0.25;
+				if (
+					(precomputedMeshVol === undefined || precomputedPlasticVol === undefined) &&
+					geometry.boundingBox
+				) {
+					const spanX = geometry.boundingBox.max.x - geometry.boundingBox.min.x;
+					const spanY = geometry.boundingBox.max.y - geometry.boundingBox.min.y;
+					const spanZ = geometry.boundingBox.max.z - geometry.boundingBox.min.z;
+					const maxSpan = Math.max(spanX, spanY, spanZ, 0.001);
+					const maxDimMm = Math.max(bbox.width, bbox.height, bbox.depth, 1);
+					const metrics = computeMeshVolumeMetrics(
+						positions,
+						indices,
+						maxDimMm / maxSpan,
+						fallbackBboxCm3
+					);
+					meshVolCm3 = metrics.meshVolCm3;
+					plasticVolCm3 = metrics.plasticVolCm3;
+				}
+				return { id, desc, bbox, meshVolCm3, plasticVolCm3, geometry };
+			}
+
 			async function loadModel(id: string) {
 				const seq = ++activeLoadSeq;
 				if (activeLoadController) activeLoadController.abort();
@@ -811,8 +819,7 @@ const defaultModel = manifest[0];
 				let hadError = false;
 
 				if (geometryCache[id]) {
-					const cached = geometryCache[id];
-					applyModelData(cached.data, cached.geometry, meta);
+					applyModelData(geometryCache[id], meta);
 					loadingDismissBtn?.classList.add('hidden');
 					if (loadingOverlay) loadingOverlay.classList.add('hidden');
 					return;
@@ -820,9 +827,17 @@ const defaultModel = manifest[0];
 
 				const uploaded = uploadedPayloads[id];
 				if (uploaded) {
-					const geometry = buildGeometryFromPayload(uploaded.data);
-					geometryCache[id] = { data: uploaded.data, geometry };
-					applyModelData(uploaded.data, geometry, meta);
+					const geometry = buildGeometryFromArrays(uploaded.data.positions, uploaded.data.normals, uploaded.data.indices);
+					const entry = buildCachedEntry(
+						uploaded.data.id,
+						uploaded.data.desc,
+						uploaded.data.bbox,
+						geometry,
+						uploaded.data.positions,
+						uploaded.data.indices
+					);
+					geometryCache[id] = entry;
+					applyModelData(entry, meta);
 					loadingDismissBtn?.classList.add('hidden');
 					if (loadingOverlay) loadingOverlay.classList.add('hidden');
 					return;
@@ -836,16 +851,27 @@ const defaultModel = manifest[0];
 				activeLoadController = fetchCtrl;
 
 				try {
-					const jsonUrl = meta ? meta.jsonFile : `/models/${id}.json`;
-					const res = await fetch(jsonUrl, { signal: fetchCtrl.signal });
+					const binUrl = meta ? meta.binFile : `/models/${id}.bin`;
+					const res = await fetch(binUrl, { signal: fetchCtrl.signal });
 					if (seq !== activeLoadSeq) return;
 					if (!res.ok) throw new Error(`HTTP ${res.status}`);
-					const data: MeshPayload = await res.json();
+					const buffer = await res.arrayBuffer();
 					if (seq !== activeLoadSeq) return;
-					const geometry = buildGeometryFromPayload(data);
+					const decoded = decodeBcadBinary(buffer);
+					const geometry = buildGeometryFromArrays(decoded.positions, decoded.normals, decoded.indices);
+					const entry = buildCachedEntry(
+						id,
+						meta?.desc || '',
+						decoded.bbox,
+						geometry,
+						decoded.positions,
+						decoded.indices,
+						meta?.meshVolCm3,
+						meta?.plasticVolCm3
+					);
 
-					geometryCache[id] = { data, geometry };
-					applyModelData(data, geometry, meta);
+					geometryCache[id] = entry;
+					applyModelData(entry, meta);
 				} catch (err: any) {
 					if (err?.name !== 'AbortError') {
 						hadError = true;
@@ -917,6 +943,7 @@ const defaultModel = manifest[0];
 
 			async function handleCadFileUpload(file: File) {
 				const seq = ++activeLoadSeq;
+				activeLoadController?.abort();
 				const loadingSpinner = document.getElementById('cad-loading-spinner');
 				const loadingText = document.getElementById('cad-loading-text');
 				const loadingDismissBtn = document.getElementById('cad-loading-dismiss');
@@ -930,10 +957,18 @@ const defaultModel = manifest[0];
 					const payload = await convertCadFileToJson(file);
 					if (seq !== activeLoadSeq) return;
 
-					const geometry = buildGeometryFromPayload(payload);
+					const geometry = buildGeometryFromArrays(payload.positions, payload.normals, payload.indices);
+					const entry = buildCachedEntry(
+						payload.id,
+						payload.desc,
+						payload.bbox,
+						geometry,
+						payload.positions,
+						payload.indices
+					);
 
 					uploadedPayloads[payload.id] = { data: payload, zUp: false };
-					geometryCache[payload.id] = { data: payload, geometry };
+					geometryCache[payload.id] = entry;
 
 					if (selectEl) {
 						let group = document.getElementById('cad-uploaded-group') as HTMLOptGroupElement | null;
@@ -950,7 +985,7 @@ const defaultModel = manifest[0];
 						selectEl.value = payload.id;
 					}
 
-					applyModelData(payload, geometry);
+					applyModelData(entry);
 					if (loadingOverlay) loadingOverlay.classList.add('hidden');
 				} catch (err: any) {
 					console.error('CAD upload conversion error:', err);
@@ -990,7 +1025,7 @@ const defaultModel = manifest[0];
 					orientBtn.classList.toggle('active', entry.zUp);
 					orientBtn.setAttribute('aria-pressed', String(entry.zUp));
 					const { width, height, depth } = entry.data.bbox;
-					updateBoundsFromOrientation(entry.data, cached.geometry, entry.zUp, width, height, depth);
+					updateBoundsFromOrientation(cached.geometry, entry.zUp, width, height, depth);
 					controls.update();
 					renderer.render(scene, camera);
 				}, { signal });
@@ -1157,10 +1192,10 @@ const defaultModel = manifest[0];
 				}
 			}
 
-			if (pendingAction) {
-				const fn = pendingAction;
-				pendingAction = null;
-				fn();
+			if (pendingActions.length > 0) {
+				const queued = pendingActions;
+				pendingActions = [];
+				queued.forEach((fn) => fn());
 			}
 
 			sceneCleanup = () => {

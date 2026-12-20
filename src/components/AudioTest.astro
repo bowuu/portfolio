@@ -711,12 +711,16 @@
 			}
 		}
 
+		let micRequestToken = 0;
+		const noiseBufferCache = new Map<string, AudioBuffer>();
+
 		// Microphone and Visualizer Audio Source Management (Mic | Sim | Both)
 		async function enableMicrophone(): Promise<boolean> {
 			const ctx = getAudioContext();
 			if (micStream && micSourceNode) {
 				return true;
 			}
+			const myMicToken = ++micRequestToken;
 			try {
 				if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
 					if (heroHudMain && heroHudSub) {
@@ -732,6 +736,10 @@
 						autoGainControl: false,
 					},
 				});
+				if (myMicToken !== micRequestToken) {
+					stream.getTracks().forEach((t) => t.stop());
+					return false;
+				}
 				micStream = stream;
 				micSourceNode = ctx.createMediaStreamSource(stream);
 				if (micVisualizerGain) {
@@ -739,6 +747,7 @@
 				}
 				return true;
 			} catch (err: any) {
+				if (myMicToken !== micRequestToken) return false;
 				console.warn('Microphone access denied or error:', err);
 				if (heroHudMain && heroHudSub) {
 					heroHudMain.textContent = 'Mic Blocked';
@@ -749,6 +758,7 @@
 		}
 
 		function stopMicrophone() {
+			micRequestToken++;
 			if (micStream) {
 				micStream.getTracks().forEach((t) => t.stop());
 				micStream = null;
@@ -1106,16 +1116,16 @@
 			updateHudOverlay();
 			ensureVisualizerRunning();
 
-			const sweepStart = performance.now();
+			const sweepStartCtxTime = ctx.currentTime;
 			function updateSweepProgress() {
 				if (!isSweeping) return;
-				const elapsed = (performance.now() - sweepStart) / 1000;
+				const elapsed = Math.max(0, ctx.currentTime - sweepStartCtxTime);
 				if (elapsed >= 10) {
 					stopAllAudio();
 					updateFrequencyUI(preSweepHz, true);
 					return;
 				}
-				// Exponential frequency calculation
+				// Exponential frequency calculation synced to AudioContext clock
 				const sweepHz = 20 * Math.pow(maxSweepHz / 20, elapsed / 10);
 				updateFrequencyUI(sweepHz, true);
 
@@ -1134,50 +1144,55 @@
 			activeMode = 'noise';
 			spectrumDecayFactor = 1.0;
 
-			const bufferSize = ctx.sampleRate * 2;
-			const noiseBuffer = ctx.createBuffer(2, bufferSize, ctx.sampleRate);
-			const outL = noiseBuffer.getChannelData(0);
-			const outR = noiseBuffer.getChannelData(1);
+			const cacheKey = `${activeNoiseType}:${ctx.sampleRate}`;
+			let noiseBuffer = noiseBufferCache.get(cacheKey);
+			if (!noiseBuffer) {
+				const bufferSize = ctx.sampleRate * 2;
+				noiseBuffer = ctx.createBuffer(2, bufferSize, ctx.sampleRate);
+				const outL = noiseBuffer.getChannelData(0);
+				const outR = noiseBuffer.getChannelData(1);
 
-			if (activeNoiseType === 'white') {
-				for (let i = 0; i < bufferSize; i++) {
-					outL[i] = (Math.random() * 2 - 1) * 0.45;
-					outR[i] = (Math.random() * 2 - 1) * 0.45;
+				if (activeNoiseType === 'white') {
+					for (let i = 0; i < bufferSize; i++) {
+						outL[i] = (Math.random() * 2 - 1) * 0.45;
+						outR[i] = (Math.random() * 2 - 1) * 0.45;
+					}
+				} else {
+					// Pink noise: Paul Kellet 6-pole IIR filter algorithm (-3 dB/oct)
+					let b0L = 0, b1L = 0, b2L = 0, b3L = 0, b4L = 0, b5L = 0, b6L = 0;
+					let b0R = 0, b1R = 0, b2R = 0, b3R = 0, b4R = 0, b5R = 0, b6R = 0;
+					for (let i = 0; i < bufferSize; i++) {
+						const whiteL = Math.random() * 2 - 1;
+						b0L = 0.99886 * b0L + whiteL * 0.0555179;
+						b1L = 0.99332 * b1L + whiteL * 0.0750759;
+						b2L = 0.96900 * b2L + whiteL * 0.1538520;
+						b3L = 0.86650 * b3L + whiteL * 0.3104856;
+						b4L = 0.55000 * b4L + whiteL * 0.5329522;
+						b5L = -0.7616 * b5L - whiteL * 0.0168980;
+						outL[i] = (b0L + b1L + b2L + b3L + b4L + b5L + b6L + whiteL * 0.5362) * 0.07;
+						b6L = whiteL * 0.115926;
+
+						const whiteR = Math.random() * 2 - 1;
+						b0R = 0.99886 * b0R + whiteR * 0.0555179;
+						b1R = 0.99332 * b1R + whiteR * 0.0750759;
+						b2R = 0.96900 * b2R + whiteR * 0.1538520;
+						b3R = 0.86650 * b3R + whiteR * 0.3104856;
+						b4R = 0.55000 * b4R + whiteR * 0.5329522;
+						b5R = -0.7616 * b5R - whiteR * 0.0168980;
+						outR[i] = (b0R + b1R + b2R + b3R + b4R + b5R + b6R + whiteR * 0.5362) * 0.07;
+						b6R = whiteR * 0.115926;
+					}
 				}
-			} else {
-				// Pink noise: Paul Kellet 6-pole IIR filter algorithm (-3 dB/oct)
-				let b0L = 0, b1L = 0, b2L = 0, b3L = 0, b4L = 0, b5L = 0, b6L = 0;
-				let b0R = 0, b1R = 0, b2R = 0, b3R = 0, b4R = 0, b5R = 0, b6R = 0;
-				for (let i = 0; i < bufferSize; i++) {
-					const whiteL = Math.random() * 2 - 1;
-					b0L = 0.99886 * b0L + whiteL * 0.0555179;
-					b1L = 0.99332 * b1L + whiteL * 0.0750759;
-					b2L = 0.96900 * b2L + whiteL * 0.1538520;
-					b3L = 0.86650 * b3L + whiteL * 0.3104856;
-					b4L = 0.55000 * b4L + whiteL * 0.5329522;
-					b5L = -0.7616 * b5L - whiteL * 0.0168980;
-					outL[i] = (b0L + b1L + b2L + b3L + b4L + b5L + b6L + whiteL * 0.5362) * 0.07;
-					b6L = whiteL * 0.115926;
 
-					const whiteR = Math.random() * 2 - 1;
-					b0R = 0.99886 * b0R + whiteR * 0.0555179;
-					b1R = 0.99332 * b1R + whiteR * 0.0750759;
-					b2R = 0.96900 * b2R + whiteR * 0.1538520;
-					b3R = 0.86650 * b3R + whiteR * 0.3104856;
-					b4R = 0.55000 * b4R + whiteR * 0.5329522;
-					b5R = -0.7616 * b5R - whiteR * 0.0168980;
-					outR[i] = (b0R + b1R + b2R + b3R + b4R + b5R + b6R + whiteR * 0.5362) * 0.07;
-					b6R = whiteR * 0.115926;
+				// Crossfade loop boundary (128 samples) to prevent periodic 2s seam click
+				const fadeSamples = Math.min(128, Math.floor(bufferSize / 8));
+				for (let i = 0; i < fadeSamples; i++) {
+					const t = i / fadeSamples;
+					const endIdx = bufferSize - fadeSamples + i;
+					outL[i] = outL[i] * t + outL[endIdx] * (1 - t);
+					outR[i] = outR[i] * t + outR[endIdx] * (1 - t);
 				}
-			}
-
-			// Crossfade loop boundary (128 samples) to prevent periodic 2s seam click
-			const fadeSamples = Math.min(128, Math.floor(bufferSize / 8));
-			for (let i = 0; i < fadeSamples; i++) {
-				const t = i / fadeSamples;
-				const endIdx = bufferSize - fadeSamples + i;
-				outL[i] = outL[i] * t + outL[endIdx] * (1 - t);
-				outR[i] = outR[i] * t + outR[endIdx] * (1 - t);
+				noiseBufferCache.set(cacheKey, noiseBuffer);
 			}
 
 			const env = ctx.createGain();
@@ -1243,17 +1258,20 @@
 				if (buf) {
 					const source = c.createBufferSource();
 					source.buffer = buf;
+					const loopNodes: AudioNode[] = [source, merger];
 
 					if (mode === 'left') {
 						const g = c.createGain();
 						g.gain.setValueAtTime(1.0, c.currentTime);
 						source.connect(g);
 						g.connect(merger, 0, 0);
+						loopNodes.push(g);
 					} else if (mode === 'right') {
 						const g = c.createGain();
 						g.gain.setValueAtTime(1.0, c.currentTime);
 						source.connect(g);
 						g.connect(merger, 0, 1);
+						loopNodes.push(g);
 					} else if (mode === 'inphase') {
 						const leftG = c.createGain();
 						const rightG = c.createGain();
@@ -1263,6 +1281,7 @@
 						source.connect(rightG);
 						leftG.connect(merger, 0, 0);
 						rightG.connect(merger, 0, 1);
+						loopNodes.push(leftG, rightG);
 					} else if (mode === 'outphase') {
 						const leftG = c.createGain();
 						const rightG = c.createGain();
@@ -1272,6 +1291,7 @@
 						source.connect(rightG);
 						leftG.connect(merger, 0, 0);
 						rightG.connect(merger, 0, 1);
+						loopNodes.push(leftG, rightG);
 					}
 
 					merger.connect(sessionEnv);
@@ -1279,6 +1299,9 @@
 					currentSourceNode = source;
 
 					source.onended = () => {
+						for (const n of loopNodes) {
+							try { n.disconnect(); } catch (_) {}
+						}
 						if (myToken === playToken && activeMode === mode) {
 							playVoiceClip();
 						}
@@ -2159,7 +2182,6 @@
 			}
 		}
 		resizeCanvases();
-		window.addEventListener('resize', resizeCanvases, { passive: true });
 
 		const heroBox = document.getElementById('hero-canvas-box');
 		if (heroBox && window.ResizeObserver) {
@@ -2172,6 +2194,8 @@
 				});
 			});
 			ro.observe(heroBox);
+		} else {
+			window.addEventListener('resize', resizeCanvases, { passive: true });
 		}
 
 		// 0% CPU consumption when off-screen, collapsed, or idle

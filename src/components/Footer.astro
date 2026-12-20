@@ -126,7 +126,13 @@ const commitUrl = commitHash ? `https://github.com/bowuu/portfolio/commit/${comm
 		let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
 		function triggerIncrement() {
 			if (triggered) return;
-			if (document.visibilityState !== 'visible') return;
+			if (document.visibilityState !== 'visible') {
+				if (fallbackTimer) {
+					clearTimeout(fallbackTimer);
+					fallbackTimer = null;
+				}
+				return;
+			}
 			triggered = true;
 			if (fallbackTimer) {
 				clearTimeout(fallbackTimer);

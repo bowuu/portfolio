@@ -245,31 +245,31 @@
 			for (let i = 0; i < totalProbes; i++) {
 				if (runSignal.aborted) break;
 				const t0 = performance.now();
+				const ctrl = new AbortController();
+				const onCancel = () => ctrl.abort();
+				runSignal.addEventListener('abort', onCancel, { once: true });
+				const timeout = setTimeout(() => ctrl.abort(), 1200);
 				try {
-					const ctrl = new AbortController();
-					const onCancel = () => ctrl.abort();
-					runSignal.addEventListener('abort', onCancel, { once: true });
-					const timeout = setTimeout(() => ctrl.abort(), 1200);
 					const res = await fetch(`${pingEndpoint}?_p=${i}_${Date.now()}`, {
 						signal: ctrl.signal,
 						cache: 'no-store',
 					});
-					runSignal.removeEventListener('abort', onCancel);
 					if (res.ok) {
 						if (pingEndpoint === '/cdn-cgi/trace') {
 							await res.text();
 						}
-						clearTimeout(timeout);
 						const rtt = performance.now() - t0;
 						pings.push(rtt);
 						if (pingEl) pingEl.textContent = Math.round(rtt).toString();
 					} else {
-						clearTimeout(timeout);
 						failed++;
 					}
 				} catch (_) {
 					if (runSignal.aborted) break;
 					failed++;
+				} finally {
+					clearTimeout(timeout);
+					runSignal.removeEventListener('abort', onCancel);
 				}
 
 				const currentLossRate = ((failed / (i + 1)) * 100).toFixed(0);
@@ -351,9 +351,9 @@
 				if (progressBar) progressBar.style.width = `${progressPct.toFixed(0)}%`;
 			}, 80);
 
-			// Background loaded ping probe loop during download
+			// Background loaded ping probe loop during download (at most 1 in-flight probe)
 			const downBloatInterval = setInterval(async () => {
-				if (isDownDone) return;
+				if (isDownDone || downBloatControllers.size >= 1) return;
 				const ctrl = new AbortController();
 				downBloatControllers.add(ctrl);
 				const timer = setTimeout(() => ctrl.abort(), 1200);
@@ -461,9 +461,13 @@
 			const upStreams = 4;
 			const maxUpChunkSize = 2 * 1024 * 1024; // 2MB max chunk
 			const upMaxBuf = new Uint8Array(maxUpChunkSize);
-			// Populate with non-zero pseudo-random pattern once to avoid proxy/tunnel zero-compression skew
-			for (let i = 0; i < upMaxBuf.length; i += 64) {
-				upMaxBuf[i] = (i * 131 + 17) & 0xff;
+			// Populate every byte with fast non-zero xorshift PRNG to prevent proxy/tunnel compression skew
+			let rng = 0x6d2b79f5;
+			for (let i = 0; i < upMaxBuf.length; i++) {
+				rng ^= rng << 13;
+				rng ^= rng >>> 17;
+				rng ^= rng << 5;
+				upMaxBuf[i] = rng & 0xff;
 			}
 			const upControllers = new Set<AbortController>();
 			const upBloatControllers = new Set<AbortController>();
@@ -491,9 +495,9 @@
 				if (progressBar) progressBar.style.width = `${progressPct.toFixed(0)}%`;
 			}, 80);
 
-			// Background loaded ping probe loop during upload
+			// Background loaded ping probe loop during upload (at most 1 in-flight probe)
 			const upBloatInterval = setInterval(async () => {
-				if (isUpDone) return;
+				if (isUpDone || upBloatControllers.size >= 1) return;
 				const ctrl = new AbortController();
 				upBloatControllers.add(ctrl);
 				const timer = setTimeout(() => ctrl.abort(), 1200);

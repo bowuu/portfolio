@@ -110,10 +110,15 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 	function ensureVfs() {
 		if (vfsMod) return Promise.resolve(vfsMod);
 		if (!vfsPromise) {
-			vfsPromise = import('../lib/vfs').then((mod) => {
-				vfsMod = mod;
-				return mod;
-			});
+			vfsPromise = import('../lib/vfs')
+				.then((mod) => {
+					vfsMod = mod;
+					return mod;
+				})
+				.catch((err) => {
+					vfsPromise = null;
+					throw err;
+				});
 		}
 		return vfsPromise;
 	}
@@ -353,7 +358,8 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 					(target.tagName === 'INPUT' ||
 						target.tagName === 'TEXTAREA' ||
 						target.tagName === 'SELECT' ||
-						target.isContentEditable)
+						target.isContentEditable ||
+						target.closest?.('[contenteditable="true"]'))
 			);
 			const kbEl = document.getElementById('keyboard-lab');
 			const kbRect = kbEl?.getBoundingClientRect();
@@ -1199,8 +1205,9 @@ Verified Profiles:
 						scrollToSection('cad-viewer');
 						const layerArg = parseInt(args[1], 10);
 						if (!isNaN(layerArg)) {
-							(window as any).__toggleCadSlicer?.(layerArg);
-							appendOutput(`<span class="term-cyan">&rarr; Set 3D CAD Slicer layer to ${layerArg}% (#cad-viewer).</span>`);
+							const clampedLayer = Math.max(0, Math.min(100, layerArg));
+							(window as any).__toggleCadSlicer?.(clampedLayer);
+							appendOutput(`<span class="term-cyan">&rarr; Set 3D CAD Slicer layer to ${clampedLayer}% (#cad-viewer).</span>`);
 						} else {
 							(window as any).__toggleCadSlicer?.();
 							appendOutput('<span class="term-cyan">&rarr; Toggled 3D CAD interactive layer slicer toolpath mode (#cad-viewer).</span>');
@@ -1352,15 +1359,28 @@ ${escapeHtml(cadList)}
 				}
 
 				case 'visitor':
-				case 'counter':
+				case 'counter': {
 					const counterEl = document.getElementById('visitor-count-val');
-					const currentCount = counterEl ? counterEl.textContent : 'active';
+					let currentCount = counterEl?.textContent?.trim() || '';
+					if (!currentCount || currentCount === '...') {
+						try {
+							const res = await fetch('/api/visitor-counter', { method: 'GET' });
+							if (res.ok) {
+								const data = (await res.json()) as { count?: number };
+								if (typeof data?.count === 'number') {
+									currentCount = data.count.toLocaleString();
+								}
+							}
+						} catch {}
+					}
+					if (!currentCount || currentCount === '...') currentCount = 'unavailable';
 					appendOutput(`
 <span class="term-head">Cloudflare D1 Engagement Counter:</span>
   Total Verified Visitors: <span class="term-hl">${escapeHtml(currentCount)}</span>
   Architecture: Edge-computed SHA-256 with volatile 30-day rotating epoch
   Privacy: Zero IP/UA persistence; hashes purged on epoch rollover.`);
 					break;
+				}
 
 				case 'whoami':
 					await ((window as any).__triggerTelemetryProbes?.() ?? Promise.resolve());
@@ -1611,6 +1631,7 @@ Hit any key to stop autoboot:  0
 				case 'wafer':
 					const isWaferGui = args.some(a => a === '-g' || a === '--gui' || a === '--map');
 					if (isWaferGui) {
+						await (window as any).__ensureEasterEggs?.();
 						if (typeof (window as any).__openWaferMap === 'function') {
 							closeTerminal();
 							(window as any).__openWaferMap();
@@ -1711,6 +1732,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 
 				case 'gravity':
 				case 'zerog':
+					await (window as any).__ensureEasterEggs?.();
 					if (typeof (window as any).__toggleZeroG === 'function') {
 						closeTerminal();
 						(window as any).__toggleZeroG();
@@ -1721,6 +1743,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'tilt':
+					await (window as any).__ensureEasterEggs?.();
 					if (typeof (window as any).__toggleTilt === 'function') {
 						closeTerminal();
 						(window as any).__toggleTilt();
@@ -1731,6 +1754,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'degauss':
+					await (window as any).__ensureEasterEggs?.();
 					if (typeof (window as any).__toggleDegauss === 'function') {
 						closeTerminal();
 						(window as any).__toggleDegauss();
@@ -1741,6 +1765,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'cyclone':
+					await (window as any).__ensureEasterEggs?.();
 					if (typeof (window as any).__toggleSphere === 'function') {
 						closeTerminal();
 						(window as any).__toggleSphere();
@@ -1751,6 +1776,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'dissolve':
+					await (window as any).__ensureEasterEggs?.();
 					if (typeof (window as any).__toggleQuantum === 'function') {
 						closeTerminal();
 						(window as any).__toggleQuantum();
@@ -1761,6 +1787,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'thermal':
+					await (window as any).__ensureEasterEggs?.();
 					if (typeof (window as any).__toggleThermal === 'function') {
 						closeTerminal();
 						(window as any).__toggleThermal();
@@ -1771,6 +1798,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'boop':
+					await (window as any).__ensureEasterEggs?.();
 					if (typeof (window as any).__boopDog === 'function') {
 						closeTerminal();
 						(window as any).__closeAllEasterEggs?.();
@@ -1782,6 +1810,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'multiplier':
+					await (window as any).__ensureEasterEggs?.();
 					if (typeof (window as any).__openMultiplier === 'function') {
 						closeTerminal();
 						(window as any).__openMultiplier();
@@ -1792,6 +1821,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'extras':
+					await (window as any).__ensureEasterEggs?.();
 					if (typeof (window as any).__toggleLabExtras === 'function') {
 						closeTerminal();
 						(window as any).__toggleLabExtras();
@@ -1872,11 +1902,11 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					let skipIdx = -1;
 					const nIdx = args.indexOf('-n');
 					if (nIdx !== -1 && args[nIdx + 1] && /^\d+$/.test(args[nIdx + 1])) {
-						lineCount = Math.max(1, parseInt(args[nIdx + 1], 10) || 10);
+						lineCount = Math.max(1, parseInt(args[nIdx + 1], 10));
 						skipIdx = nIdx + 1;
 					} else {
 						const shortFlag = args.find(a => /^-\d+$/.test(a));
-						if (shortFlag) lineCount = Math.max(1, parseInt(shortFlag.slice(1), 10) || 10);
+						if (shortFlag) lineCount = Math.max(1, parseInt(shortFlag.slice(1), 10));
 					}
 					const targetPath = args.find((a, i) => !a.startsWith('-') && i !== skipIdx) || '';
 					const res = cmd === 'head'
@@ -2026,14 +2056,32 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					}
 				} else {
 					const lastToken = tokens[tokens.length - 1];
-					const vfs = await ensureVfs();
+					const snapshot = input.value;
+					let vfs: typeof import('../lib/vfs');
+					try {
+						vfs = await ensureVfs();
+					} catch {
+						return;
+					}
+					if (input.value !== snapshot) return;
 					const matches = vfs.autocompletePath(lastToken);
 					if (matches.length === 1) {
 						tokens[tokens.length - 1] = matches[0];
 						input.value = tokens.join(' ');
 					} else if (matches.length > 1) {
-						appendEchoLine(current);
-						appendOutput(matches.map(m => `<span class="term-cyan">${escapeHtml(m)}</span>`).join('  '));
+						let lcp = matches[0];
+						for (let i = 1; i < matches.length; i++) {
+							while (!matches[i].toLowerCase().startsWith(lcp.toLowerCase())) {
+								lcp = lcp.slice(0, -1);
+							}
+						}
+						if (lcp.length > lastToken.length) {
+							tokens[tokens.length - 1] = lcp;
+							input.value = tokens.join(' ');
+						} else {
+							appendEchoLine(current);
+							appendOutput(matches.map(m => `<span class="term-cyan">${escapeHtml(m)}</span>`).join('  '));
+						}
 					}
 				}
 			} else if (e.ctrlKey && e.key.toLowerCase() === 'l') {

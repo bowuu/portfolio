@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getNode, highlightRawMatch, resolvePath } from './vfs';
+import { getNode, grepFile, highlightRawMatch, readFile, resolvePath } from './vfs';
 
 describe('vfs', () => {
 	it('does not corrupt HTML entities when highlighting raw matches', () => {
@@ -24,5 +24,13 @@ describe('vfs', () => {
 		expect(getNode('/home/guest/portfolio/package.json')).not.toBeNull();
 		expect(getNode('/home/guest/portfolio/wrangler.json')).toBeNull();
 		expect(getNode('/home/guest/portfolio/src/pages/api/visitor-counter.ts')).toBeNull();
+	});
+
+	it('escapes regex metacharacters in grepFile and truncates huge files in readFile', () => {
+		const grepRes = grepFile('("astro"', 'package.json');
+		expect(grepRes.success).toBe(true);
+		const catRes = readFile('/home/guest/portfolio/src/lib/easterEggs.ts');
+		expect(catRes.success).toBe(true);
+		expect(catRes.output).toContain('[Truncated: showing lines 1–400');
 	});
 });

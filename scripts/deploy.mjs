@@ -1,6 +1,11 @@
 import { execSync } from 'node:child_process';
 
-console.log('🔍 Checking git working tree cleanliness...');
+console.log('🔍 Checking git branch & working tree cleanliness...');
+const currentBranch = execSync('git branch --show-current', { encoding: 'utf-8' }).trim();
+if (currentBranch !== 'main') {
+	console.error(`\n❌ \x1b[31m[DEPLOY ERROR] Must deploy from 'main' branch (currently on '${currentBranch || 'detached HEAD'}').\x1b[0m\n`);
+	process.exit(1);
+}
 const status = execSync('git status --porcelain', { encoding: 'utf-8' }).trim();
 
 if (status) {

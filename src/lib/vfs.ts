@@ -308,7 +308,14 @@ export function readFile(pathInput: string): { success: boolean; output: string 
 	}
 
 	const content = node.content ?? '';
-	const totalLines = content.split('\n').length;
+	const lines = content.split('\n');
+	const totalLines = lines.length;
+	const MAX_CAT_LINES = 400;
+	if (totalLines > MAX_CAT_LINES) {
+		const truncated = lines.slice(0, MAX_CAT_LINES).join('\n');
+		const notice = `\n<span class="term-dim">[Truncated: showing lines 1–${MAX_CAT_LINES} of ${totalLines}. Use 'head -n 50 ${escapeHtml(pathInput)}', 'tail -n 50 ${escapeHtml(pathInput)}', or 'grep &lt;pattern&gt; ${escapeHtml(pathInput)}'.]</span>`;
+		return { success: true, output: escapeHtml(truncated) + notice };
+	}
 	let hint = '';
 	if (totalLines > 80) {
 		hint = `\n<span class="term-dim">Tip: File has ${totalLines} lines. Try 'head -n 25 ${escapeHtml(pathInput)}' or 'grep <pattern> ${escapeHtml(pathInput)}'.</span>`;
@@ -355,9 +362,10 @@ export function tailFile(pathInput: string, numLines = 10): { success: boolean; 
 	return { success: true, output: escapeHtml(slice.join('\n')) };
 }
 
-export function highlightRawMatch(line: string, pattern: string): string {
+export function highlightRawMatch(line: string, pattern: string, compiledRegex?: RegExp): string {
 	if (!pattern) return escapeHtml(line);
-	const regex = new RegExp(escapeRegex(pattern), 'gi');
+	const regex = compiledRegex ?? new RegExp(escapeRegex(pattern), 'gi');
+	regex.lastIndex = 0;
 	let out = '';
 	let lastIdx = 0;
 	for (const match of line.matchAll(regex)) {
@@ -387,11 +395,12 @@ export function grepFile(pattern: string, pathInput: string): { success: boolean
 	const lines = (node.content ?? '').split('\n');
 	const matches: string[] = [];
 	const searchLower = pattern.toLowerCase();
+	const compiledRegex = new RegExp(escapeRegex(pattern), 'gi');
 
 	lines.forEach((line, idx) => {
 		if (line.toLowerCase().includes(searchLower)) {
 			const lineNum = `<span class="term-dim">${(idx + 1).toString().padStart(4, ' ')}:</span> `;
-			matches.push(lineNum + highlightRawMatch(line, pattern));
+			matches.push(lineNum + highlightRawMatch(line, pattern, compiledRegex));
 		}
 	});
 

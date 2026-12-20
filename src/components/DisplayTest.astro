@@ -235,7 +235,6 @@
 			}
 		}
 		resizeCanvas();
-		window.addEventListener('resize', resizeCanvas, { passive: true });
 		if (window.ResizeObserver) {
 			let resizeRaf = 0;
 			const ro = new ResizeObserver(() => {
@@ -246,6 +245,8 @@
 				});
 			});
 			ro.observe(viewportWrap);
+		} else {
+			window.addEventListener('resize', resizeCanvas, { passive: true });
 		}
 		displayCard.addEventListener('section-toggle', () => {
 			requestAnimationFrame(resizeCanvas);
@@ -365,12 +366,14 @@
 		}
 
 		// Render canvas background, grid, track, and active pattern
+		let isDarkTheme = document.documentElement.getAttribute('data-theme') === 'dark';
+
 		function drawFrame() {
 			if (!ctx) return;
 			const dpr = window.devicePixelRatio || 1;
 			const w = canvas.width;
 			const h = canvas.height;
-			const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+			const isDark = isDarkTheme;
 
 			ctx.clearRect(0, 0, w, h);
 
@@ -378,16 +381,16 @@
 			ctx.fillStyle = isDark ? '#090a0d' : '#d9dee5';
 			ctx.fillRect(0, 0, w, h);
 
-			// Grid guide lines
+			// Grid guide lines (batched into a single stroke)
 			ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(15, 23, 42, 0.11)';
 			ctx.lineWidth = 1;
 			const gridSpacing = 40 * dpr;
+			ctx.beginPath();
 			for (let gx = 0; gx < w; gx += gridSpacing) {
-				ctx.beginPath();
 				ctx.moveTo(gx, 0);
 				ctx.lineTo(gx, h);
-				ctx.stroke();
 			}
+			ctx.stroke();
 
 			// Center tracking line
 			ctx.strokeStyle = isDark ? 'rgba(234, 88, 12, 0.35)' : 'rgba(217, 72, 15, 0.32)';
@@ -439,11 +442,9 @@
 				frameTimes.push(deltaMs);
 				if (frameTimes.length > 60) frameTimes.shift();
 
-				if (frameTimes.length >= 10) {
-					const sorted = [...frameTimes].sort((a, b) => a - b);
-					expectedFrameMs = Math.max(3.5, sorted[Math.floor(sorted.length / 2)]);
-					// Dropped frame heuristic (delta > 1.8x measured baseline frame interval)
-					if (deltaMs > expectedFrameMs * 1.8) droppedFrames++;
+				// Dropped frame heuristic using cached baseline frame interval
+				if (frameTimes.length >= 10 && deltaMs > expectedFrameMs * 1.8) {
+					droppedFrames++;
 				}
 
 				// Advance movement based on exact delta
@@ -479,9 +480,13 @@
 
 			drawFrame();
 
-			// Update HUD metrics ~5 times a second
+			// Update HUD metrics & median baseline ~5 times a second (avoids per-frame sorting at 120-240Hz)
 			if (timestamp - lastFpsUpdate > 200 && frameTimes.length > 5) {
 				lastFpsUpdate = timestamp;
+				if (frameTimes.length >= 10) {
+					const sorted = [...frameTimes].sort((a, b) => a - b);
+					expectedFrameMs = Math.max(3.5, sorted[Math.floor(sorted.length / 2)]);
+				}
 				const avgDelta = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
 				const currentFps = Math.round(1000 / avgDelta);
 
@@ -515,6 +520,7 @@
 		const themeObserver = new MutationObserver((mutations) => {
 			for (const mutation of mutations) {
 				if (mutation.type === 'attributes' && mutation.attributeName === 'data-theme') {
+					isDarkTheme = document.documentElement.getAttribute('data-theme') === 'dark';
 					if (!isMotionRunning) {
 						drawFrame();
 					}
@@ -986,7 +992,7 @@
 			return exitAnyFullscreen();
 		}
 
-		function openPixelChecker() {
+		async function openPixelChecker() {
 			if (!pixelModal) return;
 			pixelModal.classList.remove('hidden');
 			openModalFocus(pixelModal, pixelModal);
@@ -1000,19 +1006,13 @@
 			pushModalHistory('pixel-checker-modal', closePixelChecker);
 
 			// Attempt fullscreen on modal element for true edge-to-edge inspection with 0 scrollbar
-			try {
-				const p = requestFs(pixelModal);
-				if (p && typeof p.catch === 'function') {
-					p.catch(() => {
-						try {
-							requestFs(document.documentElement);
-						} catch (_) {}
-					});
-				}
-			} catch (_) {
-				try {
-					requestFs(document.documentElement);
-				} catch (_) {}
+			let entered = await requestFs(pixelModal);
+			if (!entered && !pixelModal.classList.contains('hidden')) {
+				entered = await requestFs(document.documentElement);
+			}
+			// Guard against closing while fullscreen transition settled asynchronously
+			if (entered && pixelModal.classList.contains('hidden')) {
+				await exitFs();
 			}
 		}
 
@@ -1072,6 +1072,7 @@
 
 		document.addEventListener('keydown', (e) => {
 			if (!pixelModal || pixelModal.classList.contains('hidden')) return;
+			if (isModeMenuOpen && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) return;
 			const target = e.target as HTMLElement | null;
 			if ((e.key === ' ' || e.key === 'Enter') && target?.closest('button, a, input, select, [role="button"]')) {
 				return;

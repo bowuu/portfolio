@@ -149,4 +149,29 @@ describe('modalHistory', () => {
 		await new Promise((r) => setTimeout(r, 10));
 		expect((globalThis as any).window.history.scrollRestoration).toBe('auto');
 	});
+
+	it('does not push duplicate history entries when re-pushing an already stacked modal id', () => {
+		const closeA1 = vi.fn();
+		const closeA2 = vi.fn();
+		pushModalHistory('modal-a', closeA1);
+		expect(pushStateSpy).toHaveBeenCalledTimes(1);
+
+		pushModalHistory('modal-a', closeA2);
+		expect(pushStateSpy).toHaveBeenCalledTimes(1);
+
+		expect(handleEscapeKey()).toBe(true);
+		expect(closeA1).not.toHaveBeenCalled();
+		expect(closeA2).toHaveBeenCalledTimes(1);
+	});
+
+	it('restores scrollRestoration when popping a modal whose history state does not match top', async () => {
+		pushModalHistory('modal-a', vi.fn());
+		expect((globalThis as any).window.history.scrollRestoration).toBe('manual');
+		currentState = { somethingElse: true };
+
+		popModalHistory('modal-a');
+		expect(goSpy).not.toHaveBeenCalled();
+		await new Promise((r) => setTimeout(r, 10));
+		expect((globalThis as any).window.history.scrollRestoration).toBe('auto');
+	});
 });

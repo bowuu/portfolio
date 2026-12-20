@@ -346,10 +346,84 @@
 </div>
 
 <script>
-	import { initAllEasterEggs } from '../lib/easterEggs';
+	// Lazy-load the 108 KB easterEggs module only when a user interacts with Lab Extras, avatar boop, or Terminal commands.
+	let easterEggsLoaded = false;
+	let easterEggsPromise: Promise<typeof import('../lib/easterEggs')> | null = null;
 
-	initAllEasterEggs();
-	document.addEventListener('astro:page-load', initAllEasterEggs);
+	function ensureEasterEggs(): Promise<void> {
+		if (easterEggsLoaded) return Promise.resolve();
+		if (!easterEggsPromise) {
+			easterEggsPromise = import('../lib/easterEggs')
+				.then((mod) => {
+					easterEggsLoaded = true;
+					mod.initAllEasterEggs();
+					return mod;
+				})
+				.catch((err) => {
+					easterEggsPromise = null;
+					throw err;
+				});
+		}
+		return easterEggsPromise.then(() => undefined);
+	}
+
+	function setupEasterEggsFacade() {
+		const win = window as any;
+		if (win.__easterEggsFacadeBound) return;
+		win.__easterEggsFacadeBound = true;
+		win.__ensureEasterEggs = ensureEasterEggs;
+
+		const shimmedNames = [
+			'__toggleLabExtras',
+			'__toggleZeroG',
+			'__toggleTilt',
+			'__toggleDegauss',
+			'__toggleSphere',
+			'__toggleQuantum',
+			'__toggleThermal',
+			'__toggleMultiplier',
+			'__openMultiplier',
+			'__closeMultiplier',
+			'__openWaferMap',
+			'__closeWaferMap',
+			'__toggleWaferMap',
+			'__boopDog',
+		] as const;
+
+		for (const name of shimmedNames) {
+			if (typeof win[name] !== 'function') {
+				const shim = (...args: unknown[]) => {
+					void ensureEasterEggs()
+						.then(() => {
+							const realFn = win[name];
+							if (typeof realFn === 'function' && realFn !== shim) {
+								realFn(...args);
+							}
+						})
+						.catch(() => {});
+				};
+				win[name] = shim;
+			}
+		}
+
+		const avatarTarget =
+			document.getElementById('hero-avatar-btn') ||
+			document.getElementById('hero-avatar-img') ||
+			document.querySelector('.hero .avatar-img');
+		if (avatarTarget) {
+			avatarTarget.addEventListener('click', () => {
+				if (easterEggsLoaded) return;
+				void ensureEasterEggs()
+					.then(() => {
+						win.__boopDog?.();
+					})
+					.catch(() => {});
+			});
+		}
+	}
+
+	setupEasterEggsFacade();
+	document.addEventListener('astro:page-load', setupEasterEggsFacade);
 </script>
 
 <style>

@@ -39,10 +39,9 @@ async function getOcctInstance() {
 	return occtInstancePromise;
 }
 
-function collectThreeObjectMeshes(root: ThreeTypes.Object3D, THREE: typeof import('./threeCad')) {
+function collectThreeObjectMeshes(root: ThreeTypes.Object3D) {
 	const inputs: Array<{ positions: Float32Array; normals: Float32Array | null; indices: ArrayLike<number> | null }> = [];
 	root.updateMatrixWorld(true);
-	const normalMatrix = new THREE.Matrix3();
 
 	root.traverse((obj: any) => {
 		if (!obj.isMesh || !obj.geometry) return;
@@ -54,17 +53,7 @@ function collectThreeObjectMeshes(root: ThreeTypes.Object3D, THREE: typeof impor
 		cloned.applyMatrix4(obj.matrixWorld);
 		const pos = cloned.getAttribute('position');
 		const norm = cloned.getAttribute('normal');
-		if (norm) {
-			normalMatrix.getNormalMatrix(obj.matrixWorld);
-			const nArr = norm.array as Float32Array;
-			const v = new THREE.Vector3();
-			for (let i = 0; i < norm.count; i++) {
-				v.set(nArr[i * 3], nArr[i * 3 + 1], nArr[i * 3 + 2]).applyMatrix3(normalMatrix).normalize();
-				nArr[i * 3] = v.x;
-				nArr[i * 3 + 1] = v.y;
-				nArr[i * 3 + 2] = v.z;
-			}
-		}
+		// Note: BufferGeometry.applyMatrix4() already transforms normals via the normal matrix.
 
 		const idxAttr = cloned.getIndex();
 		inputs.push({
@@ -79,6 +68,20 @@ function collectThreeObjectMeshes(root: ThreeTypes.Object3D, THREE: typeof impor
 		throw new Error('No mesh geometry found in file.');
 	}
 	return inputs;
+}
+
+function disposeThreeObject(root: ThreeTypes.Object3D | null | undefined) {
+	if (!root) return;
+	root.traverse((obj: any) => {
+		if (obj.geometry && typeof obj.geometry.dispose === 'function') {
+			obj.geometry.dispose();
+		}
+		if (Array.isArray(obj.material)) {
+			obj.material.forEach((m: any) => m?.dispose?.());
+		} else if (obj.material && typeof obj.material.dispose === 'function') {
+			obj.material.dispose();
+		}
+	});
 }
 
 export function getFileExtension(filename: string): string {
@@ -146,13 +149,21 @@ export async function convertCadFileToJson(file: File): Promise<CadJsonModel> {
 		const { OBJLoader } = await import('three/examples/jsm/loaders/OBJLoader.js');
 		const text = new TextDecoder().decode(buffer);
 		const group = new OBJLoader().parse(text);
-		return mergeMeshesToCadJson(collectThreeObjectMeshes(group, THREE), meta);
+		try {
+			return mergeMeshesToCadJson(collectThreeObjectMeshes(group), meta);
+		} finally {
+			disposeThreeObject(group);
+		}
 	}
 
 	if (ext === '.3mf') {
 		const { ThreeMFLoader } = await import('three/examples/jsm/loaders/3MFLoader.js');
 		const group = new ThreeMFLoader().parse(buffer);
-		return mergeMeshesToCadJson(collectThreeObjectMeshes(group, THREE), meta);
+		try {
+			return mergeMeshesToCadJson(collectThreeObjectMeshes(group), meta);
+		} finally {
+			disposeThreeObject(group);
+		}
 	}
 
 	if (ext === '.glb' || ext === '.gltf') {
@@ -160,7 +171,11 @@ export async function convertCadFileToJson(file: File): Promise<CadJsonModel> {
 		const gltf = await new Promise<any>((resolve, reject) => {
 			new GLTFLoader().parse(buffer, '', resolve, reject);
 		});
-		return mergeMeshesToCadJson(collectThreeObjectMeshes(gltf.scene, THREE), meta);
+		try {
+			return mergeMeshesToCadJson(collectThreeObjectMeshes(gltf.scene), meta);
+		} finally {
+			disposeThreeObject(gltf?.scene);
+		}
 	}
 
 	throw new Error(`Unsupported file format "${ext}".`);

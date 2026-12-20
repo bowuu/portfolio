@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isSupportedCadFile } from './cadConverter';
-import { mergeMeshesToCadJson } from './cadMeshCore.mjs';
+import { decodeBcadBinary, encodeBcadBinary, mergeMeshesToCadJson, mergeMeshesToTypedCad } from './cadMeshCore.mjs';
 import { COLO_NAMES, getVisitorInfoCached, haversineKm } from './colo';
 import { COLO_COORDS } from './coloCoords';
 import manifest from '../../public/models/manifest.json';
@@ -49,14 +49,41 @@ describe('colo & CAD invariants', () => {
 		expect(result.normals).toEqual([0, 0, 1, 0, 0, 1, 0, 0, 1]);
 	});
 
-	it('verifies every manifest entry points to existing .json and .stp assets on disk', () => {
+	it('round-trips BCAD binary meshes losslessly with exact indices and Float32 attributes', () => {
+		const typed = mergeMeshesToTypedCad(
+			[
+				{
+					positions: new Float32Array([0, 0, 0, 20, 0, 0, 0, 10, 0]),
+					normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+					indices: new Uint16Array([0, 1, 2]),
+				},
+			],
+			{ id: 'tri', name: 'Triangle', file: 'tri.stl' }
+		);
+		const bin = encodeBcadBinary(typed);
+		const decoded = decodeBcadBinary(bin);
+		expect(decoded.vertices).toBe(3);
+		expect(decoded.triangles).toBe(1);
+		expect(decoded.bbox).toEqual(typed.bbox);
+		expect(Array.from(decoded.positions)).toEqual(Array.from(typed.positions));
+		expect(Array.from(decoded.normals)).toEqual(Array.from(typed.normals));
+		expect(Array.from(decoded.indices)).toEqual([0, 1, 2]);
+	});
+
+	it('verifies every manifest entry points to valid lossless .bin and .stp assets on disk', () => {
 		const publicDir = path.resolve(process.cwd(), 'public');
 		for (const entry of manifest) {
-			const jsonPath = path.join(publicDir, entry.jsonFile.replace(/^\/+/, ''));
+			const binPath = path.join(publicDir, entry.binFile.replace(/^\/+/, ''));
 			const stpPath = path.join(publicDir, entry.stepFile.replace(/^\/+/, ''));
-			expect(fs.existsSync(jsonPath)).toBe(true);
+			expect(fs.existsSync(binPath)).toBe(true);
 			expect(fs.existsSync(stpPath)).toBe(true);
 			expect(entry.stepFile).not.toContain('Artwrest');
+			const buf = fs.readFileSync(binPath);
+			const decoded = decodeBcadBinary(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+			expect(decoded.vertices).toBe(entry.vertices);
+			expect(decoded.triangles).toBe(entry.triangles);
+			expect(typeof entry.meshVolCm3).toBe('number');
+			expect(typeof entry.plasticVolCm3).toBe('number');
 		}
 	});
 });

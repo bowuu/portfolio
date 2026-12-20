@@ -433,14 +433,17 @@
 				if (eventTimestamps.length > 50) eventTimestamps.shift();
 			}
 
-			if (intervalHistory.length >= 8) {
+			const shouldUpdateDom = now - lastDomUpdateTime >= 90;
+			const shouldUpdateGraph = now - lastGraphSampleTime >= 45;
+
+			if (intervalHistory.length >= 8 && (shouldUpdateDom || shouldUpdateGraph)) {
 				const sorted = [...intervalHistory].sort((a, b) => a - b);
 				const trim = Math.floor(sorted.length * 0.2);
 				const trimmed = sorted.slice(trim, sorted.length - trim);
 				const medianDt = trimmed.length ? trimmed[Math.floor(trimmed.length / 2)] : sorted[Math.floor(sorted.length / 2)];
 				const currentHz = Math.round(1000 / medianDt);
 
-				if (now - lastDomUpdateTime >= 90) {
+				if (shouldUpdateDom) {
 					lastDomUpdateTime = now;
 
 					if (currentHz > 40 && currentHz < 9000) {
@@ -483,7 +486,7 @@
 					}
 				}
 
-				if (now - lastGraphSampleTime >= 45) {
+				if (shouldUpdateGraph) {
 					lastGraphSampleTime = now;
 					const pointRate = Math.round(Math.max(0, Math.min(9000, currentHz)));
 					sparklineData.push(pointRate);
@@ -570,6 +573,7 @@
 				handleReflexTrigger(downTime);
 			});
 			pollReflexBox.addEventListener('keydown', (e: KeyboardEvent) => {
+				if (e.repeat) return;
 				if (e.key === 'Enter' || e.key === ' ') {
 					e.preventDefault();
 					const downTime = (e.timeStamp && e.timeStamp > 0) ? e.timeStamp : performance.now();
@@ -697,7 +701,9 @@
 			}
 			lastClickTimePerButton.set(info.id, clickTs);
 
-			testedButtons.add(info.id);
+			if (info.id >= 0 && info.id <= 4) {
+				testedButtons.add(info.id);
+			}
 			activateButton(info.el, info.id);
 
 			if (lastBtnEl) lastBtnEl.textContent = info.name;
@@ -723,6 +729,7 @@
 		}
 		function onWheel(e: WheelEvent) {
 			e.preventDefault();
+			if (e.deltaY === 0) return;
 			totalScrollTicks++;
 			const dir = e.deltaY < 0 ? '\u25B2 Up' : '\u25BC Down';
 			const delta = Math.round(e.deltaY);
@@ -764,10 +771,12 @@
 			btnZone.addEventListener('wheel', onWheel, { passive: false });
 			btnZone.querySelectorAll<SVGGElement>('.mouse-btn[role="button"]').forEach((svgBtn) => {
 				svgBtn.addEventListener('keydown', (e: KeyboardEvent) => {
-					if (e.key !== 'Enter' && e.key !== ' ') return;
+					if (e.repeat || (e.key !== 'Enter' && e.key !== ' ')) return;
 					e.preventDefault();
 					const info = getButtonInfo(0, svgBtn);
-					testedButtons.add(info.id);
+					if (info.id >= 0 && info.id <= 4) {
+						testedButtons.add(info.id);
+					}
 					activateButton(info.el, info.id);
 					if (lastBtnEl) lastBtnEl.textContent = info.name;
 					if (btnCountEl) btnCountEl.textContent = `${testedButtons.size} / 5 tested`;
@@ -780,8 +789,11 @@
 			});
 		}
 
-		// Ensure all buttons deactivate even if pointerup occurs outside btnZone or window blurs
-		window.addEventListener('pointerup', onPointerUp);
+		// Ensure active buttons deactivate even if pointerup occurs outside btnZone or window blurs
+		window.addEventListener('pointerup', (e: PointerEvent) => {
+			if (!activePointerBtns.has(`${e.pointerId}:${e.button}`)) return;
+			onPointerUp(e);
+		});
 		window.addEventListener('blur', () => {
 			activePointerBtns.clear();
 			isButtonDown.clear();
@@ -811,6 +823,7 @@
 				isButtonDown.clear();
 				activeTimers.forEach(t => clearTimeout(t));
 				activeTimers.clear();
+				clearTimeout(wheelTimer);
 				testedButtons.clear();
 				totalScrollTicks = 0;
 				lastClickTimePerButton.clear();
@@ -854,7 +867,6 @@
 		}
 
 		drawSparkline();
-		window.addEventListener('resize', drawSparkline);
 		if (pollReflexBox && window.ResizeObserver) {
 			let sparkResizeRaf = 0;
 			const ro = new ResizeObserver(() => {
@@ -865,6 +877,8 @@
 				});
 			});
 			ro.observe(pollReflexBox);
+		} else {
+			window.addEventListener('resize', drawSparkline, { passive: true });
 		}
 
 		inputLabSection.addEventListener('section-toggle', () => {

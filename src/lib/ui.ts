@@ -177,7 +177,7 @@ export function initSectionAccordions(): void {
 
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
 	return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-		(el) => !el.hasAttribute('inert') && el.offsetParent !== null
+		(el) => !el.hasAttribute('inert') && el.getClientRects().length > 0
 	);
 }
 
@@ -236,7 +236,7 @@ export function openModalFocus(modalEl: HTMLElement | null, initialFocus?: HTMLE
 
 	requestAnimationFrame(() => {
 		const target =
-			initialFocus && !initialFocus.hasAttribute('disabled') && initialFocus.offsetParent !== null
+			initialFocus && !initialFocus.hasAttribute('disabled') && initialFocus.getClientRects().length > 0
 				? initialFocus
 				: getFocusableElements(modalEl)[0] || modalEl;
 		try {

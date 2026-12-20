@@ -5,6 +5,7 @@ import { isSupportedCadFile } from './cadConverter';
 import { decodeBcadBinary, encodeBcadBinary, mergeMeshesToCadJson, mergeMeshesToTypedCad } from './cadMeshCore.mjs';
 import { COLO_NAMES, getVisitorInfoCached, haversineKm } from './colo';
 import { COLO_COORDS } from './coloCoords';
+import * as threeCad from './threeCad';
 import manifest from '../../public/models/manifest.json';
 
 describe('colo & CAD invariants', () => {
@@ -68,6 +69,22 @@ describe('colo & CAD invariants', () => {
 		expect(Array.from(decoded.positions)).toEqual(Array.from(typed.positions));
 		expect(Array.from(decoded.normals)).toEqual(Array.from(typed.normals));
 		expect(Array.from(decoded.indices)).toEqual([0, 1, 2]);
+	});
+
+	it('exports every THREE.* symbol referenced by CadModelViewer and cadConverter', () => {
+		const files = [
+			path.resolve(process.cwd(), 'src/components/CadModelViewer.astro'),
+			path.resolve(process.cwd(), 'src/lib/cadConverter.ts'),
+		];
+		const used = new Set<string>();
+		for (const file of files) {
+			const src = fs.readFileSync(file, 'utf8');
+			for (const match of src.matchAll(/\bTHREE\.(\w+)/g)) {
+				used.add(match[1]);
+			}
+		}
+		const missing = [...used].filter((name) => !(name in threeCad));
+		expect(missing).toEqual([]);
 	});
 
 	it('verifies every manifest entry points to valid lossless .bin and .stp assets on disk', () => {

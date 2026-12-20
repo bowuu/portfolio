@@ -168,6 +168,7 @@
 		let rafId: number | null = null;
 		let isVisible = false;
 		let isMotionRunning = false;
+		let isDarkTheme = document.documentElement.getAttribute('data-theme') === 'dark';
 
 		const fpsEl = document.getElementById('display-fps');
 		const fpsUnitEl = document.getElementById('display-fps-unit');
@@ -366,8 +367,6 @@
 		}
 
 		// Render canvas background, grid, track, and active pattern
-		let isDarkTheme = document.documentElement.getAttribute('data-theme') === 'dark';
-
 		function drawFrame() {
 			if (!ctx) return;
 			const dpr = window.devicePixelRatio || 1;

@@ -3,6 +3,7 @@
 export {
 	ACESFilmicToneMapping,
 	AmbientLight,
+	BufferAttribute,
 	BufferGeometry,
 	DirectionalLight,
 	DoubleSide,

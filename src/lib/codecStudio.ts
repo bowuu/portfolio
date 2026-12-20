@@ -207,7 +207,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	const codecBackdrop = document.getElementById('codec-applet-backdrop');
 
 	const runBtn = document.getElementById('codec-run-btn') as HTMLButtonElement | null;
+	const statusBar = document.getElementById('codec-status-bar');
 	const statusText = document.getElementById('codec-status-text');
+	const capHelpBtn = document.getElementById('codec-cap-help-btn') as HTMLButtonElement | null;
+	const capPopover = document.getElementById('codec-cap-popover');
 	const srcVideo = document.getElementById('codec-video-source') as HTMLVideoElement | null;
 	const srcCanvas = document.getElementById('codec-canvas-source') as HTMLCanvasElement | null;
 	const decCanvas = document.getElementById('codec-canvas-decoded') as HTMLCanvasElement | null;
@@ -247,7 +250,53 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	const frameReadout = document.getElementById('codec-frame-readout');
 	const iconPlay = document.getElementById('codec-icon-play');
 	const iconPause = document.getElementById('codec-icon-pause');
+	const rangeBadge = document.getElementById('codec-range-badge');
 	const rangeBadgeText = document.getElementById('codec-range-badge-text');
+
+	function setCapPopoverOpen(open: boolean) {
+		if (!capPopover || !capHelpBtn) return;
+		capPopover.classList.toggle('hidden', !open);
+		capHelpBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+	}
+
+	function setStatusBanner(tone: 'hidden' | 'warn' | 'success', content: string, isHtml = false) {
+		if (!statusBar || !statusText) return;
+		if (tone === 'hidden' || !content) {
+			statusBar.classList.add('hidden');
+			statusBar.removeAttribute('data-tone');
+			statusText.textContent = '';
+			statusText.style.color = '';
+			return;
+		}
+		statusBar.classList.remove('hidden');
+		statusBar.setAttribute('data-tone', tone);
+		statusText.style.color = '';
+		if (isHtml) statusText.innerHTML = content;
+		else statusText.textContent = content;
+	}
+
+	function setRunSummary(text: string, tone: 'neutral' | 'success' = 'neutral', title?: string) {
+		if (rangeBadgeText) rangeBadgeText.textContent = text;
+		if (rangeBadge) {
+			if (tone === 'success') rangeBadge.setAttribute('data-tone', 'success');
+			else rangeBadge.removeAttribute('data-tone');
+			if (title !== undefined) rangeBadge.title = title;
+		}
+	}
+
+	let lastRunSummary = '';
+	let lastRunSummaryTitle = '';
+
+	capHelpBtn?.addEventListener('click', (e) => {
+		e.stopPropagation();
+		setCapPopoverOpen(capPopover?.classList.contains('hidden') ?? false);
+	});
+	capPopover?.addEventListener('click', (e) => {
+		e.stopPropagation();
+	});
+	document.addEventListener('click', () => {
+		if (capPopover && !capPopover.classList.contains('hidden')) setCapPopoverOpen(false);
+	});
 	const trackBar = document.getElementById('codec-track-bar');
 	const rangeWindow = document.getElementById('codec-range-window');
 	const playhead = document.getElementById('codec-playhead');
@@ -386,16 +435,13 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		srcVideo.classList.remove('hidden');
 		if (srcCanvas) srcCanvas.classList.add('hidden');
 
-		if (statusText) {
-			const sceneLabel =
-				selectedScene === 'custom'
-					? customFileName || 'Custom clip'
-					: selectedScene === '4k'
-						? '4K UHD'
-						: '1080p';
-			statusText.textContent = `Buffering ${sceneLabel} master...`;
-			statusText.style.color = '';
-		}
+		const sceneLabel =
+			selectedScene === 'custom'
+				? customFileName || 'Custom clip'
+				: selectedScene === '4k'
+					? '4K UHD'
+					: '1080p';
+		setRunSummary(`Buffering ${sceneLabel}…`, 'neutral', `Buffering ${sceneLabel} master...`);
 
 		if (selectedScene !== 'custom') {
 			await loadVideoForScene(selectedScene === '4k' ? '4k' : '1080p', true);
@@ -417,8 +463,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				completedAll = false;
 				break;
 			}
-			if (statusText && (i % 6 === 0 || i === TEST_WINDOW_FRAMES - 1)) {
-				statusText.textContent = `Extracting ${selectedScene.toUpperCase()} frames (${i + 1}/${TEST_WINDOW_FRAMES})...`;
+			if (i % 6 === 0 || i === TEST_WINDOW_FRAMES - 1) {
+				setRunSummary(`Extracting ${i + 1}/${TEST_WINDOW_FRAMES}…`, 'neutral', `Extracting ${selectedScene.toUpperCase()} frames (${i + 1}/${TEST_WINDOW_FRAMES})...`);
 			}
 			const globalFrame = rangeStartFrame + i;
 			const rawTime = (globalFrame + 0.5) / 24;
@@ -539,12 +585,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	let isPointerOver = false;
 
 	function updateLoupePills() {
-		const label = `${currentZoom}×`;
-		if (pillSrc) pillSrc.textContent = `${label} RAW`;
+		if (pillSrc) pillSrc.textContent = 'RAW';
 		if (pillDec) {
 			const pipeStr = selectedMode === 'prefer-hardware' ? 'ASIC' : 'CPU';
-			const viewStr = currentViewMode === 'normal' ? pipeStr : currentViewMode === 'diff' ? 'Diff' : 'Heatmap';
-			pillDec.textContent = `${label} ${viewStr}`;
+			pillDec.textContent = currentViewMode === 'normal' ? pipeStr : currentViewMode === 'diff' ? 'Diff' : 'Heatmap';
 		}
 	}
 
@@ -1153,7 +1197,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			avgPsnr = Math.round((sumPsnr / validFrames) * 10) / 10;
 			avgSsim = Math.round((sumSsim / validFrames) * 1000) / 1000;
 			if (metricQuality) {
-				metricQuality.innerHTML = `${avgPsnr.toFixed(1)} <span class="webgpu-tile-sub">dB (${avgSsim.toFixed(3)} SSIM)</span>`;
+				metricQuality.innerHTML = `${avgPsnr.toFixed(1)} <span class="webgpu-tile-sub">dB · ${avgSsim.toFixed(3)} SSIM</span>`;
 				metricQuality.title = formatQualityTooltip(avgPsnr, avgSsim, `Average across ${validFrames} frames`);
 			}
 			syncTimelineUI(currentFrameIdx);
@@ -1162,10 +1206,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 	function handleCustomClipFile(file: File) {
 		if (!file.type.startsWith('video/') && !file.name.match(/\.(mp4|webm|mov|mkv)$/i)) {
-			if (statusText) {
-				statusText.textContent = 'Unsupported file format. Please drop an MP4, WebM, or MOV video file.';
-				statusText.style.color = '#f97316';
-			}
+			setStatusBanner('warn', 'Unsupported file format. Please drop an MP4, WebM, or MOV video file.');
 			return;
 		}
 
@@ -1200,6 +1241,9 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		frameQualityMetrics = [];
 		avgPsnr = 0;
 		avgSsim = 0;
+		lastRunSummary = '';
+		lastRunSummaryTitle = '';
+		setRunSummary(`Window ${rangeStartFrame + 1}\u2013${rangeStartFrame + TEST_WINDOW_FRAMES}`, 'neutral', 'Active 24-frame benchmark window (Drag bracket to move)');
 		drawGopSparkline();
 
 		if (srcVideo) {
@@ -1218,10 +1262,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
 			decPlaceholder.innerHTML = `<span>Loaded local clip: <strong>${escapeHtml(customFileName)}</strong> (${sizeMb} MB). Click &ldquo;Start&rdquo; to test.</span>`;
 		}
-		if (statusText) {
-			statusText.textContent = `Custom clip loaded: ${customFileName} (Zero egress in memory). Click "Start" to test.`;
-			statusText.style.color = '#22c55e';
-		}
+		setStatusBanner('success', `Custom clip loaded: ${customFileName} (Zero egress in memory). Click "Start" to test.`);
 		syncTimelineUI(0);
 	}
 
@@ -1367,6 +1408,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		codecModal.classList.add('hidden');
 		updateMaximizeUi(false);
 		document.documentElement.style.overflow = '';
+		setCapPopoverOpen(false);
 		forceHideLoupe();
 		popModalHistory('codec-modal');
 	}
@@ -1379,19 +1421,17 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		}
 		const sFrame = rangeStartFrame + 1;
 		const eFrame = rangeStartFrame + TEST_WINDOW_FRAMES;
-		if (rangeBadgeText) rangeBadgeText.textContent = `Frames ${sFrame}\u2013${eFrame}`;
 
 		const nextRel = targetRelFrame !== undefined ? targetRelFrame : currentFrameIdx;
 		const targetFrame = Number.isNaN(nextRel) ? 0 : Math.max(0, Math.min(TEST_WINDOW_FRAMES - 1, nextRel));
 		syncTimelineUI(targetFrame);
 
-		if (statusText) {
-			if (decodedStartFrameLoaded >= 0 && (rangeStartFrame !== decodedStartFrameLoaded || selectedScene !== decodedSceneLoaded)) {
-				statusText.textContent = `Selected Frames ${sFrame} \u2013 ${eFrame} (24 frames). Click "Start" to transcode new range.`;
-			} else if (decodedStartFrameLoaded < 0) {
-				statusText.textContent = `Selected Frames ${sFrame} \u2013 ${eFrame} (24 frames). Click "Start" to test.`;
-			}
-			statusText.style.color = '';
+		if (decodedStartFrameLoaded >= 0 && (rangeStartFrame !== decodedStartFrameLoaded || selectedScene !== decodedSceneLoaded)) {
+			setRunSummary(`Window ${sFrame}\u2013${eFrame} · Pending`, 'neutral', `Selected Frames ${sFrame}\u2013${eFrame} (24 frames). Click "Start" to transcode new range.`);
+		} else if (lastRunSummary && rangeStartFrame === decodedStartFrameLoaded && selectedScene === decodedSceneLoaded) {
+			setRunSummary(lastRunSummary, 'success', lastRunSummaryTitle);
+		} else {
+			setRunSummary(`Window ${sFrame}\u2013${eFrame}`, 'neutral', 'Active 24-frame benchmark window (Drag bracket to move)');
 		}
 	}
 
@@ -1421,7 +1461,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 		if (metricQuality) {
 			if (curQ && avgPsnr > 0) {
-				metricQuality.innerHTML = `${avgPsnr.toFixed(1)} <span class="webgpu-tile-sub">dB (F${currentFrameIdx + 1}: ${curQ.psnr.toFixed(1)} dB)</span>`;
+				const ssimVal = avgSsim > 0 ? avgSsim : curQ.ssim;
+				metricQuality.innerHTML = `${avgPsnr.toFixed(1)} <span class="webgpu-tile-sub">dB · ${ssimVal.toFixed(3)} SSIM</span>`;
 				metricQuality.title = formatQualityTooltip(curQ.psnr, curQ.ssim, `Frame ${currentFrameIdx + 1} (${globalFrame + 1})`);
 			} else if (isPendingRange) {
 				metricQuality.innerHTML = '-- <span class="webgpu-tile-sub">(Pending transcode)</span>';
@@ -1714,23 +1755,20 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	window.addEventListener('pointercancel', endAllDrags);
 
 	function updateStatusHint() {
-		if (isRunning || !statusText) return;
-		statusText.style.color = '';
+		if (isRunning) return;
 
 		const ua = navigator.userAgent;
 		const isFirefox = /firefox/i.test(ua);
 		const isSafari = /^((?!chrome|android).)*safari/i.test(ua);
-		const isMobileDevice = isMobileOrTabletDevice();
 
 		if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined') {
 			if (isFirefox) {
-				statusText.innerHTML = '⚠️ <strong>WebCodecs API</strong> is disabled by default in Firefox. Use Chrome or Edge.';
+				setStatusBanner('warn', '⚠️ <strong>WebCodecs API</strong> is disabled by default in Firefox. Use Chrome or Edge.', true);
 			} else if (isSafari) {
-				statusText.innerHTML = '⚠️ <strong>WebCodecs API</strong> is limited in Safari. Recommended: Chrome or Edge for full ASIC testing.';
+				setStatusBanner('warn', '⚠️ <strong>WebCodecs API</strong> is limited in Safari. Recommended: Chrome or Edge for full ASIC testing.', true);
 			} else {
-				statusText.innerHTML = '⚠️ <strong>WebCodecs API</strong> not available in this browser. Use Chrome or Edge.';
+				setStatusBanner('warn', '⚠️ <strong>WebCodecs API</strong> not available in this browser. Use Chrome or Edge.', true);
 			}
-			statusText.style.color = '#f97316';
 			if (runBtn) runBtn.disabled = true;
 			return;
 		}
@@ -1742,43 +1780,36 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			const canEnc = !!cap && (selectedMode === 'prefer-hardware' ? cap.encHw : cap.encHw || cap.encSw);
 			const canDec = !!cap && (selectedMode === 'prefer-hardware' ? cap.decHw : cap.decHw || cap.decSw);
 			if ((needsEnc && !canEnc) || (needsDec && !canDec)) {
-				statusText.innerHTML = `⚠️ <strong>${selectedCodec.toUpperCase()}</strong> is not supported for this pipeline in this Safari environment. Select <strong>H.264</strong> or <strong>HEVC</strong>.`;
-				statusText.style.color = '#f97316';
+				setStatusBanner('warn', `⚠️ <strong>${selectedCodec.toUpperCase()}</strong> is not supported for this pipeline in this Safari environment. Select <strong>H.264</strong> or <strong>HEVC</strong>.`, true);
 				if (runBtn) runBtn.disabled = true;
 				return;
 			}
 		}
 
 		if (selectedCodec === 'hevc' && selectedMode === 'prefer-software') {
-			statusText.innerHTML = '⚠️ <strong>HEVC Software CPU</strong> is unsupported in browser; select <strong>Hardware ASIC</strong>.';
-			statusText.style.color = '#f97316';
+			setStatusBanner('warn', '⚠️ <strong>HEVC Software CPU</strong> is unsupported in browser; select <strong>Hardware ASIC</strong>.', true);
 			if (runBtn) runBtn.disabled = true;
 			return;
 		}
 
 		if (runBtn) runBtn.disabled = false;
 
-		const pipeName = selectedPipeline === 'loopback' ? 'Both' : selectedPipeline === 'encode' ? 'Encoder' : 'Decoder';
-		const engineName = selectedMode === 'prefer-hardware' ? 'Hardware' : 'Software';
 		const codecName = selectedCodec === 'avc' ? 'H.264' : selectedCodec.toUpperCase();
-		const qualityName = selectedQuality === 'high' ? 'High' : selectedQuality === 'low' ? 'Low' : 'Med';
-		const mobileTag = isMobileDevice && selectedScene === '4k' ? ' (4K Mobile Profile)' : '';
-		const sceneTag = selectedScene === 'custom' ? ` ▪ Custom (${customFileName || 'Local'})` : '';
-
-		statusText.textContent = `Ready: ${pipeName} ▪ ${codecName} ▪ ${engineName} ▪ ${qualityName} Quality${mobileTag}${sceneTag}. Click "Start" to test.`;
-
 		if (capabilityProbed) {
 			const cap = codecCapabilities[selectedCodec];
 			if (cap) {
 				if (selectedPipeline !== 'decode' && selectedMode === 'prefer-hardware' && !cap.encHw) {
-					statusText.innerHTML = `⚠️ <strong>${codecName} HW Encode</strong> not detected on this GPU. Switch to <strong>Decode</strong> or <strong>Software</strong>.`;
-					statusText.style.color = '#f97316';
-				} else if (selectedPipeline !== 'encode' && selectedMode === 'prefer-hardware' && !cap.decHw) {
-					statusText.innerHTML = `⚠️ <strong>${codecName} HW Decode</strong> not detected on this GPU. Switch Engine to <strong>Software</strong>.`;
-					statusText.style.color = '#f97316';
+					setStatusBanner('warn', `⚠️ <strong>${codecName} HW Encode</strong> not detected on this GPU. Switch to <strong>Decode</strong> or <strong>Software</strong>.`, true);
+					return;
+				}
+				if (selectedPipeline !== 'encode' && selectedMode === 'prefer-hardware' && !cap.decHw) {
+					setStatusBanner('warn', `⚠️ <strong>${codecName} HW Decode</strong> not detected on this GPU. Switch Engine to <strong>Software</strong>.`, true);
+					return;
 				}
 			}
 		}
+
+		setStatusBanner('hidden', '');
 	}
 
 	function setPipeline(mode: 'loopback' | 'encode' | 'decode') {
@@ -1831,6 +1862,9 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		frameQualityMetrics = [];
 		avgPsnr = 0;
 		avgSsim = 0;
+		lastRunSummary = '';
+		lastRunSummaryTitle = '';
+		setRunSummary(`Window ${rangeStartFrame + 1}\u2013${rangeStartFrame + TEST_WINDOW_FRAMES}`, 'neutral', 'Active 24-frame benchmark window (Drag bracket to move)');
 		drawGopSparkline();
 		if (metricQuality) metricQuality.innerHTML = '-- <span class="webgpu-tile-sub">dB</span>';
 
@@ -1910,6 +1944,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		updateStatusHint();
 		updateLoupePills();
 		pushModalHistory('codec-modal', closeCodecModal, () => {
+			if (capPopover && !capPopover.classList.contains('hidden')) {
+				setCapPopoverOpen(false);
+				return true;
+			}
 			if (document.fullscreenElement) {
 				void exitAnyFullscreen();
 				return true;
@@ -2191,10 +2229,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	async function runVerification() {
 		if (isRunning) return;
 		if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined') {
-			if (statusText) {
-				statusText.textContent = 'WebCodecs VideoEncoder/Decoder API not available in this browser.';
-				statusText.style.color = '#f97316';
-			}
+			setStatusBanner('warn', 'WebCodecs VideoEncoder/Decoder API not available in this browser.');
 			return;
 		}
 
@@ -2358,10 +2393,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				}
 			}
 
-			if (statusText) {
-				statusText.textContent = `Extracting ${selectedScene.toUpperCase()} reference frames...`;
-				statusText.style.color = '';
-			}
+			setStatusBanner('hidden', '');
+			setRunSummary(`Extracting ${selectedScene.toUpperCase()}…`, 'neutral', `Extracting ${selectedScene.toUpperCase()} reference frames...`);
 			const frames = await ensureSourceFrames(isHighRes, width, height, runId);
 			if (!isRunning || runId !== activeRunId) return;
 
@@ -2378,11 +2411,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			}
 
 			sparklineChunks = [];
-			if (statusText) {
-				const pipeVerb = selectedPipeline === 'encode' ? 'encoder' : selectedPipeline === 'decode' ? 'decoder' : 'encode & decode';
-				statusText.textContent = `Benchmarking ${selectedCodec.toUpperCase()} ${selectedMode === 'prefer-hardware' ? 'hardware ASIC' : 'software CPU'} ${pipeVerb}...`;
-				statusText.style.color = '';
-			}
+			const pipeVerb = selectedPipeline === 'encode' ? 'encoder' : selectedPipeline === 'decode' ? 'decoder' : 'encode & decode';
+			setRunSummary(`Benchmarking ${selectedCodec.toUpperCase()}…`, 'neutral', `Benchmarking ${selectedCodec.toUpperCase()} ${selectedMode === 'prefer-hardware' ? 'hardware ASIC' : 'software CPU'} ${pipeVerb}...`);
 			if (selectedPipeline !== 'encode' && decPlaceholder) decPlaceholder.style.display = 'none';
 
 			const runScene = selectedScene;
@@ -2463,16 +2493,21 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 						: `Input clip size: ${inSize} (testing 24-frame window) → Transcoded output: ${displaySize} (${bitrateMbps} Mbps average bitstream at 24 fps). Uncompressed 24-frame YUV 4:2:0 raster: ${rawMb} MB (${ratioX}:1 reduction).`;
 			}
 
-			if (statusText) {
-				statusText.style.color = '#22c55e';
-				if (selectedPipeline === 'encode') {
-					statusText.textContent = `✓ Encoded ${totalFrames} frames in ${encResult.encDuration.toFixed(0)}ms ▪ ${encFps.toLocaleString()} FPS (${engineTag}) ▪ ${bitrateMbps} Mbps`;
-				} else if (selectedPipeline === 'decode') {
-					statusText.textContent = `✓ Decoded ${totalFrames} frames in ${decDuration.toFixed(0)}ms ▪ ${decFps.toLocaleString()} FPS (${engineTag}) ▪ ${bitrateMbps} Mbps`;
-				} else {
-					statusText.textContent = `✓ Verified ${totalFrames} frames in ${(encResult.encDuration + decDuration).toFixed(0)}ms ▪ ${encFps.toLocaleString()} FPS enc / ${decFps.toLocaleString()} FPS dec ▪ ${bitrateMbps} Mbps`;
-				}
-			}
+			const totalMs =
+				selectedPipeline === 'encode'
+					? encResult.encDuration.toFixed(0)
+					: selectedPipeline === 'decode'
+						? decDuration.toFixed(0)
+						: (encResult.encDuration + decDuration).toFixed(0);
+			lastRunSummary = `✓ ${totalMs} ms · ${bitrateMbps} Mbps`;
+			lastRunSummaryTitle =
+				selectedPipeline === 'encode'
+					? `Encoded ${totalFrames} frames in ${encResult.encDuration.toFixed(0)} ms · ${encFps.toLocaleString()} FPS (${engineTag}) · ${bitrateMbps} Mbps`
+					: selectedPipeline === 'decode'
+						? `Decoded ${totalFrames} frames in ${decDuration.toFixed(0)} ms · ${decFps.toLocaleString()} FPS (${engineTag}) · ${bitrateMbps} Mbps`
+						: `Verified ${totalFrames} frames in ${totalMs} ms · ${encFps.toLocaleString()} FPS enc / ${decFps.toLocaleString()} FPS dec · ${bitrateMbps} Mbps`;
+			setStatusBanner('hidden', '');
+			setRunSummary(lastRunSummary, 'success', lastRunSummaryTitle);
 
 			processedStartFrameLoaded = runStartFrame;
 			decodedStartFrameLoaded = selectedPipeline === 'encode' ? -1 : runStartFrame;
@@ -2485,10 +2520,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			syncTimelineUI(0);
 			startPlayback(false);
 		} catch (err: any) {
-			if (statusText) {
-				statusText.textContent = `Verification Notice: ${err?.message || 'Codec profile unsupported'}.`;
-				statusText.style.color = '#f97316';
-			}
+			setStatusBanner('warn', `Verification Notice: ${err?.message || 'Codec profile unsupported'}.`);
+			setRunSummary(`Window ${rangeStartFrame + 1}\u2013${rangeStartFrame + TEST_WINDOW_FRAMES}`, 'neutral', 'Active 24-frame benchmark window (Drag bracket to move)');
 			if (decodedBitmaps.length < TEST_WINDOW_FRAMES && selectedScene !== 'smpte') {
 				srcCanvas?.classList.add('hidden');
 				srcVideo?.classList.remove('hidden');

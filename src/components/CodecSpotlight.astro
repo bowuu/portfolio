@@ -160,7 +160,28 @@
 					</div>
 
 					<div class="codec-rack-group">
-						<span class="codec-ctrl-label">Codec:</span>
+						<span class="codec-ctrl-label-wrap">
+							<span class="codec-ctrl-label">Codec:</span>
+							<button type="button" id="codec-cap-help-btn" class="codec-cap-help-btn" aria-expanded="false" aria-controls="codec-cap-popover" aria-label="Show codec acceleration legend" title="Codec acceleration key">?</button>
+							<div id="codec-cap-popover" class="codec-cap-popover hidden" role="note" aria-label="Codec acceleration indicator legend">
+								<span class="codec-cap-legend-item" title="Hardware ASIC Encode and Decode supported">
+									<span class="codec-badge-dot hw" aria-hidden="true"></span>
+									<span>Full HW</span>
+								</span>
+								<span class="codec-cap-legend-item" title="Hardware Decode or Encode only; other direction uses CPU/SW (left half = Decode HW, right half = Encode HW)">
+									<span class="codec-badge-dot hw-dec" aria-hidden="true"></span>
+									<span>Partial HW</span>
+								</span>
+								<span class="codec-cap-legend-item" title="Software-only CPU/WASM fallback (no hardware ASIC detected)">
+									<span class="codec-badge-dot sw" aria-hidden="true"></span>
+									<span>SW only</span>
+								</span>
+								<span class="codec-cap-legend-item" title="Unsupported in this browser">
+									<span class="codec-badge-dot na" aria-hidden="true"></span>
+									<span>Unsupported</span>
+								</span>
+							</div>
+						</span>
 						<div class="codec-segmented" id="codec-selector" role="group" aria-label="Codec selection">
 							<button type="button" class="codec-seg-btn active" data-codec="avc" title="AVC / H.264 baseline &amp; high profiles (broad compatibility)">H.264</button>
 							<button type="button" class="codec-seg-btn" data-codec="vp9" title="Google VP9 Profile 0 8-bit web video standard">VP9</button>
@@ -178,30 +199,10 @@
 						</div>
 					</div>
 				</div>
-
-				<div class="codec-cap-legend" role="note" aria-label="Codec acceleration indicator legend">
-					<span class="codec-cap-legend-label">Support:</span>
-					<span class="codec-cap-legend-item" title="Hardware ASIC Encode and Decode supported">
-						<span class="codec-badge-dot hw" aria-hidden="true"></span>
-						<span>Full HW</span>
-					</span>
-					<span class="codec-cap-legend-item" title="Hardware Decode or Encode only; other direction uses CPU/SW (left half = Decode HW, right half = Encode HW)">
-						<span class="codec-badge-dot hw-dec" aria-hidden="true"></span>
-						<span>Partial HW</span>
-					</span>
-					<span class="codec-cap-legend-item" title="Software-only CPU/WASM fallback (no hardware ASIC detected)">
-						<span class="codec-badge-dot sw" aria-hidden="true"></span>
-						<span>SW only</span>
-					</span>
-					<span class="codec-cap-legend-item" title="Unsupported in this browser">
-						<span class="codec-badge-dot na" aria-hidden="true"></span>
-						<span>Unsupported</span>
-					</span>
-				</div>
 			</div>
 
-			<div id="codec-status-bar" class="codec-status-bar">
-				<span id="codec-status-text">Ready: Both ▪ H.264 ▪ Hardware ▪ Med Quality. Click &ldquo;Start&rdquo; to test.</span>
+			<div id="codec-status-bar" class="codec-status-bar hidden" role="status" aria-live="polite">
+				<span id="codec-status-text"></span>
 			</div>
 
 			<div class="codec-preview-grid">
@@ -209,7 +210,7 @@
 					<div class="codec-preview-header">
 						<div class="codec-preview-title-row">
 							<span class="codec-preview-label">Source Frame</span>
-							<span class="codec-loupe-pill" id="codec-pill-src">2× Raw</span>
+							<span class="codec-loupe-pill" id="codec-pill-src">RAW</span>
 						</div>
 						<div class="codec-loupe-zoom-wrap" role="group" aria-label="Magnifier Zoom">
 							<span class="codec-zoom-label">Loupe:</span>
@@ -237,7 +238,7 @@
 					<div class="codec-preview-header">
 						<div class="codec-preview-title-row">
 							<span class="codec-preview-label">Reconstructed</span>
-							<span class="codec-loupe-pill" id="codec-pill-dec">2× ASIC</span>
+							<span class="codec-loupe-pill" id="codec-pill-dec">ASIC</span>
 						</div>
 						<div class="codec-view-mode-wrap" role="group" aria-label="Reconstruction View Mode">
 							<span class="codec-zoom-label">View:</span>
@@ -277,8 +278,7 @@
 
 					<div class="codec-timeline-meta">
 						<div class="codec-range-badge" id="codec-range-badge" title="Active 24-frame benchmark window (Drag bracket to move)">
-							<span class="codec-range-badge-dot"></span>
-							<span id="codec-range-badge-text">Frames 1&ndash;24</span>
+							<span id="codec-range-badge-text">Window 1&ndash;24</span>
 						</div>
 					</div>
 				</div>
@@ -301,9 +301,8 @@
 						<div class="codec-track-bg"></div>
 						<div class="codec-range-window" id="codec-range-window" style="left: 0%; width: 40%;">
 							<div class="codec-range-edge left" title="Drag to reposition 24-frame window"></div>
-							<div class="codec-range-grip" id="codec-range-grip" title="Drag to reposition 24-frame benchmark window">
+							<div class="codec-range-grip" id="codec-range-grip" title="Drag to reposition 24-frame benchmark window" aria-label="Drag to reposition 24-frame benchmark window">
 								<svg viewBox="0 0 16 16" width="10" height="10" fill="currentColor" aria-hidden="true"><circle cx="5" cy="4" r="1.5"/><circle cx="5" cy="8" r="1.5"/><circle cx="5" cy="12" r="1.5"/><circle cx="11" cy="4" r="1.5"/><circle cx="11" cy="8" r="1.5"/><circle cx="11" cy="12" r="1.5"/></svg>
-								<span class="codec-range-label">24 Frames</span>
 							</div>
 							<div class="codec-range-edge right" title="Drag to reposition 24-frame window"></div>
 						</div>
@@ -586,29 +585,27 @@
 		margin: 0 auto;
 	}
 	#codec-applet-maximize-btn {
-		color: var(--accent);
-		background: rgba(var(--accent-rgb), 0.12);
-		border: 1px solid rgba(var(--accent-rgb), 0.42);
+		color: #94a3b8;
+		background: transparent;
+		border: 1px solid rgba(var(--accent-rgb), 0.28);
 		border-radius: 4px;
-		box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.18);
 		transition: all 0.16s ease;
 	}
 	#codec-applet-maximize-btn:hover {
 		background: var(--accent-fill) !important;
 		border-color: var(--accent-fill) !important;
 		color: #ffffff !important;
-		box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.5) !important;
-		transform: scale(1.08);
+		box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.45) !important;
+		transform: scale(1.06);
 	}
 	:global(html[data-theme="dark"]) #codec-applet-maximize-btn {
-		background: rgba(var(--accent-rgb), 0.16);
-		border-color: rgba(var(--accent-rgb), 0.5);
+		color: #cbd5e1;
+		border-color: rgba(var(--accent-rgb), 0.34);
 	}
 	#codec-applet-modal.is-maximized #codec-applet-maximize-btn {
-		background: rgba(var(--accent-rgb), 0.22);
-		border-color: rgba(var(--accent-rgb), 0.65);
-		color: var(--accent);
-		box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.3);
+		background: rgba(var(--accent-rgb), 0.16);
+		border-color: rgba(var(--accent-rgb), 0.52);
+		color: var(--accent-text);
 	}
 	#codec-applet-modal.is-maximized #codec-applet-maximize-btn:hover {
 		background: var(--accent-fill) !important;
@@ -724,15 +721,15 @@
 	}
 	.codec-seg-btn.active {
 		background: #ffffff;
-		border-color: rgba(0, 0, 0, 0.08);
-		color: var(--accent-text);
-		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+		border-color: rgba(15, 23, 42, 0.14);
+		color: rgb(var(--black));
+		box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
 	}
 	:global(html[data-theme="dark"]) .codec-seg-btn.active {
-		background: rgba(var(--accent-rgb), 0.22);
-		border-color: rgba(var(--accent-rgb), 0.4);
-		color: #f97316;
-		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+		background: var(--bg-control-hover);
+		border-color: rgba(255, 255, 255, 0.18);
+		color: #f8fafc;
+		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 	}
 	.codec-run-btn {
 		display: inline-flex;
@@ -779,8 +776,27 @@
 		display: block;
 		flex-shrink: 0;
 		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-		min-height: 32px;
 		box-sizing: border-box;
+	}
+	.codec-status-bar[data-tone="warn"] {
+		background: rgba(245, 158, 11, 0.10);
+		border-color: rgba(245, 158, 11, 0.42);
+		color: #b45309;
+	}
+	:global(html[data-theme="dark"]) .codec-status-bar[data-tone="warn"] {
+		background: rgba(245, 158, 11, 0.12);
+		border-color: rgba(245, 158, 11, 0.45);
+		color: #fbbf24;
+	}
+	.codec-status-bar[data-tone="success"] {
+		background: rgba(22, 163, 74, 0.08);
+		border-color: rgba(22, 163, 74, 0.35);
+		color: #15803d;
+	}
+	:global(html[data-theme="dark"]) .codec-status-bar[data-tone="success"] {
+		background: rgba(34, 197, 94, 0.10);
+		border-color: rgba(34, 197, 94, 0.38);
+		color: #4ade80;
 	}
 	#codec-status-text {
 		display: block;
@@ -872,9 +888,16 @@
 	.codec-zoom-btn:hover { color: rgb(var(--black)); }
 	:global(html[data-theme="dark"]) .codec-zoom-btn:hover { color: #ffffff; }
 	.codec-zoom-btn.active {
-		background: var(--accent-fill);
-		color: #ffffff;
-		border-color: var(--accent-fill);
+		background: #ffffff;
+		color: rgb(var(--black));
+		border-color: rgba(15, 23, 42, 0.14);
+		box-shadow: 0 1px 2px rgba(15, 23, 42, 0.10);
+	}
+	:global(html[data-theme="dark"]) .codec-zoom-btn.active {
+		background: var(--bg-control-hover);
+		color: #f8fafc;
+		border-color: rgba(255, 255, 255, 0.18);
+		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 	}
 	.codec-pin-icon-btn {
 		display: inline-flex;
@@ -894,9 +917,16 @@
 	.codec-pin-icon-btn:hover { color: rgb(var(--black)); }
 	:global(html[data-theme="dark"]) .codec-pin-icon-btn:hover { color: #ffffff; }
 	.codec-pin-icon-btn.active {
-		background: var(--accent-fill);
-		color: #ffffff;
-		border-color: var(--accent-fill);
+		background: #ffffff;
+		color: rgb(var(--black));
+		border-color: rgba(15, 23, 42, 0.14);
+		box-shadow: 0 1px 2px rgba(15, 23, 42, 0.10);
+	}
+	:global(html[data-theme="dark"]) .codec-pin-icon-btn.active {
+		background: var(--bg-control-hover);
+		color: #f8fafc;
+		border-color: rgba(255, 255, 255, 0.18);
+		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 	}
 	.codec-view-mode-wrap {
 		display: inline-flex;
@@ -928,31 +958,78 @@
 	.codec-view-btn:hover { color: rgb(var(--black)); }
 	:global(html[data-theme="dark"]) .codec-view-btn:hover { color: #ffffff; }
 	.codec-view-btn.active {
-		background: var(--accent-fill);
-		color: #ffffff;
-		border-color: var(--accent-fill);
+		background: #ffffff;
+		color: rgb(var(--black));
+		border-color: rgba(15, 23, 42, 0.14);
+		box-shadow: 0 1px 2px rgba(15, 23, 42, 0.10);
 	}
-	.codec-cap-legend {
-		display: flex;
+	:global(html[data-theme="dark"]) .codec-view-btn.active {
+		background: var(--bg-control-hover);
+		color: #f8fafc;
+		border-color: rgba(255, 255, 255, 0.18);
+		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+	}
+	.codec-ctrl-label-wrap {
+		position: relative;
+		display: inline-flex;
 		align-items: center;
-		flex-wrap: wrap;
-		gap: 0.35em 0.9em;
-		padding-top: 0.55em;
-		border-top: 1px solid var(--border-subtle);
-		font-size: 0.68em;
-		line-height: 1.25;
-		color: rgb(var(--gray));
+		gap: 0.35em;
 	}
-	.codec-cap-legend-label {
+	.codec-cap-help-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 15px;
+		height: 15px;
+		padding: 0;
+		border-radius: 50%;
+		border: 1px solid var(--border-strong);
+		background: transparent;
+		color: rgb(var(--gray));
+		font-size: 0.62em;
 		font-weight: 700;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		opacity: 0.85;
+		font-family: inherit;
+		line-height: 1;
+		cursor: pointer;
+		transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+	}
+	.codec-cap-help-btn:hover,
+	.codec-cap-help-btn[aria-expanded="true"] {
+		color: rgb(var(--black));
+		border-color: rgb(var(--gray));
+		background: rgba(148, 163, 184, 0.18);
+	}
+	:global(html[data-theme="dark"]) .codec-cap-help-btn:hover,
+	:global(html[data-theme="dark"]) .codec-cap-help-btn[aria-expanded="true"] {
+		color: #f8fafc;
+		border-color: rgba(255, 255, 255, 0.35);
+		background: rgba(255, 255, 255, 0.10);
+	}
+	.codec-cap-popover {
+		position: absolute;
+		top: calc(100% + 7px);
+		left: 0;
+		z-index: 40;
+		display: flex;
+		flex-direction: column;
+		gap: 0.42em;
+		padding: 0.58em 0.72em;
+		min-width: 126px;
+		background: var(--bg-card);
+		border: 1px solid var(--border-strong);
+		border-radius: 8px;
+		box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+		font-size: 0.7em;
+		line-height: 1.25;
+		color: rgb(var(--gray-dark));
+	}
+	:global(html[data-theme="dark"]) .codec-cap-popover {
+		box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
 	}
 	.codec-cap-legend-item {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.38em;
+		gap: 0.45em;
 		white-space: nowrap;
 		cursor: help;
 	}
@@ -1091,9 +1168,9 @@
 		display: inline-flex;
 		align-items: center;
 		padding: 1px 6px;
-		background: rgba(var(--accent-rgb), 0.12);
-		border: 1px solid rgba(var(--accent-rgb), 0.3);
-		color: var(--accent-text);
+		background: rgba(148, 163, 184, 0.14);
+		border: 1px solid var(--border-color);
+		color: rgb(var(--gray-dark));
 		border-radius: 4px;
 		font-size: 0.65em;
 		font-weight: 700;
@@ -1103,9 +1180,9 @@
 		line-height: 1.3;
 	}
 	:global(html[data-theme="dark"]) .codec-loupe-pill {
-		background: rgba(var(--accent-rgb), 0.2);
-		border-color: rgba(var(--accent-rgb), 0.45);
-		color: #fb923c;
+		background: rgba(255, 255, 255, 0.06);
+		border-color: rgba(255, 255, 255, 0.12);
+		color: #cbd5e1;
 	}
 	.codec-media-video {
 		width: 100%;
@@ -1298,21 +1375,18 @@
 	.codec-range-grip {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.35em;
-		font-size: 0.65em;
-		font-weight: 700;
-		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+		justify-content: center;
 		color: var(--accent-text);
 		cursor: grab;
-		white-space: nowrap;
-		padding: 0.18em 0.45em;
+		padding: 0.2em 0.35em;
 		border-radius: 4px;
 		background: rgba(var(--accent-rgb), 0.12);
-		border: 1px solid rgba(var(--accent-rgb), 0.25);
 		user-select: none;
 		-webkit-user-select: none;
+		opacity: 0.9;
+		transition: opacity 0.15s ease, background 0.15s ease;
 	}
-	.codec-range-grip:hover { background: rgba(var(--accent-rgb), 0.22); }
+	.codec-range-grip:hover { background: rgba(var(--accent-rgb), 0.24); opacity: 1; }
 	.codec-playhead {
 		position: absolute;
 		top: -7px;
@@ -1375,36 +1449,25 @@
 	.codec-range-badge {
 		display: inline-flex;
 		align-items: center;
-		justify-content: center;
-		gap: 0.35em;
-		background: rgba(var(--accent-rgb), 0.12);
-		border: 1px solid rgba(var(--accent-rgb), 0.3);
-		border-radius: 9999px;
-		padding: 0.18em 0.55em;
-		font-size: 0.68em;
+		justify-content: flex-end;
+		font-size: 0.7em;
 		font-weight: 600;
 		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 		font-variant-numeric: tabular-nums;
-		color: var(--accent-text);
+		color: rgb(var(--gray));
 		white-space: nowrap;
 		cursor: default;
-		width: 114px;
-		min-width: 114px;
-		max-width: 114px;
-		box-sizing: border-box;
 		flex-shrink: 0;
+	}
+	.codec-range-badge[data-tone="success"] {
+		color: #15803d;
+	}
+	:global(html[data-theme="dark"]) .codec-range-badge[data-tone="success"] {
+		color: #4ade80;
 	}
 	#codec-range-badge-text {
 		display: inline-block;
-		text-align: center;
-	}
-	.codec-range-badge-dot {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: var(--accent);
-		box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.8);
-		flex-shrink: 0;
+		text-align: right;
 	}
 	.codec-metrics-grid {
 		display: grid;
@@ -1441,7 +1504,6 @@
 		}
 		.codec-rack { padding: 0.55em 0.65em !important; gap: 0.5em !important; }
 		.codec-rack-controls, .codec-rack-bottom { gap: 0.5em !important; flex-wrap: wrap !important; }
-		.codec-cap-legend { padding-top: 0.45em !important; gap: 0.3em 0.7em !important; font-size: 0.65em !important; }
 		.codec-ctrl-label { font-size: 0.68em !important; }
 		.codec-seg-btn { padding: 0.28em 0.5em !important; font-size: 0.72em !important; }
 		.codec-run-btn {
@@ -1479,7 +1541,7 @@
 		.codec-timeline-header-row { gap: 0.35em !important; }
 		.codec-timeline-controls { gap: 0.25em !important; }
 		.codec-frame-readout { font-size: 0.68em !important; }
-		.codec-range-badge { padding: 0.15em 0.5em !important; font-size: 0.66em !important; }
+		.codec-range-badge { font-size: 0.66em !important; }
 		.codec-metrics-grid {
 			grid-template-columns: repeat(2, 1fr) !important;
 			gap: 0.45em !important;

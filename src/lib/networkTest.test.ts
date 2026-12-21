@@ -3,7 +3,10 @@ import {
 	UPLOAD_MAX_CHUNK_BYTES,
 	UPLOAD_MAX_STREAMS,
 	UPLOAD_MIN_CHUNK_BYTES,
+	WATCHDOG_MAX_TIMEOUT_MS,
+	WATCHDOG_MIN_TIMEOUT_MS,
 	classifyUploadFailure,
+	computeBaselinePing,
 	createUploadAccumulator,
 	formatTransferSize,
 	getNextUploadPlan,
@@ -64,21 +67,83 @@ describe('networkTest helpers', () => {
 		expect(acc.completedChunks).toBe(2);
 	});
 
+	it('uses upper-middle trimmed mean across proportional 500ms buckets to resist stalled sockets', () => {
+		const acc = createUploadAccumulator(0, 1000, 500);
+		// Warmup (0–1000ms)
+		acc.recordCompletion(10_000_000, 0, 1000);
+		// Steady 1000–6000ms: mostly 480 Mbps (30 MB per 500 ms), two stalled 120 Mbps buckets (7.5 MB), one 640 Mbps spike (40 MB)
+		const bucketMB = [30, 30, 7.5, 7.5, 30, 30, 30, 30, 30, 40];
+		for (let i = 0; i < bucketMB.length; i++) {
+			const start = 1000 + i * 500;
+			acc.recordCompletion(bucketMB[i] * 1_000_000, start, start + 500);
+		}
+		// Raw mean across steady window is dragged down by the two 120 Mbps stalls (< 430 Mbps)
+		expect(acc.getRawCumulativeMbps()).toBeLessThan(430);
+		// Upper-middle trimmed mean drops the stalled buckets and the 640 Mbps spike -> exactly 480 Mbps
+		expect(acc.getThroughputMbps()).toBeCloseTo(480, 2);
+		expect(acc.getDurationDisplaySec()).toBe(6);
+	});
+
+	it('spreads multi-bucket chunks proportionally without sawtooth spikes', () => {
+		const acc = createUploadAccumulator(0, 1000, 500);
+		// Single sustained transfer spanning 0..4500ms at exact constant 400 Mbps (50 MB / s = 225 MB)
+		acc.recordCompletion(225_000_000, 0, 4500);
+		expect(acc.getThroughputMbps()).toBeCloseTo(400, 2);
+	});
+
 	it('computes exact single-chunk slow mobile upload rate across extended wait', () => {
-		const acc = createUploadAccumulator(0, 500);
+		const acc = createUploadAccumulator(0, 1000, 500);
 		// 64 KB completes at 4.2s on a slow cellular uplink
 		acc.recordCompletion(64 * 1024, 0, 4200);
-		// (64 * 1024 * 8) / 4.2e6 ≈ 0.1248 Mbps even after warmup proration
+		// (64 * 1024 * 8) / 4.2e6 ≈ 0.1248 Mbps even with proportional buckets
 		expect(acc.getThroughputMbps()).toBeCloseTo((64 * 1024 * 8) / (4.2 * 1_000_000), 4);
 		expect(acc.getDurationDisplaySec()).toBe(4);
 	});
 
+	it('arms the stalled-socket watchdog only on fast links with >= 3 chunks', () => {
+		const slow = createUploadAccumulator(0, 1000);
+		slow.recordCompletion(64 * 1024, 0, 500);
+		slow.recordCompletion(64 * 1024, 500, 1000);
+		// Fewer than 3 chunks -> disabled
+		expect(slow.getStallTimeoutMs()).toBeNull();
+		slow.recordCompletion(64 * 1024, 1000, 1500);
+		// ~1 Mbps link -> still disabled
+		expect(slow.getStallTimeoutMs()).toBeNull();
+
+		const fast = createUploadAccumulator(0, 1000);
+		// 4 MB in 350ms (~91 Mbps per stream) -> arms at floor 1500ms
+		fast.recordCompletion(4_000_000, 0, 350);
+		fast.recordCompletion(4_000_000, 350, 700);
+		fast.recordCompletion(4_000_000, 700, 1050);
+		expect(fast.getStallTimeoutMs()).toBe(WATCHDOG_MIN_TIMEOUT_MS);
+
+		const mid = createUploadAccumulator(0, 1000);
+		// 4 MB in 600ms (~53 Mbps) -> 600 * 3.5 = 2100ms
+		mid.recordCompletion(4_000_000, 0, 600);
+		mid.recordCompletion(4_000_000, 600, 1200);
+		mid.recordCompletion(4_000_000, 1200, 1800);
+		expect(mid.getStallTimeoutMs()).toBe(2100);
+
+		const capped = createUploadAccumulator(0, 1000);
+		// 4 MB in 1000ms (32 Mbps) -> capped at 3000ms
+		capped.recordCompletion(4_000_000, 0, 1000);
+		capped.recordCompletion(4_000_000, 1000, 2000);
+		capped.recordCompletion(4_000_000, 2000, 3000);
+		expect(capped.getStallTimeoutMs()).toBe(WATCHDOG_MAX_TIMEOUT_MS);
+	});
+
+	it('uses 25th percentile for ping baseline to ignore isolated spikes', () => {
+		expect(computeBaselinePing([])).toBe(0);
+		expect(computeBaselinePing([19, 20, 20, 21, 21, 22, 53, 88, 120, 140, 20, 21, 20, 22, 19, 21])).toBe(20);
+		expect(computeBaselinePing([18, 20, 22, 24])).toBe(18);
+	});
+
 	it('falls back to pre-warmup completions and handles zero bytes cleanly', () => {
-		const empty = createUploadAccumulator(100, 500);
+		const empty = createUploadAccumulator(100, 1000);
 		expect(empty.getThroughputMbps()).toBe(0);
 		expect(empty.getDurationDisplaySec()).toBe(1);
 
-		const earlyOnly = createUploadAccumulator(0, 500);
+		const earlyOnly = createUploadAccumulator(0, 1000);
 		earlyOnly.recordCompletion(250_000, 0, 200);
 		expect(earlyOnly.getThroughputMbps()).toBeCloseTo(10, 4);
 	});

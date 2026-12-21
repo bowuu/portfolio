@@ -105,6 +105,7 @@
 		UPLOAD_MIN_CHUNK_BYTES,
 		UPLOAD_WARMUP_MS,
 		classifyUploadFailure,
+		computeBaselinePing,
 		createUploadAccumulator,
 		formatTransferSize,
 		getNextUploadPlan,
@@ -302,9 +303,8 @@
 			for (let i = 1; i < pings.length; i++) {
 				diffSum += Math.abs(pings[i] - pings[i - 1]);
 			}
-			const sortedPings = [...pings].sort((a, b) => a - b);
-			const hasPingBaseline = sortedPings.length > 0;
-			const medianPing = hasPingBaseline ? Math.round(sortedPings[Math.floor(sortedPings.length / 2)]) : 0;
+			const hasPingBaseline = pings.length > 0;
+			const medianPing = hasPingBaseline ? computeBaselinePing(pings) : 0;
 			const jitter = pings.length > 1 ? (diffSum / (pings.length - 1)).toFixed(1) : (hasPingBaseline ? '0.0' : '--');
 			const finalLossRate = ((failed / totalProbes) * 100).toFixed(0);
 
@@ -464,7 +464,7 @@
 			if (progressBar) progressBar.style.width = '65%';
 
 			// ==========================================
-			// STAGE 3: MULTI-STREAM SUSTAINED UPLOAD (3s, adaptive ramp, zero preflight)
+			// STAGE 3: MULTI-STREAM SUSTAINED UPLOAD (6s, adaptive ramp, stall watchdog, zero preflight)
 			// ==========================================
 			if (statusText) statusText.textContent = 'Saturating return pipeline with multi-stream upstream channels...';
 			if (upSubEl) upSubEl.textContent = 'Measuring...';
@@ -480,7 +480,12 @@
 			}
 			// text/plain is CORS-safelisted and the fixed URL avoids busting preflight cache on HTTP/1.1
 			const upMaxBlob = new Blob([upMaxBuf], { type: 'text/plain' });
-			const upXhrs = new Set<XMLHttpRequest>();
+			interface ActiveUploadEntry {
+				xhr: XMLHttpRequest;
+				reqStart: number;
+				recycle: () => void;
+			}
+			const upXhrs = new Set<ActiveUploadEntry>();
 			const upBloatControllers = new Set<AbortController>();
 			const u0 = performance.now();
 			const upAcc = createUploadAccumulator(u0, UPLOAD_WARMUP_MS);
@@ -495,6 +500,14 @@
 			const upTicker = setInterval(() => {
 				const now = performance.now();
 				const elapsedTotal = (now - u0) / 1000;
+				const stallTimeoutMs = upAcc.getStallTimeoutMs();
+				if (stallTimeoutMs !== null) {
+					for (const entry of [...upXhrs]) {
+						if (now - entry.reqStart >= stallTimeoutMs) {
+							entry.recycle();
+						}
+					}
+				}
 				const curMbps = upAcc.getThroughputMbps();
 				if (upAcc.totalBytes > 0 && curMbps > 0) {
 					if (upEl) upEl.textContent = curMbps.toFixed(1);
@@ -541,8 +554,8 @@
 			const finishUp = () => {
 				if (isUpDone) return;
 				isUpDone = true;
-				upXhrs.forEach((xhr) => {
-					try { xhr.abort(); } catch (_) {}
+				upXhrs.forEach((entry) => {
+					try { entry.xhr.abort(); } catch (_) {}
 				});
 				upXhrs.clear();
 				upBloatControllers.forEach((c) => {
@@ -553,16 +566,26 @@
 			};
 
 			const sendUploadChunk = (chunkBytes: number) =>
-				new Promise<{ ok: boolean; reqStart: number; doneNow: number; transient: boolean }>((resolve) => {
+				new Promise<{ ok: boolean; reqStart: number; doneNow: number; transient: boolean; stalled: boolean }>((resolve) => {
 					const xhr = new XMLHttpRequest();
 					const reqStart = performance.now();
 					let lastLoaded = 0;
 					let settled = false;
+					let stalled = false;
+					const entry: ActiveUploadEntry = {
+						xhr,
+						reqStart,
+						recycle: () => {
+							if (settled) return;
+							stalled = true;
+							try { xhr.abort(); } catch (_) {}
+						},
+					};
 					const settle = (ok: boolean, transient: boolean) => {
 						if (settled) return;
 						settled = true;
-						upXhrs.delete(xhr);
-						resolve({ ok, reqStart, doneNow: performance.now(), transient });
+						upXhrs.delete(entry);
+						resolve({ ok, reqStart, doneNow: performance.now(), transient, stalled });
 					};
 
 					xhr.open('POST', UPLOAD_ENDPOINT, true);
@@ -579,7 +602,7 @@
 					};
 					xhr.onerror = () => settle(false, false);
 					xhr.onabort = () => settle(false, false);
-					upXhrs.add(xhr);
+					upXhrs.add(entry);
 					try {
 						xhr.send(upMaxBlob.slice(0, chunkBytes, 'text/plain'));
 					} catch (_) {
@@ -592,6 +615,7 @@
 				activeWorkers++;
 				let chunkSize = initialChunkBytes;
 				let consecutiveErrors = 0;
+				let consecutiveStalls = 0;
 				(async () => {
 					try {
 						while (!isUpDone) {
@@ -603,6 +627,7 @@
 							if (isUpDone) break;
 							if (res.ok) {
 								consecutiveErrors = 0;
+								consecutiveStalls = 0;
 								upAcc.recordCompletion(chunkSize, res.reqStart, res.doneNow);
 								const afterSec = (res.doneNow - u0) / 1000;
 								if (afterSec >= UPLOAD_DURATION_SEC) {
@@ -616,6 +641,10 @@
 								while (activeWorkers < targetStreams && !isUpDone) {
 									spawnUpWorker(sharedChunkBytes);
 								}
+							} else if (res.stalled) {
+								// Recycle dead HTTP/1.1 connection immediately; cap consecutive stalls so degraded links stop cleanly
+								consecutiveStalls++;
+								if (consecutiveStalls >= 4) break;
 							} else {
 								consecutiveErrors++;
 								if (!res.transient && consecutiveErrors >= 3) break;

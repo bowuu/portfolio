@@ -97,6 +97,18 @@
 <script>
 	import { COLO_NAMES, getVisitorInfoCached, haversineKm } from '../lib/colo';
 	import { COLO_COORDS } from '../lib/coloCoords';
+	import {
+		UPLOAD_DURATION_SEC,
+		UPLOAD_ENDPOINT,
+		UPLOAD_MAX_CHUNK_BYTES,
+		UPLOAD_MAX_WAIT_SEC,
+		UPLOAD_MIN_CHUNK_BYTES,
+		UPLOAD_WARMUP_MS,
+		classifyUploadFailure,
+		createUploadAccumulator,
+		formatTransferSize,
+		getNextUploadPlan,
+	} from '../lib/networkTest';
 	import { escapeHtml } from '../lib/ui';
 
 	let isBenchmarking = false;
@@ -452,15 +464,12 @@
 			if (progressBar) progressBar.style.width = '65%';
 
 			// ==========================================
-			// STAGE 3: MULTI-STREAM SUSTAINED UPLOAD (3s, adaptive chunks)
+			// STAGE 3: MULTI-STREAM SUSTAINED UPLOAD (3s, adaptive ramp, zero preflight)
 			// ==========================================
 			if (statusText) statusText.textContent = 'Saturating return pipeline with multi-stream upstream channels...';
 			if (upSubEl) upSubEl.textContent = 'Measuring...';
 
-			const upDurationSec = 3.0;
-			const upStreams = 4;
-			const maxUpChunkSize = 2 * 1024 * 1024; // 2MB max chunk
-			const upMaxBuf = new Uint8Array(maxUpChunkSize);
+			const upMaxBuf = new Uint8Array(UPLOAD_MAX_CHUNK_BYTES);
 			// Populate every byte with fast non-zero xorshift PRNG to prevent proxy/tunnel compression skew
 			let rng = 0x6d2b79f5;
 			for (let i = 0; i < upMaxBuf.length; i++) {
@@ -469,29 +478,38 @@
 				rng ^= rng << 5;
 				upMaxBuf[i] = rng & 0xff;
 			}
-			const upControllers = new Set<AbortController>();
+			// text/plain is CORS-safelisted and the fixed URL avoids busting preflight cache on HTTP/1.1
+			const upMaxBlob = new Blob([upMaxBuf], { type: 'text/plain' });
+			const upXhrs = new Set<XMLHttpRequest>();
 			const upBloatControllers = new Set<AbortController>();
-
-			let upTotalBytes = 0;
-			let upSteadyBytes = 0;
-			let upSteadyStartTime = 0;
 			const u0 = performance.now();
-			const upWarmupMs = 500;
+			const upAcc = createUploadAccumulator(u0, UPLOAD_WARMUP_MS);
+			let upInflightProgressBytes = 0;
+			let upHadProgress = false;
+			let upTimedOut = false;
 			let isUpDone = false;
+			let activeWorkers = 0;
+			let targetStreams = 1;
+			let sharedChunkBytes = UPLOAD_MIN_CHUNK_BYTES;
 
 			const upTicker = setInterval(() => {
 				const now = performance.now();
 				const elapsedTotal = (now - u0) / 1000;
-				const activeBytes = upSteadyBytes > 0 ? upSteadyBytes : upTotalBytes;
-				const activeElapsed =
-					upSteadyBytes > 0 && upSteadyStartTime > 0
-						? (now - upSteadyStartTime) / 1000
-						: elapsedTotal;
-				if (activeElapsed > 0.15 && activeBytes > 0) {
-					const curMbps = (activeBytes * 8) / (activeElapsed * 1_000_000);
+				const curMbps = upAcc.getThroughputMbps();
+				if (upAcc.totalBytes > 0 && curMbps > 0) {
 					if (upEl) upEl.textContent = curMbps.toFixed(1);
+					if (upSubEl) upSubEl.textContent = `Measuring (${formatTransferSize(upAcc.totalBytes)})...`;
+				} else if (upInflightProgressBytes > 0) {
+					if (upSubEl) {
+						upSubEl.textContent =
+							elapsedTotal >= UPLOAD_DURATION_SEC
+								? `Waiting for slow upload (${formatTransferSize(upInflightProgressBytes)} sent)...`
+								: `Uploading (${formatTransferSize(upInflightProgressBytes)} sent)...`;
+					}
+				} else if (elapsedTotal >= UPLOAD_DURATION_SEC && upSubEl) {
+					upSubEl.textContent = 'Waiting for slow upload...';
 				}
-				const progressPct = 65 + Math.min(35, (elapsedTotal / upDurationSec) * 35);
+				const progressPct = 65 + Math.min(34, (elapsedTotal / UPLOAD_DURATION_SEC) * 34);
 				if (progressBar) progressBar.style.width = `${progressPct.toFixed(0)}%`;
 			}, 80);
 
@@ -515,63 +533,130 @@
 				}
 			}, 350);
 
-			const runUpWorker = async (workerId: number) => {
-				// Start with 256 KB so slow links (<8 Mbps) complete quickly, then ramp up to 2 MB
-				let chunkSize = 256 * 1024;
-				const steadyWindowStart = u0 + upWarmupMs;
-				while (!isUpDone && (performance.now() - u0) / 1000 < upDurationSec) {
-					const ctrl = new AbortController();
-					upControllers.add(ctrl);
+			let resolveUpWait!: () => void;
+			const upFinished = new Promise<void>((resolve) => {
+				resolveUpWait = resolve;
+			});
+
+			const finishUp = () => {
+				if (isUpDone) return;
+				isUpDone = true;
+				upXhrs.forEach((xhr) => {
+					try { xhr.abort(); } catch (_) {}
+				});
+				upXhrs.clear();
+				upBloatControllers.forEach((c) => {
+					try { c.abort(); } catch (_) {}
+				});
+				upBloatControllers.clear();
+				resolveUpWait();
+			};
+
+			const sendUploadChunk = (chunkBytes: number) =>
+				new Promise<{ ok: boolean; reqStart: number; doneNow: number; transient: boolean }>((resolve) => {
+					const xhr = new XMLHttpRequest();
 					const reqStart = performance.now();
-					const payload = upMaxBuf.subarray(0, chunkSize);
+					let lastLoaded = 0;
+					let settled = false;
+					const settle = (ok: boolean, transient: boolean) => {
+						if (settled) return;
+						settled = true;
+						upXhrs.delete(xhr);
+						resolve({ ok, reqStart, doneNow: performance.now(), transient });
+					};
+
+					xhr.open('POST', UPLOAD_ENDPOINT, true);
+					xhr.upload.onprogress = (e) => {
+						if (e.loaded > lastLoaded) {
+							upInflightProgressBytes += e.loaded - lastLoaded;
+							lastLoaded = e.loaded;
+							upHadProgress = true;
+						}
+					};
+					xhr.onload = () => {
+						const ok = xhr.status >= 200 && xhr.status < 300;
+						settle(ok, !ok && xhr.status >= 500);
+					};
+					xhr.onerror = () => settle(false, false);
+					xhr.onabort = () => settle(false, false);
+					upXhrs.add(xhr);
 					try {
-						const res = await fetch(`https://speed.cloudflare.com/__up?_u=${workerId}_${Date.now()}`, {
-							method: 'POST',
-							body: payload,
-							headers: { 'Content-Type': 'application/octet-stream' },
-							signal: ctrl.signal,
-						});
-						if (res.ok) {
-							const doneNow = performance.now();
-							upTotalBytes += chunkSize;
-							if (doneNow > steadyWindowStart) {
-								if (upSteadyStartTime === 0) {
-									upSteadyStartTime = Math.max(reqStart, steadyWindowStart);
-								}
-								// Prorate chunks that straddled the warmup cutoff so pre-warmup bytes don't inflate slow links
-								const reqDuration = Math.max(1, doneNow - reqStart);
-								const steadyOverlap = reqStart >= steadyWindowStart ? 1 : (doneNow - steadyWindowStart) / reqDuration;
-								upSteadyBytes += Math.round(chunkSize * Math.max(0, Math.min(1, steadyOverlap)));
+						xhr.send(upMaxBlob.slice(0, chunkBytes, 'text/plain'));
+					} catch (_) {
+						settle(false, false);
+					}
+				});
+
+			const spawnUpWorker = (initialChunkBytes: number) => {
+				if (isUpDone) return;
+				activeWorkers++;
+				let chunkSize = initialChunkBytes;
+				let consecutiveErrors = 0;
+				(async () => {
+					try {
+						while (!isUpDone) {
+							const elapsedSec = (performance.now() - u0) / 1000;
+							if (elapsedSec >= UPLOAD_MAX_WAIT_SEC || (elapsedSec >= UPLOAD_DURATION_SEC && upAcc.totalBytes > 0)) {
+								break;
 							}
-							const reqMs = doneNow - reqStart;
-							if (reqMs < 250 && chunkSize < maxUpChunkSize) {
-								chunkSize = Math.min(maxUpChunkSize, chunkSize * 2);
+							const res = await sendUploadChunk(chunkSize);
+							if (isUpDone) break;
+							if (res.ok) {
+								consecutiveErrors = 0;
+								upAcc.recordCompletion(chunkSize, res.reqStart, res.doneNow);
+								const afterSec = (res.doneNow - u0) / 1000;
+								if (afterSec >= UPLOAD_DURATION_SEC) {
+									finishUp();
+									break;
+								}
+								const plan = getNextUploadPlan(chunkSize, res.doneNow - res.reqStart, targetStreams);
+								chunkSize = plan.nextChunkBytes;
+								if (plan.nextChunkBytes > sharedChunkBytes) sharedChunkBytes = plan.nextChunkBytes;
+								if (plan.nextTargetStreams > targetStreams) targetStreams = plan.nextTargetStreams;
+								while (activeWorkers < targetStreams && !isUpDone) {
+									spawnUpWorker(sharedChunkBytes);
+								}
+							} else {
+								consecutiveErrors++;
+								if (!res.transient && consecutiveErrors >= 3) break;
+								if (consecutiveErrors >= 5) break;
+								await new Promise((r) => setTimeout(r, 100));
 							}
 						}
-					} catch (_) {
-						// Expected on abort
 					} finally {
-						upControllers.delete(ctrl);
+						activeWorkers--;
+						if (activeWorkers === 0) finishUp();
 					}
+				})();
+			};
+
+			const onUpAbort = () => finishUp();
+			runSignal.addEventListener('abort', onUpAbort, { once: true });
+
+			let upExtendedTimer: ReturnType<typeof setTimeout> | null = null;
+			const upTimer = setTimeout(() => {
+				if (isUpDone) return;
+				if (upAcc.totalBytes > 0) {
+					finishUp();
+					return;
 				}
-			};
+				// Extend wait for slow mobile links so a chunk in progress can finish instead of returning 0 bytes
+				const remainingMs = Math.max(0, (UPLOAD_MAX_WAIT_SEC - UPLOAD_DURATION_SEC) * 1000);
+				upExtendedTimer = setTimeout(() => {
+					if (!isUpDone && upAcc.totalBytes === 0) upTimedOut = true;
+					finishUp();
+				}, remainingMs);
+			}, UPLOAD_DURATION_SEC * 1000);
 
-			const abortAllUp = () => {
-				isUpDone = true;
-				upControllers.forEach(c => { try { c.abort(); } catch (_) {} });
-				upBloatControllers.forEach(c => { try { c.abort(); } catch (_) {} });
-			};
-			runSignal.addEventListener('abort', abortAllUp, { once: true });
+			// Start with 1 x 64 KB probe so slow mobile completes quickly; fast links unlock 6 streams within ~1 RTT
+			spawnUpWorker(UPLOAD_MIN_CHUNK_BYTES);
+			await upFinished;
 
-			const upTimeout = setTimeout(abortAllUp, (upDurationSec + 0.15) * 1000);
-
-			await Promise.allSettled(Array.from({ length: upStreams }, (_, i) => runUpWorker(i)));
-			isUpDone = true;
-			runSignal.removeEventListener('abort', abortAllUp);
-			clearTimeout(upTimeout);
+			runSignal.removeEventListener('abort', onUpAbort);
+			clearTimeout(upTimer);
+			if (upExtendedTimer !== null) clearTimeout(upExtendedTimer);
 			clearInterval(upTicker);
 			clearInterval(upBloatInterval);
-			upBloatControllers.forEach(c => { try { c.abort(); } catch (_) {} });
 
 			if (runSignal.aborted) {
 				if (statusText) statusText.textContent = 'Network benchmark cancelled.';
@@ -579,21 +664,22 @@
 				return;
 			}
 
-			const upBytesToCount = upSteadyBytes > 0 ? upSteadyBytes : upTotalBytes;
-			const finalUpElapsed =
-				upSteadyBytes > 0 && upSteadyStartTime > 0
-					? (performance.now() - upSteadyStartTime) / 1000
-					: (performance.now() - u0) / 1000;
-			const finalUpMbps = (upBytesToCount * 8) / (Math.max(finalUpElapsed, 0.001) * 1_000_000);
+			const upTotalBytes = upAcc.totalBytes;
+			const finalUpMbps = upAcc.getThroughputMbps();
+			const upFailureKind = upTotalBytes === 0 ? classifyUploadFailure({ hadProgress: upHadProgress, timedOut: upTimedOut }) : null;
 			if (upTotalBytes === 0) {
-				if (upEl) upEl.textContent = 'Blocked';
+				if (upEl) upEl.textContent = upFailureKind === 'timed_out' ? 'Timed out' : 'Blocked';
 				if (upUnitEl) upUnitEl.style.display = 'none';
-				if (upSubEl) upSubEl.textContent = 'speed.cloudflare.com unreachable';
+				if (upSubEl) {
+					upSubEl.textContent =
+						upFailureKind === 'timed_out'
+							? `No chunk finished in ${UPLOAD_MAX_WAIT_SEC}s`
+							: 'speed.cloudflare.com unreachable';
+				}
 			} else {
 				if (upEl) upEl.textContent = finalUpMbps > 0 ? finalUpMbps.toFixed(1) : '--';
 				if (upUnitEl) upUnitEl.style.display = '';
-				const upSecDisplay = Math.max(1, Math.round((performance.now() - u0) / 1000));
-				if (upSubEl) upSubEl.textContent = `Sustained (${(upTotalBytes / (1024 * 1024)).toFixed(1)} MB / ${upSecDisplay}s)`;
+				if (upSubEl) upSubEl.textContent = `Sustained (${formatTransferSize(upTotalBytes)} / ${upAcc.getDurationDisplaySec()}s)`;
 			}
 
 			// ==========================================
@@ -651,7 +737,12 @@
 			} else if (downTotalBytes === 0 && upTotalBytes === 0) {
 				if (statusText) statusText.innerHTML = '<span style="color: rgb(239, 68, 68); font-weight: 600;">Notice:</span> speed.cloudflare.com throughput test blocked by ad-blocker or firewall policy. Edge ping &amp; latency succeeded.';
 			} else if (upTotalBytes === 0) {
-				if (statusText) statusText.innerHTML = '<span style="color: rgb(245, 158, 11); font-weight: 600;">Partial:</span> Download measured, but upload endpoint timed out or was blocked.';
+				if (statusText) {
+					statusText.innerHTML =
+						upFailureKind === 'timed_out'
+							? '<span style="color: rgb(245, 158, 11); font-weight: 600;">Partial:</span> Download measured, but upload timed out on a slow or unstable connection.'
+							: '<span style="color: rgb(245, 158, 11); font-weight: 600;">Partial:</span> Download measured, but upload endpoint was blocked.';
+				}
 			} else {
 				const targetSummary = detectedColo
 					? ` via Cloudflare ${escapeHtml(detectedColo)} Edge (${escapeHtml(detectedCity)})`

@@ -1317,8 +1317,13 @@ const defaultModel = manifest[0];
 		outline: none;
 		transition: border-color 0.15s ease;
 	}
-	.model-select:hover, .model-select:focus {
+	.model-select:focus {
 		border-color: var(--accent);
+	}
+	@media (hover: hover) {
+		.model-select:hover {
+			border-color: var(--accent);
+		}
 	}
 
 	.cad-controls-top {
@@ -1699,8 +1704,10 @@ const defaultModel = manifest[0];
 		box-sizing: border-box;
 		transition: transform 0.15s ease, box-shadow 0.15s ease;
 	}
-	.color-dot:hover {
-		transform: scale(1.12);
+	@media (hover: hover) {
+		.color-dot:hover {
+			transform: scale(1.12);
+		}
 	}
 	.color-dot.active {
 		transform: scale(1.08);

@@ -2357,9 +2357,11 @@
 		flex-shrink: 0;
 	}
 
-	.vol-btn:hover {
-		color: var(--accent);
-		transform: scale(1.1);
+	@media (hover: hover) {
+		.vol-btn:hover {
+			color: var(--accent);
+			transform: scale(1.1);
+		}
 	}
 
 	.vol-btn:active {
@@ -2396,8 +2398,10 @@
 		transition: color 0.15s ease, transform 0.15s ease;
 	}
 
-	.vol-text:hover {
-		color: var(--accent);
+	@media (hover: hover) {
+		.vol-text:hover {
+			color: var(--accent);
+		}
 	}
 
 	.vol-text:active {
@@ -2441,9 +2445,11 @@
 		background: var(--bg-panel);
 	}
 
-	.audio-col:not(.controls-col):hover {
-		border-color: var(--panel-hover-border);
-		box-shadow: var(--panel-hover-shadow);
+	@media (hover: hover) {
+		.audio-col:not(.controls-col):hover {
+			border-color: var(--panel-hover-border);
+			box-shadow: var(--panel-hover-shadow);
+		}
 	}
 
 	.col-head {
@@ -2776,9 +2782,11 @@
 		background: var(--bg-panel);
 	}
 
-	.control-group:hover {
-		border-color: var(--panel-hover-border);
-		box-shadow: var(--panel-hover-shadow);
+	@media (hover: hover) {
+		.control-group:hover {
+			border-color: var(--panel-hover-border);
+			box-shadow: var(--panel-hover-shadow);
+		}
 	}
 
 	.group-header {
@@ -2861,9 +2869,11 @@
 		background: var(--bg-control);
 	}
 
-	.tone-btn:hover {
-		border-color: var(--accent);
-		transform: translateY(-1px);
+	@media (hover: hover) {
+		.tone-btn:hover {
+			border-color: var(--accent);
+			transform: translateY(-1px);
+		}
 	}
 
 	.tone-btn.active {
@@ -3006,11 +3016,13 @@
 		box-sizing: border-box;
 	}
 
-	.sweep-btn:hover {
-		background: #c2410c;
-		border-color: #9a3412;
-		transform: translateY(-1px);
-		box-shadow: 0 3px 8px rgba(194, 65, 12, 0.35);
+	@media (hover: hover) {
+		.sweep-btn:hover:not(.active) {
+			background: #c2410c;
+			border-color: #9a3412;
+			transform: translateY(-1px);
+			box-shadow: 0 3px 8px rgba(194, 65, 12, 0.35);
+		}
 	}
 
 	.sweep-btn.active {
@@ -3092,10 +3104,12 @@
 		color: #f4f4f5;
 	}
 
-	.slider-play-btn:hover {
-		border-color: var(--accent);
-		color: var(--accent);
-		transform: translateY(-1px);
+	@media (hover: hover) {
+		.slider-play-btn:hover {
+			border-color: var(--accent);
+			color: var(--accent);
+			transform: translateY(-1px);
+		}
 	}
 
 	.slider-play-btn.active {
@@ -3105,10 +3119,12 @@
 		box-shadow: 0 0 10px rgba(234, 88, 12, 0.4);
 	}
 
-	.slider-play-btn.active:hover {
-		background: #c2410c !important;
-		border-color: #9a3412 !important;
-		color: #ffffff !important;
+	@media (hover: hover) {
+		.slider-play-btn.active:hover {
+			background: #c2410c !important;
+			border-color: #9a3412 !important;
+			color: #ffffff !important;
+		}
 	}
 
 	.slider-play-btn .play-icon {

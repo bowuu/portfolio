@@ -248,10 +248,12 @@ const commitUrl = commitHash ? `https://github.com/bowuu/portfolio/commit/${comm
 		transition: color 0.15s ease, opacity 0.15s ease;
 		margin-left: 0.25em;
 	}
-	.commit-link:hover {
-		color: var(--accent-text);
-		opacity: 1;
-		text-decoration: underline;
+	@media (hover: hover) {
+		.commit-link:hover {
+			color: var(--accent-text);
+			opacity: 1;
+			text-decoration: underline;
+		}
 	}
 	.footer-extras-btn {
 		display: inline-flex;
@@ -267,10 +269,12 @@ const commitUrl = commitHash ? `https://github.com/bowuu/portfolio/commit/${comm
 		cursor: pointer;
 		transition: all 0.15s ease;
 	}
-	.footer-extras-btn:hover {
-		border-color: var(--accent);
-		color: var(--accent-text);
-		background: rgba(var(--accent-rgb), 0.12);
+	@media (hover: hover) {
+		.footer-extras-btn:hover {
+			border-color: var(--accent);
+			color: var(--accent-text);
+			background: rgba(var(--accent-rgb), 0.12);
+		}
 	}
 	.extras-sparkle-icon {
 		color: var(--accent);

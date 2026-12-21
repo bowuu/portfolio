@@ -864,9 +864,11 @@
 	:global(html[data-theme="dark"]) .b-tile {
 		background: var(--bg-panel);
 	}
-	.b-tile:hover {
-		border-color: var(--panel-hover-border);
-		box-shadow: var(--panel-hover-shadow);
+	@media (hover: hover) {
+		.b-tile:hover {
+			border-color: var(--panel-hover-border);
+			box-shadow: var(--panel-hover-shadow);
+		}
 	}
 	.b-tile-label {
 		font-size: 0.74em;

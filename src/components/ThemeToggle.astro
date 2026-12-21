@@ -54,12 +54,14 @@
 		padding: 0;
 		transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 	}
-	.theme-toggle:hover {
-		background: rgba(99, 102, 241, 0.16);
-		color: #4338ca;
-		border-color: rgba(99, 102, 241, 0.65);
-		box-shadow: 0 2px 10px rgba(99, 102, 241, 0.2);
-		transform: translateY(-1px);
+	@media (hover: hover) {
+		.theme-toggle:hover {
+			background: rgba(99, 102, 241, 0.16);
+			color: #4338ca;
+			border-color: rgba(99, 102, 241, 0.65);
+			box-shadow: 0 2px 10px rgba(99, 102, 241, 0.2);
+			transform: translateY(-1px);
+		}
 	}
 	
 	/* Light mode: show vibrant celestial moon, hide sun */
@@ -77,12 +79,14 @@
 		border-color: rgba(250, 204, 21, 0.32);
 		color: #facc15;
 	}
-	:global(html[data-theme="dark"]) .theme-toggle:hover {
-		background: rgba(250, 204, 21, 0.18);
-		border-color: rgba(250, 204, 21, 0.65);
-		color: #fde047;
-		box-shadow: 0 0 12px rgba(250, 204, 21, 0.28);
-		transform: translateY(-1px);
+	@media (hover: hover) {
+		:global(html[data-theme="dark"]) .theme-toggle:hover {
+			background: rgba(250, 204, 21, 0.18);
+			border-color: rgba(250, 204, 21, 0.65);
+			color: #fde047;
+			box-shadow: 0 0 12px rgba(250, 204, 21, 0.28);
+			transform: translateY(-1px);
+		}
 	}
 	:global(html[data-theme="dark"]) .sun-icon {
 		display: block;

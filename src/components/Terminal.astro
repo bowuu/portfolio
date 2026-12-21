@@ -2241,24 +2241,31 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 		transition: background 0.12s ease, color 0.12s ease;
 	}
 
-	.wm-btn:hover {
-		background: rgba(255, 255, 255, 0.10);
-		color: #f1f5f9;
+	.wm-btn:focus-visible {
+		outline: 1.5px solid #cbd5e1;
+		outline-offset: 1px;
 	}
 
-	.wm-close:hover {
-		background: rgba(239, 68, 68, 0.75);
-		color: #fff;
-	}
+	@media (hover: hover) {
+		.wm-btn:hover {
+			background: rgba(255, 255, 255, 0.10);
+			color: #f1f5f9;
+		}
 
-	.wm-min:hover {
-		background: rgba(255, 255, 255, 0.12);
-		color: #fff;
-	}
+		.wm-close:hover {
+			background: rgba(239, 68, 68, 0.75);
+			color: #fff;
+		}
 
-	.wm-max:hover {
-		background: rgba(255, 255, 255, 0.12);
-		color: #fff;
+		.wm-min:hover {
+			background: rgba(255, 255, 255, 0.12);
+			color: #fff;
+		}
+
+		.wm-max:hover {
+			background: rgba(255, 255, 255, 0.12);
+			color: #fff;
+		}
 	}
 
 	.wm-fx {
@@ -2313,18 +2320,20 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 		color: #5e6a7c;
 	}
 
-	.wm-fx:hover {
-		color: #f1f5f9;
-		background: rgba(255, 255, 255, 0.10);
-	}
+	@media (hover: hover) {
+		.wm-fx:hover {
+			color: #f1f5f9;
+			background: rgba(255, 255, 255, 0.10);
+		}
 
-	.wm-fx.wm-toggle:not(.active):hover {
-		color: #cbd5e1;
-		background: rgba(255, 255, 255, 0.08);
-	}
+		.wm-fx.wm-toggle:not(.active):hover {
+			color: #cbd5e1;
+			background: rgba(255, 255, 255, 0.08);
+		}
 
-	.wm-fx:hover svg {
-		transform: scale(1.06);
+		.wm-fx:hover svg {
+			transform: scale(1.06);
+		}
 	}
 
 	.wm-fx:focus-visible {
@@ -2359,8 +2368,10 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 		background: rgba(255, 255, 255, 0.16);
 		border-radius: 4px;
 	}
-	.terminal-screen::-webkit-scrollbar-thumb:hover {
-		background: rgba(255, 255, 255, 0.26);
+	@media (hover: hover) {
+		.terminal-screen::-webkit-scrollbar-thumb:hover {
+			background: rgba(255, 255, 255, 0.26);
+		}
 	}
 
 	/* TERMINAL BANNER */
@@ -2487,8 +2498,10 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 		text-decoration: underline;
 		transition: color 0.12s ease;
 	}
-	:global(.term-link:hover) {
-		color: #f97316;
+	@media (hover: hover) {
+		:global(.term-link:hover) {
+			color: #f97316;
+		}
 	}
 
 

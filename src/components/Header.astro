@@ -333,8 +333,10 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 		transition: border-color 0.12s ease, color 0.12s ease;
 		cursor: pointer;
 	}
-	.nav-link:hover {
-		color: var(--accent-text);
+	@media (hover: hover) {
+		.nav-link:hover {
+			color: var(--accent-text);
+		}
 	}
 	.nav-link.active {
 		border-bottom: 4px solid var(--accent);
@@ -361,9 +363,11 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 		align-items: center;
 		transition: color 0.15s ease, transform 0.15s ease;
 	}
-	.social-links a:hover {
-		color: var(--accent-text);
-		transform: translateY(-1px);
+	@media (hover: hover) {
+		.social-links a:hover {
+			color: var(--accent-text);
+			transform: translateY(-1px);
+		}
 	}
 
 	.header-tools {
@@ -387,12 +391,14 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 		transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 		box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
 	}
-	.terminal-toggle-btn:hover {
-		background: #27272a;
-		color: #ffffff;
-		border-color: rgba(249, 115, 22, 0.65);
-		box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22), 0 0 8px rgba(249, 115, 22, 0.25);
-		transform: translateY(-1px);
+	@media (hover: hover) {
+		.terminal-toggle-btn:hover {
+			background: #27272a;
+			color: #ffffff;
+			border-color: rgba(249, 115, 22, 0.65);
+			box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22), 0 0 8px rgba(249, 115, 22, 0.25);
+			transform: translateY(-1px);
+		}
 	}
 	:global(html[data-theme="dark"]) .terminal-toggle-btn {
 		background: #000000;
@@ -400,12 +406,14 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 		color: #f8fafc;
 		box-shadow: 0 0 8px rgba(255, 255, 255, 0.06), 0 1px 4px rgba(0, 0, 0, 0.6);
 	}
-	:global(html[data-theme="dark"]) .terminal-toggle-btn:hover {
-		background: #000000;
-		color: #f97316;
-		border-color: rgba(249, 115, 22, 0.75);
-		box-shadow: 0 0 14px rgba(249, 115, 22, 0.28);
-		transform: translateY(-1px);
+	@media (hover: hover) {
+		:global(html[data-theme="dark"]) .terminal-toggle-btn:hover {
+			background: #000000;
+			color: #f97316;
+			border-color: rgba(249, 115, 22, 0.75);
+			box-shadow: 0 0 14px rgba(249, 115, 22, 0.28);
+			transform: translateY(-1px);
+		}
 	}
 
 	/* Mobile Menu Button - Hidden on desktop */
@@ -423,19 +431,23 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 		padding: 0;
 		transition: all 0.2s ease;
 	}
-	.mobile-menu-btn:hover {
-		background: rgba(var(--gray-light), 0.4);
-		color: var(--accent);
-		border-color: var(--accent);
+	@media (hover: hover) {
+		.mobile-menu-btn:hover {
+			background: rgba(var(--gray-light), 0.4);
+			color: var(--accent);
+			border-color: var(--accent);
+		}
 	}
 	:global(html[data-theme="dark"]) .mobile-menu-btn {
 		color: #cbd5e1;
 		border-color: rgba(255, 255, 255, 0.15);
 	}
-	:global(html[data-theme="dark"]) .mobile-menu-btn:hover {
-		color: var(--accent);
-		border-color: var(--accent);
-		background: rgba(255, 255, 255, 0.05);
+	@media (hover: hover) {
+		:global(html[data-theme="dark"]) .mobile-menu-btn:hover {
+			color: var(--accent);
+			border-color: var(--accent);
+			background: rgba(255, 255, 255, 0.05);
+		}
 	}
 	.mobile-menu-btn .close-icon {
 		display: none;
@@ -542,15 +554,17 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 			transition: all 0.15s ease;
 			display: block;
 		}
-		.mobile-nav-link:hover {
-			color: var(--accent-text);
-			background: rgba(var(--gray-light), 0.5);
-		}
 		.mobile-nav-link.active {
 			color: var(--accent-text);
 			border-left-color: var(--accent);
 			font-weight: 700;
 			background: rgba(var(--accent-rgb), 0.08);
+		}
+	}
+	@media (max-width: 768px) and (hover: hover) {
+		.mobile-nav-link:hover {
+			color: var(--accent-text);
+			background: rgba(var(--gray-light), 0.5);
 		}
 	}
 </style>

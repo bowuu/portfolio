@@ -561,6 +561,7 @@
 				toggleDisplayPlayIcon?.classList.remove('hidden');
 				if (toggleDisplayText) toggleDisplayText.textContent = 'Start';
 				toggleDisplayBtn.setAttribute('title', 'Start display motion benchmark');
+				toggleDisplayBtn.setAttribute('aria-label', 'Start display motion benchmark');
 				if (fpsEl) fpsEl.textContent = 'Stopped';
 				if (fpsUnitEl) fpsUnitEl.classList.add('hidden');
 				if (frameTimeEl) frameTimeEl.textContent = 'Motion stopped';
@@ -574,6 +575,7 @@
 				toggleDisplayPlayIcon?.classList.add('hidden');
 				if (toggleDisplayText) toggleDisplayText.textContent = 'Stop';
 				toggleDisplayBtn.setAttribute('title', 'Stop display motion benchmark');
+				toggleDisplayBtn.setAttribute('aria-label', 'Stop display motion benchmark');
 				if (fpsUnitEl) fpsUnitEl.classList.remove('hidden');
 				lastTimestamp = performance.now();
 				rafId = requestAnimationFrame(renderLoop);
@@ -1262,9 +1264,11 @@
 		background: var(--bg-panel);
 	}
 
-	.hud-item:hover {
-		border-color: var(--panel-hover-border);
-		box-shadow: var(--panel-hover-shadow);
+	@media (hover: hover) {
+		.hud-item:hover {
+			border-color: var(--panel-hover-border);
+			box-shadow: var(--panel-hover-shadow);
+		}
 	}
 
 	.hud-label {
@@ -1474,9 +1478,11 @@
 		transition: background 0.15s ease, border-color 0.15s ease;
 	}
 
-	.pixel-hud-pill:hover {
-		background: rgba(28, 28, 34, 0.92);
-		border-color: rgba(255, 255, 255, 0.32);
+	@media (hover: hover) {
+		.pixel-hud-pill:hover {
+			background: rgba(28, 28, 34, 0.92);
+			border-color: rgba(255, 255, 255, 0.32);
+		}
 	}
 
 	.hud-chevron {
@@ -1532,9 +1538,11 @@
 		transition: background 0.12s ease, color 0.12s ease;
 	}
 
-	:global(.pixel-mode-item:hover) {
-		background: rgba(255, 255, 255, 0.1);
-		color: #ffffff;
+	@media (hover: hover) {
+		:global(.pixel-mode-item:hover:not(.active)) {
+			background: rgba(255, 255, 255, 0.1);
+			color: #ffffff;
+		}
 	}
 
 	:global(.pixel-mode-item.active) {
@@ -1612,9 +1620,11 @@
 		transition: all 0.15s ease;
 	}
 
-	.pixel-close-btn:hover {
-		background: #ef4444;
-		border-color: #ef4444;
-		transform: scale(1.05);
+	@media (hover: hover) {
+		.pixel-close-btn:hover {
+			background: #ef4444;
+			border-color: #ef4444;
+			transform: scale(1.05);
+		}
 	}
 </style>

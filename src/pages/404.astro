@@ -83,18 +83,20 @@ import { SITE_TITLE } from '../consts';
 		font-weight: 600;
 		transition: border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 	}
-	.pill:hover {
-		border-color: var(--accent);
-		color: var(--accent-text);
-		transform: translateY(-1px);
-	}
 	.pill.primary {
 		background: var(--accent-fill);
 		border-color: var(--accent-fill);
 		color: #ffffff;
 	}
-	.pill.primary:hover {
-		background: var(--accent-dark);
-		color: #ffffff;
+	@media (hover: hover) {
+		.pill:hover {
+			border-color: var(--accent);
+			color: var(--accent-text);
+			transform: translateY(-1px);
+		}
+		.pill.primary:hover {
+			background: var(--accent-dark);
+			color: #ffffff;
+		}
 	}
 </style>

@@ -724,13 +724,15 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 
 			mouse: `
 <span class="term-head">NAME</span>
-    mouse - mouse polling rate and switch debounce lab
+    mouse - mouse polling rate, optical loop latency &amp; switch debounce lab
 
 <span class="term-head">SYNOPSIS</span>
-    <span class="term-hl">mouse</span>
+    <span class="term-hl">mouse</span> [optical]
 
 <span class="term-head">DESCRIPTION</span>
-    Navigate to the mouse polling oscilloscope, microswitch latency, and click counter lab (#input-lab).`,
+    Navigate to the mouse polling oscilloscope, optical display-to-sensor loop lab,
+    reflex benchmark, and button/scroll chatter inspector (#input-lab).
+    Pass <span class="term-cyan">optical</span> to launch the fullscreen Optical Loop overlay directly.`,
 
 			keyboard: `
 <span class="term-head">NAME</span>
@@ -1057,7 +1059,7 @@ These shell commands are defined internally. Type <span class="term-hl">'help'</
   <span class="term-hl">exit</span>                     Close terminal session window (or Esc)
   <span class="term-hl">keyboard</span>                 104-key switch matrix lab (#keyboard-lab)
   <span class="term-hl">man</span> [cmd]                Reference manual page for shell commands
-  <span class="term-hl">mouse</span>                    Mouse polling &amp; latency lab (#input-lab)
+  <span class="term-hl">mouse</span> [optical]          Mouse polling, optical loop &amp; chatter (#input-lab)
   <span class="term-hl">network</span>                  Anycast edge throughput benchmark (#lab)
   <span class="term-hl">projects</span>                 Featured engineering projects &amp; 3D models
   <span class="term-hl">skills</span>                   Silicon validation, Linux &amp; 3D CAD platforms
@@ -1157,10 +1159,19 @@ Verified Profiles:
 					appendOutput('<span class="term-cyan">&rarr; Navigating to Network Edge Benchmark (#lab)...</span>');
 					break;
 
-				case 'mouse':
-					scrollToSection('input-lab');
-					appendOutput('<span class="term-cyan">&rarr; Navigating to Mouse Polling &amp; Button Lab (#input-lab)...</span>');
+				case 'mouse': {
+					const mouseSub = (args[0] || '').toLowerCase();
+					if (mouseSub === 'optical' || mouseSub === 'loop') {
+						closeTerminal();
+						scrollToSection('input-lab');
+						window.dispatchEvent(new CustomEvent('open-optical-loop'));
+						appendOutput('<span class="term-cyan">&rarr; Launching Optical Loop Latency overlay (#input-lab)...</span>');
+					} else {
+						scrollToSection('input-lab');
+						appendOutput('<span class="term-cyan">&rarr; Navigating to Mouse Polling, Optical Loop &amp; Button Lab (#input-lab)...</span>');
+					}
 					break;
+				}
 
 				case 'keyboard':
 				case 'keys':

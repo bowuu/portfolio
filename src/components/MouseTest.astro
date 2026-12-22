@@ -1,5 +1,5 @@
 ---
-// MouseTest.astro - Real-Time Mouse Polling Rate, Switch Debounce & Click Latency Inspector
+// MouseTest.astro - Real-Time Mouse Polling Rate, Optical Loop Latency, Switch Debounce & Click Latency Inspector
 ---
 
 <section class="card section-accordion input-card" id="input-lab" data-open="false">
@@ -16,17 +16,28 @@
 					</svg>
 					Mouse Test
 				</span>
-				<span class="section-summary-badge">USB Polling Oscilloscope · Chatter</span>
+				<span class="section-summary-badge">USB Polling · Optical Loop · Chatter</span>
 			</button>
 		</h2>
 
 		<div class="card-summary-right">
-			<button id="reset-input-lab-btn" class="telemetry-btn" type="button" title="Reset all polling, reflex, and mouse button measurements">
+			<button id="reset-input-lab-btn" class="telemetry-btn" type="button" title="Reset all polling, reflex, optical run, and mouse button measurements">
 				<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
 					<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
 					<path d="M3 3v5h5"/>
 				</svg>
 				<span>Reset</span>
+			</button>
+			<button id="open-optical-loop-btn" class="benchmark-btn" type="button" title="Open Fullscreen Optical Display-to-Sensor Loop Latency Benchmark">
+				<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+					<circle cx="12" cy="12" r="9"/>
+					<circle cx="12" cy="12" r="4"/>
+					<line x1="12" y1="2" x2="12" y2="5"/>
+					<line x1="12" y1="19" x2="12" y2="22"/>
+					<line x1="2" y1="12" x2="5" y2="12"/>
+					<line x1="19" y1="12" x2="22" y2="12"/>
+				</svg>
+				<span>Optical Loop</span>
 			</button>
 		</div>
 	</div>
@@ -35,7 +46,7 @@
 		<div class="section-content-inner">
 
 	<p class="benchmark-desc">
-		Measure real-time USB mouse polling frequency, display-to-click visual reaction latency, and test mouse buttons and scroll wheel.
+		Measure real-time USB mouse polling frequency, display-to-click visual reaction latency, zero-hardware optical display-to-sensor loop latency, and test mouse buttons and scroll wheel.
 	</p>
 
 	<!-- TWO-COLUMN BENCHMARK WORKBENCH -->
@@ -230,11 +241,287 @@
 			</div>
 		</div>
 	</div>
+
+	<!-- COMPACT OPTICAL LOOP TELEMETRY STRIP (IN-MEMORY A/B COMPARISON) -->
+	<div class="optical-strip" id="optical-strip">
+		<div class="optical-strip-head">
+			<div class="col-head-left">
+				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" class="col-icon" aria-hidden="true">
+					<circle cx="12" cy="12" r="9"/>
+					<circle cx="12" cy="12" r="3"/>
+					<line x1="12" y1="2" x2="12" y2="5"/>
+					<line x1="12" y1="19" x2="12" y2="22"/>
+				</svg>
+				<span class="col-title">Optical Loop Latency</span>
+				<span class="badge mono" id="opt-card-badge">Idle</span>
+			</div>
+			<div class="optical-strip-actions">
+				<button type="button" id="opt-card-pin-btn" class="opt-mini-btn" disabled title="Pin current completed run as Reference Baseline (Run A) in volatile memory">Pin Run A</button>
+				<button type="button" id="opt-card-clear-base-btn" class="opt-mini-btn opt-mini-btn-ghost hidden" title="Clear pinned Baseline (Run A)">Clear Baseline</button>
+			</div>
+		</div>
+
+		<div id="opt-card-mobile-notice" class="opt-inline-notice hidden" role="note">
+			Desktop optical mouse + Pointer Lock required for optical loop measurements.
+		</div>
+
+		<div class="optical-strip-body">
+			<div class="metric-mini opt-card-primary" title="Display-to-sensor round-trip loop latency (rAF Draw Command -> Display Scanout -> Mouse CMOS Optical Flow -> HID Report -> pointerrawupdate).">
+				<span class="m-label">Optical Loop (Median)</span>
+				<div class="m-val-wrap opt-card-val-row">
+					<span class="m-val mono" id="opt-card-median">--</span>
+					<span class="m-unit">ms</span>
+					<span id="opt-card-delta" class="opt-delta-pill mono hidden"></span>
+				</div>
+				<span class="m-sub mono" id="opt-card-sub">IQR: -- ms ▪ N=0/50</span>
+			</div>
+
+			<div class="opt-card-stats-grid mono">
+				<div class="opt-mini-stat">
+					<span class="m-label">Mean</span>
+					<span class="opt-mini-val" id="opt-card-mean">-- ms</span>
+				</div>
+				<div class="opt-mini-stat">
+					<span class="m-label">P5 / P95</span>
+					<span class="opt-mini-val" id="opt-card-p5p95">-- / --</span>
+				</div>
+				<div class="opt-mini-stat">
+					<span class="m-label">Min</span>
+					<span class="opt-mini-val" id="opt-card-min">-- ms</span>
+				</div>
+				<div class="opt-mini-stat">
+					<span class="m-label">Std Dev (<span class="no-upper">&sigma;</span>)</span>
+					<span class="opt-mini-val" id="opt-card-stddev">-- ms</span>
+				</div>
+			</div>
+
+			<div class="opt-card-hist-wrap">
+				<canvas id="opt-card-histogram" width="320" height="76" aria-label="Optical loop latency distribution histogram"></canvas>
+			</div>
+		</div>
+
+		<div id="opt-card-baseline-line" class="opt-baseline-line mono hidden"></div>
+	</div>
+
+	<!-- FULLSCREEN OPTICAL LOOP TARGET OVERLAY -->
+	<div id="optical-loop-modal" class="optical-modal hidden" aria-hidden="true" inert role="dialog" aria-modal="true" aria-labelledby="opt-modal-title" tabindex="-1">
+		<!-- TOP-CENTER OPTICAL SENSOR APERTURE (Y ≈ 0) -->
+		<div class="opt-aperture-stage" id="opt-aperture-stage">
+			<div class="opt-aperture-frame" id="opt-aperture-frame">
+				<canvas id="optical-stimulus-canvas" width="280" height="280" aria-label="Optical mouse high-contrast stimulus target"></canvas>
+				<span class="opt-corner opt-corner-tl" aria-hidden="true"></span>
+				<span class="opt-corner opt-corner-tr" aria-hidden="true"></span>
+				<span class="opt-corner opt-corner-bl" aria-hidden="true"></span>
+				<span class="opt-corner opt-corner-br" aria-hidden="true"></span>
+			</div>
+		</div>
+
+		<!-- LOWER CONTROL, SETUP & TELEMETRY DECK (Strictly below aperture on pure #000000) -->
+		<div class="opt-deck" id="opt-deck">
+			<div class="opt-deck-header">
+				<div class="opt-deck-top-row">
+					<div class="opt-deck-title-group">
+						<h3 id="opt-modal-title" class="opt-modal-title">Optical Loop Latency</h3>
+						<span class="opt-state-pill mono" id="opt-state-pill">PRE-FLIGHT</span>
+					</div>
+					<button type="button" id="opt-close-btn" class="opt-btn opt-btn-ghost" aria-label="Exit Optical Loop Overlay">Exit (Esc)</button>
+				</div>
+				<div class="opt-cap-strip mono" id="opt-cap-strip">
+					<span class="opt-cap-pill" id="opt-cap-capture">Capture: --</span>
+					<span class="opt-cap-pill" id="opt-cap-timer">Timer: --</span>
+					<span class="opt-cap-pill" id="opt-cap-hz">Refresh: Measuring...</span>
+					<span class="opt-cap-pill" id="opt-cap-phys">Aperture: --</span>
+					<span class="opt-cap-pill" id="opt-cap-clock">Clock: --</span>
+				</div>
+			</div>
+
+			<div id="opt-unsupported-banner" class="opt-banner opt-banner-warn hidden" role="alert">
+				Desktop optical mouse + Pointer Lock required. This device reports a coarse pointer or lacks Pointer Lock support.
+			</div>
+
+			<div id="opt-diag-banner" class="opt-banner opt-banner-warn hidden" role="status" aria-live="polite"></div>
+
+			<div class="opt-preflight-panel" id="opt-preflight-panel">
+				<div class="opt-controls-grid">
+					<div class="opt-ctrl-group">
+						<span class="opt-ctrl-label">Trials</span>
+						<div class="opt-seg" role="group" aria-label="Trial Count">
+							<button type="button" class="opt-seg-btn" data-opt-trials="25" aria-pressed="false">25</button>
+							<button type="button" class="opt-seg-btn active" data-opt-trials="50" aria-pressed="true">50</button>
+							<button type="button" class="opt-seg-btn" data-opt-trials="100" aria-pressed="false">100</button>
+						</div>
+					</div>
+
+					<div class="opt-ctrl-group">
+						<span class="opt-ctrl-label">Pattern Pitch</span>
+						<div class="opt-seg" role="group" aria-label="Pattern Pitch">
+							<button type="button" class="opt-seg-btn active" data-opt-pitch="1" aria-pressed="true">1px Fine</button>
+							<button type="button" class="opt-seg-btn" data-opt-pitch="2" aria-pressed="false">2px Med</button>
+							<button type="button" class="opt-seg-btn" data-opt-pitch="3" aria-pressed="false">3px Coarse</button>
+						</div>
+					</div>
+
+					<div class="opt-ctrl-group">
+						<span class="opt-ctrl-label">Step Speed</span>
+						<div class="opt-seg" role="group" aria-label="Step Speed">
+							<button type="button" class="opt-seg-btn" data-opt-speed="1" aria-pressed="false">1 px/f</button>
+							<button type="button" class="opt-seg-btn active" data-opt-speed="2" aria-pressed="true">2 px/f</button>
+							<button type="button" class="opt-seg-btn" data-opt-speed="4" aria-pressed="false">4 px/f</button>
+						</div>
+					</div>
+
+					<div class="opt-ctrl-group">
+						<span class="opt-ctrl-label">Color Channel</span>
+						<div class="opt-seg" role="group" aria-label="Color Channel">
+							<button type="button" class="opt-seg-btn active" data-opt-channel="white" aria-pressed="true">White (RGB)</button>
+							<button type="button" class="opt-seg-btn" data-opt-channel="rg" aria-pressed="false">Red + Green</button>
+							<button type="button" class="opt-seg-btn" data-opt-channel="red" aria-pressed="false">Red Only</button>
+						</div>
+					</div>
+
+					<div class="opt-ctrl-group">
+						<span class="opt-ctrl-label">Trigger Filter</span>
+						<div class="opt-seg" role="group" aria-label="Motion Confirmation Filter">
+							<button type="button" class="opt-seg-btn active" data-opt-counts="1" aria-pressed="true">1-Count</button>
+							<button type="button" class="opt-seg-btn" data-opt-counts="2" aria-pressed="false">2-Count Guard</button>
+						</div>
+					</div>
+
+					<div class="opt-ctrl-group opt-ctrl-label-group">
+						<label class="opt-ctrl-label" for="opt-run-label">Run Label (Optional)</label>
+						<input id="opt-run-label" class="opt-text-input mono" type="text" maxlength="28" autocomplete="off" spellcheck="false" placeholder="e.g. Wired 8kHz / Game Mode" />
+					</div>
+				</div>
+
+				<ol class="opt-tips-list">
+					<li>Press mouse skates flat against the top target box (set 2&nbsp;mm LOD if adjustable).</li>
+					<li>On glossy glass, OLED, or TV panels, place a tiny piece of black tape over the mouse&rsquo;s IR LED emitter hole (leaving the lens hole clear) if specular self-glare blocks tracking.</li>
+					<li>Hold the mouse lightly still&mdash;press <strong>Space</strong> or click <strong>Arm &amp; Start</strong> to lock the cursor and begin after a 1.5&nbsp;s settle delay (<strong>Esc</strong> aborts anytime).</li>
+				</ol>
+			</div>
+
+			<div class="opt-action-bar">
+				<div class="opt-action-btns">
+					<button type="button" id="opt-arm-btn" class="opt-btn opt-btn-primary">Arm &amp; Start</button>
+					<button type="button" id="opt-pin-btn" class="opt-btn opt-btn-secondary" disabled>Pin as Run A</button>
+					<button type="button" id="opt-clear-base-btn" class="opt-btn opt-btn-ghost hidden">Clear Baseline</button>
+				</div>
+				<div class="opt-progress-wrap">
+					<div class="opt-progress-meta mono">
+						<span id="opt-progress-label">Ready · 0 / 50 trials</span>
+						<span id="opt-live-msg">Hold flat on target box above</span>
+					</div>
+					<div class="opt-progress-track">
+						<div class="opt-progress-fill" id="opt-progress-fill"></div>
+					</div>
+				</div>
+			</div>
+
+			<div class="opt-results-grid" id="opt-results-grid">
+				<div class="opt-stats-panel">
+					<div class="opt-primary-stat-row">
+						<div>
+							<span class="opt-stat-k">Median (P50)</span>
+							<div class="opt-stat-hero mono">
+								<span id="opt-stat-median">--</span>
+								<span class="opt-stat-unit">ms</span>
+							</div>
+						</div>
+						<div id="opt-modal-delta" class="opt-delta-pill opt-delta-lg mono hidden"></div>
+					</div>
+
+					<div class="opt-stat-cells mono">
+						<div class="opt-stat-cell">
+							<span class="opt-stat-k">Mean</span>
+							<span class="opt-stat-v" id="opt-stat-mean">-- ms</span>
+						</div>
+						<div class="opt-stat-cell">
+							<span class="opt-stat-k">IQR (P25–P75)</span>
+							<span class="opt-stat-v" id="opt-stat-iqr">-- ms</span>
+						</div>
+						<div class="opt-stat-cell">
+							<span class="opt-stat-k">P5 / P95</span>
+							<span class="opt-stat-v" id="opt-stat-p5p95">-- / --</span>
+						</div>
+						<div class="opt-stat-cell">
+							<span class="opt-stat-k">Min / Max</span>
+							<span class="opt-stat-v" id="opt-stat-minmax">-- / --</span>
+						</div>
+						<div class="opt-stat-cell">
+							<span class="opt-stat-k">Std Dev (<span class="no-upper">&sigma;</span>)</span>
+							<span class="opt-stat-v" id="opt-stat-stddev">-- ms</span>
+						</div>
+						<div class="opt-stat-cell">
+							<span class="opt-stat-k">Rejected</span>
+							<span class="opt-stat-v" id="opt-stat-rejected">0 (0f/0t/0a)</span>
+						</div>
+						<div class="opt-stat-cell">
+							<span class="opt-stat-k">Sensor Axis</span>
+							<span class="opt-stat-v" id="opt-stat-axis">--</span>
+						</div>
+						<div class="opt-stat-cell">
+							<span class="opt-stat-k">Draw Cost</span>
+							<span class="opt-stat-v" id="opt-stat-draw">-- ms</span>
+						</div>
+					</div>
+
+					<div id="opt-modal-baseline-line" class="opt-baseline-line opt-baseline-dark mono hidden"></div>
+
+					<p class="opt-frame-note" id="opt-frame-note">
+						<strong>Est. +1 Frame Scanout/Compositor Note:</strong> Total loop bundles GPU flip + compositor/scanout (~0&ndash;1 frame) + pixel response + sensor DSP + USB/RF transport. Compare <strong>Run B &minus; Run A (&Delta;)</strong> for ground-truth differential latency.
+					</p>
+				</div>
+
+				<div class="opt-hist-panel">
+					<div class="opt-hist-head mono">
+						<span>Distribution Histogram (ms)</span>
+						<span class="opt-hist-legend">
+							<span class="opt-leg-swatch primary"></span>
+							<span id="opt-leg-primary">Current</span>
+							<span class="opt-leg-swatch baseline hidden" id="opt-leg-base-swatch"></span>
+							<span id="opt-leg-base" class="hidden">Run A</span>
+						</span>
+					</div>
+					<canvas id="opt-modal-histogram" width="460" height="176" aria-label="Optical loop latency histogram"></canvas>
+				</div>
+			</div>
+		</div>
+	</div>
 		</div>
 	</div>
 </section>
 
 <script>
+	import {
+		DEFAULT_OPTICAL_CONFIG,
+		type OpticalColorChannel,
+		type OpticalConfig,
+		type OpticalCountThreshold,
+		type OpticalPitch,
+		type OpticalRunSnapshot,
+		type OpticalState,
+		type OpticalStats,
+		type OpticalStepSpeed,
+		type OpticalTrialCount,
+		computeDeltaMs,
+		computeHistogramBins,
+		computeOpticalStats,
+		createOpticalStateMachine,
+		formatSignedDelta,
+		generateNonAdjacentNoiseRgba,
+		getAxisAngleDeg,
+		getDirectionConsistencyPct,
+		resolveEventTimestamp,
+		sampleRefreshRateHz,
+	} from '../lib/opticalLoop';
+	import {
+		closeModalFocus,
+		exitAnyFullscreen,
+		openModalFocus,
+		requestElementFullscreen,
+	} from '../lib/ui';
+	import { popModalHistory, pushModalHistory } from '../lib/modalHistory';
+
 	function initInputLatencyLab() {
 		const inputLabSection = document.getElementById('input-lab');
 		if (!inputLabSection || inputLabSection.dataset.bound === '1') return;
@@ -863,8 +1150,1193 @@
 				if (reactionHeadline) reactionHeadline.textContent = 'Click to Test Reflex';
 				if (reactionSub) reactionSub.textContent = 'Move cursor rapidly to test polling';
 				drawSparkline();
+
+				// Reset current optical run while preserving any pinned Run A baseline for A/B testing
+				currentOpticalRun = null;
+				if (!isModalOpen) {
+					opticalSm.reset();
+				}
+				updateCardOpticalUI();
 			});
 		}
+
+		// ==========================================
+		// 4. OPTICAL LOOP LATENCY ENGINE (ZERO-HARDWARE)
+		// ==========================================
+		const openOpticalBtn = document.getElementById('open-optical-loop-btn') as HTMLButtonElement | null;
+		const optModal = document.getElementById('optical-loop-modal') as HTMLElement | null;
+		// Portal overlay to <body> so fixed positioning never traps inside card/section stacking contexts
+		if (optModal && optModal.parentElement !== document.body) {
+			document.body.appendChild(optModal);
+		}
+		const optCloseBtn = document.getElementById('opt-close-btn') as HTMLButtonElement | null;
+		const optArmBtn = document.getElementById('opt-arm-btn') as HTMLButtonElement | null;
+		const optPinBtn = document.getElementById('opt-pin-btn') as HTMLButtonElement | null;
+		const optClearBaseBtn = document.getElementById('opt-clear-base-btn') as HTMLButtonElement | null;
+		const optRunLabelInput = document.getElementById('opt-run-label') as HTMLInputElement | null;
+		const optStatePill = document.getElementById('opt-state-pill');
+		const optUnsupportedBanner = document.getElementById('opt-unsupported-banner');
+		const optDiagBanner = document.getElementById('opt-diag-banner');
+		const optProgressLabel = document.getElementById('opt-progress-label');
+		const optLiveMsg = document.getElementById('opt-live-msg');
+		const optProgressFill = document.getElementById('opt-progress-fill') as HTMLElement | null;
+
+		const optCapCapture = document.getElementById('opt-cap-capture');
+		const optCapTimer = document.getElementById('opt-cap-timer');
+		const optCapHz = document.getElementById('opt-cap-hz');
+		const optCapPhys = document.getElementById('opt-cap-phys');
+		const optCapClock = document.getElementById('opt-cap-clock');
+
+		const optStatMedian = document.getElementById('opt-stat-median');
+		const optStatMean = document.getElementById('opt-stat-mean');
+		const optStatIqr = document.getElementById('opt-stat-iqr');
+		const optStatP5P95 = document.getElementById('opt-stat-p5p95');
+		const optStatMinMax = document.getElementById('opt-stat-minmax');
+		const optStatStdDev = document.getElementById('opt-stat-stddev');
+		const optStatRejected = document.getElementById('opt-stat-rejected');
+		const optStatAxis = document.getElementById('opt-stat-axis');
+		const optStatDraw = document.getElementById('opt-stat-draw');
+		const optModalDelta = document.getElementById('opt-modal-delta');
+		const optModalBaselineLine = document.getElementById('opt-modal-baseline-line');
+		const optFrameNote = document.getElementById('opt-frame-note');
+		const optLegPrimary = document.getElementById('opt-leg-primary');
+		const optLegBaseSwatch = document.getElementById('opt-leg-base-swatch');
+		const optLegBase = document.getElementById('opt-leg-base');
+
+		const stimCanvas = document.getElementById('optical-stimulus-canvas') as HTMLCanvasElement | null;
+		const modalHistCanvas = document.getElementById('opt-modal-histogram') as HTMLCanvasElement | null;
+		const cardHistCanvas = document.getElementById('opt-card-histogram') as HTMLCanvasElement | null;
+
+		const optCardBadge = document.getElementById('opt-card-badge');
+		const optCardMedian = document.getElementById('opt-card-median');
+		const optCardSub = document.getElementById('opt-card-sub');
+		const optCardDelta = document.getElementById('opt-card-delta');
+		const optCardMean = document.getElementById('opt-card-mean');
+		const optCardP5P95 = document.getElementById('opt-card-p5p95');
+		const optCardMin = document.getElementById('opt-card-min');
+		const optCardStdDev = document.getElementById('opt-card-stddev');
+		const optCardPinBtn = document.getElementById('opt-card-pin-btn') as HTMLButtonElement | null;
+		const optCardClearBaseBtn = document.getElementById('opt-card-clear-base-btn') as HTMLButtonElement | null;
+		const optCardMobileNotice = document.getElementById('opt-card-mobile-notice');
+		const optCardBaselineLine = document.getElementById('opt-card-baseline-line');
+
+		// Acquire stimulus 2D context with desynchronized low-latency hint and graceful fallback
+		let stimCtx: CanvasRenderingContext2D | null = null;
+		let isDesynchronized = false;
+		if (stimCanvas) {
+			try {
+				stimCtx = stimCanvas.getContext('2d', { alpha: false, desynchronized: true });
+			} catch (_) {
+				stimCtx = null;
+			}
+			if (stimCtx) {
+				try {
+					const attrs = (stimCtx as any).getContextAttributes?.();
+					isDesynchronized = Boolean(attrs?.desynchronized);
+				} catch (_) {
+					isDesynchronized = false;
+				}
+			} else {
+				try {
+					stimCtx = stimCanvas.getContext('2d', { alpha: false });
+				} catch (_) {
+					stimCtx = null;
+				}
+				if (!stimCtx) stimCtx = stimCanvas.getContext('2d');
+			}
+		}
+
+		const hasPointerLock =
+			typeof document !== 'undefined' && typeof HTMLElement.prototype.requestPointerLock === 'function';
+		const hasRawUpdate = typeof window !== 'undefined' && 'onpointerrawupdate' in window;
+		const captureMode: 'raw' | 'coalesced' = hasRawUpdate ? 'raw' : 'coalesced';
+		const isCrossOriginIsolated = typeof window !== 'undefined' && window.crossOriginIsolated === true;
+		const coarseMq = typeof window !== 'undefined' ? window.matchMedia?.('(pointer: coarse)') : undefined;
+
+		let opticalConfig: OpticalConfig = { ...DEFAULT_OPTICAL_CONFIG };
+		let opticalSm = createOpticalStateMachine(opticalConfig);
+		let currentOpticalRun: OpticalRunSnapshot | null = null;
+		let baselineOpticalRun: OpticalRunSnapshot | null = null;
+		let opticalRunSeq = 0;
+
+		let isModalOpen = false;
+		let enteredFullscreen = false;
+		let pendingLockAttempt = false;
+		let runListenersAttached = false;
+		let loopRafId: number | null = null;
+		let hzProbeRafId: number | null = null;
+		let lockWaitTimer: number | null = null;
+		let lockWaitResolve: ((ok: boolean) => void) | null = null;
+		let lastDrawCostMs: number | null = null;
+		let lastArmUiTick = 0;
+		let measuredHz: number | null = null;
+		let hzProbeDeltas: number[] = [];
+		let hzProbeLastTs = 0;
+		let clockSynced = true;
+		let clockChecked = false;
+		let lastUnadjustedUsed = true;
+
+		// Offscreen pre-rendered non-adjacent noise tile (reused to eliminate GC during active trials)
+		const tileCanvas = document.createElement('canvas');
+		const tileCtx = tileCanvas.getContext('2d', { alpha: false });
+		let tileW = 0;
+		let tileH = 0;
+		let activePhysSize = 280;
+		let tileKey = '';
+
+		function isRunActiveState(s: OpticalState): boolean {
+			return s === 'ARM_DELAY' || s === 'CALIBRATING' || s === 'SETTLE_GATE' || s === 'STIMULUS_ACTIVE';
+		}
+
+		function isCoarsePointer(): boolean {
+			return Boolean(coarseMq?.matches);
+		}
+
+		function updateHardwareNotice() {
+			const unsupported = isCoarsePointer() || !hasPointerLock;
+			optCardMobileNotice?.classList.toggle('hidden', !unsupported);
+			optUnsupportedBanner?.classList.toggle('hidden', !unsupported);
+			if (optArmBtn && !hasPointerLock) {
+				optArmBtn.disabled = true;
+			} else if (optArmBtn && !isRunActiveState(opticalSm.state) && !pendingLockAttempt) {
+				optArmBtn.disabled = false;
+			}
+			if (unsupported && !currentOpticalRun && optCardBadge) {
+				optCardBadge.textContent = 'Desktop Req';
+				optCardBadge.className = 'badge mono';
+			}
+		}
+
+		function updateCapabilityBadges() {
+			if (optCapCapture) {
+				const rawLabel = captureMode === 'raw' ? 'Raw HID (pointerrawupdate)' : 'Frame-Coalesced Fallback';
+				optCapCapture.textContent = `Capture: ${rawLabel}${captureMode === 'raw' && !lastUnadjustedUsed ? ' · std lock' : ''}`;
+				optCapCapture.title = isDesynchronized
+					? 'Canvas desynchronized low-latency presentation active.'
+					: 'Standard compositor presentation path (desynchronized unsupported or ignored).';
+			}
+			if (optCapTimer) {
+				optCapTimer.textContent = isCrossOriginIsolated
+					? 'Timer: CrossOriginIsolated (5\u00B5s)'
+					: 'Timer: Standard (~100\u00B5s)';
+			}
+			if (optCapHz) {
+				optCapHz.textContent = measuredHz !== null
+					? `Refresh: ${measuredHz.toFixed(1)} Hz (${(1000 / measuredHz).toFixed(1)} ms/f)`
+					: 'Refresh: Measuring...';
+			}
+			if (optCapPhys) {
+				const dpr = window.devicePixelRatio || 1;
+				const dprStr = dpr % 1 === 0 ? String(dpr) : dpr.toFixed(2);
+				optCapPhys.textContent = `Aperture: ${activePhysSize}\u00D7${activePhysSize} px (DPR ${dprStr})`;
+			}
+			if (optCapClock) {
+				optCapClock.textContent = !clockChecked
+					? 'Clock: Verifying'
+					: (clockSynced ? 'Clock: DOMHighRes Synced' : 'Clock: perf.now Fallback');
+			}
+			if (optFrameNote) {
+				const frameStr = measuredHz !== null ? ` (~${(1000 / measuredHz).toFixed(1)} ms/frame)` : '';
+				optFrameNote.innerHTML =
+					`<strong>Est. +1 Frame Scanout/Compositor Note:</strong> Total loop bundles GPU flip + compositor/scanout${frameStr} + pixel response + sensor DSP + USB/RF transport. Compare <strong>Run B &minus; Run A (&Delta;)</strong> for ground-truth differential latency.`;
+			}
+		}
+
+		function rebuildStimulusAperture(forceRegen = false) {
+			if (!stimCanvas || !stimCtx || !tileCtx) return;
+			const dpr = window.devicePixelRatio || 1;
+			const targetCss = Math.min(280, Math.max(180, window.innerWidth - 24));
+			const physSize = Math.round(targetCss * dpr);
+			activePhysSize = physSize;
+
+			if (stimCanvas.width !== physSize || stimCanvas.height !== physSize) {
+				stimCanvas.width = physSize;
+				stimCanvas.height = physSize;
+			}
+			// Size CSS width to exact physical/DPR ratio so every canvas pixel maps 1:1 to a display pixel
+			stimCanvas.style.width = `${physSize / dpr}px`;
+			stimCanvas.style.height = `${physSize / dpr}px`;
+			stimCtx.imageSmoothingEnabled = false;
+
+			const cols = Math.min(320, Math.max(128, Math.ceil(Math.max(256, physSize) / opticalConfig.pitch)));
+			const key = `${cols}:${opticalConfig.pitch}:${opticalConfig.channel}`;
+
+			if (forceRegen || tileKey !== key) {
+				tileKey = key;
+				const seed = (0xb20b2026 ^ (opticalConfig.pitch * 2654435761) ^ opticalConfig.channel.length) >>> 0;
+				const buf = generateNonAdjacentNoiseRgba(cols, cols, opticalConfig.pitch, opticalConfig.channel, seed);
+				tileW = buf.width;
+				tileH = buf.height;
+				tileCanvas.width = tileW;
+				tileCanvas.height = tileH;
+				const imgData = new ImageData(new Uint8ClampedArray(buf.rgba), tileW, tileH);
+				tileCtx.putImageData(imgData, 0, 0);
+			}
+
+			drawStimulus(opticalSm.offsetX, opticalSm.offsetY);
+			updateCapabilityBadges();
+		}
+
+		function drawStimulus(offsetX: number, offsetY: number) {
+			if (!stimCtx || !stimCanvas || tileW <= 0 || tileH <= 0) return;
+			const w = stimCanvas.width;
+			const h = stimCanvas.height;
+			let ox = Math.trunc(offsetX) % tileW;
+			if (ox < 0) ox += tileW;
+			let oy = Math.trunc(offsetY) % tileH;
+			if (oy < 0) oy += tileH;
+
+			let dstY = 0;
+			let sy = oy;
+			while (dstY < h) {
+				const sh = Math.min(tileH - sy, h - dstY);
+				let dstX = 0;
+				let sx = ox;
+				while (dstX < w) {
+					const sw = Math.min(tileW - sx, w - dstX);
+					stimCtx.drawImage(tileCanvas, sx, sy, sw, sh, dstX, dstY, sw, sh);
+					dstX += sw;
+					sx = 0;
+				}
+				dstY += sh;
+				sy = 0;
+			}
+		}
+
+		function startRefreshProbe() {
+			stopRefreshProbe();
+			hzProbeDeltas = [];
+			hzProbeLastTs = 0;
+			const step = (ts: number) => {
+				if (!isModalOpen) {
+					hzProbeRafId = null;
+					return;
+				}
+				if (hzProbeLastTs > 0) {
+					const dt = ts - hzProbeLastTs;
+					if (dt >= 2 && dt <= 100) {
+						hzProbeDeltas.push(dt);
+					}
+				}
+				hzProbeLastTs = ts;
+				if (hzProbeDeltas.length >= 28) {
+					const est = sampleRefreshRateHz(hzProbeDeltas);
+					if (est !== null) {
+						measuredHz = est;
+						updateCapabilityBadges();
+					}
+					hzProbeRafId = null;
+					return;
+				}
+				hzProbeRafId = requestAnimationFrame(step);
+			};
+			hzProbeRafId = requestAnimationFrame(step);
+		}
+
+		function stopRefreshProbe() {
+			if (hzProbeRafId !== null) {
+				cancelAnimationFrame(hzProbeRafId);
+				hzProbeRafId = null;
+			}
+		}
+
+		function drawLatencyHistogram(
+			target: HTMLCanvasElement | null,
+			primarySamples: readonly number[],
+			baselineSamples: readonly number[],
+			primaryStats: OpticalStats | null,
+			baselineStats: OpticalStats | null,
+			forceDark: boolean
+		) {
+			if (!target) return;
+			const hCtx = target.getContext('2d');
+			if (!hCtx) return;
+
+			const dpr = window.devicePixelRatio || 1;
+			const rect = target.getBoundingClientRect();
+			if (rect.width <= 0 || rect.height <= 0) return;
+			const w = rect.width;
+			const h = rect.height;
+			const targetW = Math.round(w * dpr);
+			const targetH = Math.round(h * dpr);
+			if (target.width !== targetW || target.height !== targetH) {
+				target.width = targetW;
+				target.height = targetH;
+			}
+
+			const isDark = forceDark || document.documentElement.getAttribute('data-theme') === 'dark';
+			const textColor = isDark ? 'rgba(226, 232, 240, 0.72)' : 'rgba(30, 41, 59, 0.75)';
+			const gridColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.1)';
+			const baseFill = isDark ? 'rgba(148, 163, 184, 0.28)' : 'rgba(100, 116, 139, 0.24)';
+			const baseStroke = isDark ? 'rgba(203, 213, 225, 0.55)' : 'rgba(71, 85, 105, 0.55)';
+			const primaryFill = isDark ? 'rgba(234, 88, 12, 0.72)' : 'rgba(217, 72, 15, 0.68)';
+			const primaryStroke = isDark ? '#fb923c' : '#b83b07';
+			const iqrFill = isDark ? 'rgba(234, 88, 12, 0.14)' : 'rgba(217, 72, 15, 0.1)';
+			const medColor = isDark ? '#ffffff' : '#0f172a';
+
+			hCtx.save();
+			hCtx.scale(dpr, dpr);
+			hCtx.clearRect(0, 0, w, h);
+
+			const padL = 8;
+			const padR = 8;
+			const padT = 16;
+			const padB = 18;
+			const plotW = Math.max(20, w - padL - padR);
+			const plotH = Math.max(18, h - padT - padB);
+			const baseY = padT + plotH;
+
+			const hist = computeHistogramBins(primarySamples, baselineSamples, w >= 360 ? 20 : 14);
+			if (!hist || hist.maxCount === 0) {
+				hCtx.strokeStyle = gridColor;
+				hCtx.lineWidth = 1;
+				hCtx.setLineDash([3, 4]);
+				hCtx.beginPath();
+				hCtx.moveTo(padL, baseY);
+				hCtx.lineTo(padL + plotW, baseY);
+				hCtx.stroke();
+				hCtx.setLineDash([]);
+				hCtx.fillStyle = textColor;
+				hCtx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+				hCtx.textAlign = 'center';
+				hCtx.fillText('No optical samples yet', w / 2, padT + plotH * 0.55);
+				hCtx.restore();
+				return;
+			}
+
+			const rangeMs = Math.max(1, hist.maxMs - hist.minMs);
+			const toX = (ms: number) => padL + ((ms - hist.minMs) / rangeMs) * plotW;
+
+			// Subtle horizontal reference grid
+			hCtx.strokeStyle = gridColor;
+			hCtx.lineWidth = 1;
+			for (const frac of [0.5, 1]) {
+				const gy = baseY - plotH * frac;
+				hCtx.beginPath();
+				hCtx.moveTo(padL, gy);
+				hCtx.lineTo(padL + plotW, gy);
+				hCtx.stroke();
+			}
+
+			// IQR shaded band for primary distribution
+			if (primaryStats && primaryStats.count >= 2) {
+				const q1X = Math.max(padL, toX(primaryStats.p25));
+				const q3X = Math.min(padL + plotW, toX(primaryStats.p75));
+				hCtx.fillStyle = iqrFill;
+				hCtx.fillRect(q1X, padT, Math.max(1, q3X - q1X), plotH);
+			}
+
+			// Render Baseline (Run A) ghost bars first so Run B sits crisply in front
+			const barGap = 1;
+			for (const b of hist.bins) {
+				const x0 = toX(b.x0) + barGap * 0.5;
+				const bw = Math.max(2, toX(b.x1) - toX(b.x0) - barGap);
+				if (b.baselineCount > 0) {
+					const bh = (b.baselineCount / hist.maxCount) * plotH;
+					hCtx.fillStyle = baseFill;
+					hCtx.fillRect(x0, baseY - bh, bw, bh);
+					hCtx.strokeStyle = baseStroke;
+					hCtx.lineWidth = 1;
+					hCtx.strokeRect(x0 + 0.5, baseY - bh + 0.5, Math.max(1, bw - 1), Math.max(1, bh - 1));
+				}
+			}
+
+			// Render Primary (Current / Run B) bars
+			for (const b of hist.bins) {
+				const x0 = toX(b.x0) + barGap * 0.5;
+				const bw = Math.max(2, toX(b.x1) - toX(b.x0) - barGap);
+				if (b.primaryCount > 0) {
+					const bh = (b.primaryCount / hist.maxCount) * plotH;
+					hCtx.fillStyle = primaryFill;
+					hCtx.fillRect(x0, baseY - bh, bw, bh);
+					hCtx.strokeStyle = primaryStroke;
+					hCtx.lineWidth = 1;
+					hCtx.beginPath();
+					hCtx.moveTo(x0, baseY - bh + 0.5);
+					hCtx.lineTo(x0 + bw, baseY - bh + 0.5);
+					hCtx.stroke();
+				}
+			}
+
+			hCtx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+			// Baseline Median dashed marker
+			if (baselineStats) {
+				const bx = Math.max(padL, Math.min(padL + plotW, toX(baselineStats.median)));
+				hCtx.strokeStyle = baseStroke;
+				hCtx.lineWidth = 1.5;
+				hCtx.setLineDash([3, 3]);
+				hCtx.beginPath();
+				hCtx.moveTo(bx, padT);
+				hCtx.lineTo(bx, baseY);
+				hCtx.stroke();
+				hCtx.setLineDash([]);
+				hCtx.fillStyle = baseStroke;
+				hCtx.textAlign = 'center';
+				hCtx.fillText('A', bx, 10);
+			}
+
+			// Primary Median solid marker
+			if (primaryStats) {
+				const px = Math.max(padL, Math.min(padL + plotW, toX(primaryStats.median)));
+				hCtx.strokeStyle = medColor;
+				hCtx.lineWidth = 1.75;
+				hCtx.beginPath();
+				hCtx.moveTo(px, padT);
+				hCtx.lineTo(px, baseY);
+				hCtx.stroke();
+				hCtx.fillStyle = medColor;
+				hCtx.textAlign = 'center';
+				hCtx.fillText(baselineStats ? 'B' : 'P50', px, 10);
+			}
+
+			// Axis baseline & tick labels
+			hCtx.strokeStyle = gridColor;
+			hCtx.lineWidth = 1;
+			hCtx.beginPath();
+			hCtx.moveTo(padL, baseY + 0.5);
+			hCtx.lineTo(padL + plotW, baseY + 0.5);
+			hCtx.stroke();
+
+			hCtx.fillStyle = textColor;
+			hCtx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+			const tickVals = w >= 300
+				? [hist.minMs, hist.minMs + rangeMs * 0.25, hist.minMs + rangeMs * 0.5, hist.minMs + rangeMs * 0.75, hist.maxMs]
+				: [hist.minMs, hist.minMs + rangeMs * 0.5, hist.maxMs];
+			tickVals.forEach((tv, idx) => {
+				const tx = toX(tv);
+				hCtx.textAlign = idx === 0 ? 'left' : (idx === tickVals.length - 1 ? 'right' : 'center');
+				hCtx.fillText(`${tv.toFixed(tv % 1 === 0 ? 0 : 1)}ms`, tx, h - 4);
+			});
+
+			hCtx.restore();
+		}
+
+		function applyDeltaBadge(el: HTMLElement | null, deltaMs: number | null) {
+			if (!el) return;
+			if (deltaMs === null) {
+				el.classList.add('hidden');
+				el.textContent = '';
+				el.classList.remove('delta-faster', 'delta-slower', 'delta-flat');
+				return;
+			}
+			el.classList.remove('hidden', 'delta-faster', 'delta-slower', 'delta-flat');
+			el.textContent = `${formatSignedDelta(deltaMs)} vs. Baseline`;
+			if (Math.abs(deltaMs) < 0.05) {
+				el.classList.add('delta-flat');
+			} else if (deltaMs < 0) {
+				el.classList.add('delta-faster');
+			} else {
+				el.classList.add('delta-slower');
+			}
+		}
+
+		function formatChannelShort(ch: OpticalColorChannel): string {
+			if (ch === 'rg') return 'R+G';
+			if (ch === 'red') return 'Red';
+			return 'White';
+		}
+
+		function buildBaselineSummary(base: OpticalRunSnapshot, current: OpticalRunSnapshot | null): string {
+			const name = base.label ? `${base.label} · ` : '';
+			const hz = base.measuredHz !== null ? ` · ${Math.round(base.measuredHz)}Hz` : '';
+			let text = `Baseline (Run A): ${name}${base.stats.median.toFixed(1)} ms · N=${base.stats.count} · ${base.config.pitch}px · ${base.config.stepSpeed}px/f · ${formatChannelShort(base.config.channel)}${hz}`;
+			if (current) {
+				const diffs: string[] = [];
+				if (current.config.pitch !== base.config.pitch) diffs.push('pitch');
+				if (current.config.stepSpeed !== base.config.stepSpeed) diffs.push('step');
+				if (current.config.channel !== base.config.channel) diffs.push('color');
+				if (current.measuredHz !== null && base.measuredHz !== null && Math.abs(current.measuredHz - base.measuredHz) > 3) {
+					diffs.push('Hz');
+				}
+				if (diffs.length > 0) {
+					text += `  [Differs: ${diffs.join(', ')}]`;
+				}
+			}
+			return text;
+		}
+
+		function snapshotCurrentRun(aborted: boolean): OpticalRunSnapshot | null {
+			const stats = computeOpticalStats(opticalSm.samples);
+			if (!stats) return null;
+			opticalRunSeq++;
+			const label = (optRunLabelInput?.value || '').trim().slice(0, 28);
+			return {
+				id: opticalRunSeq,
+				label,
+				config: { ...opticalConfig, label },
+				samples: [...opticalSm.samples],
+				rejected: { ...opticalSm.rejected },
+				stats,
+				measuredHz,
+				captureMode,
+				clockSynced,
+				crossOriginIsolated: isCrossOriginIsolated,
+				axisAngleDeg: getAxisAngleDeg(opticalSm.axisTracker),
+				directionConsistencyPct: getDirectionConsistencyPct(opticalSm.axisTracker),
+				completedAtMs: Date.now(),
+				aborted,
+			};
+		}
+
+		function updateCardOpticalUI() {
+			const displayRun = currentOpticalRun;
+			const stats = displayRun?.stats ?? null;
+			const targetTrials = displayRun?.config.trials ?? opticalConfig.trials;
+			const delta = displayRun && baselineOpticalRun && displayRun.id !== baselineOpticalRun.id
+				? computeDeltaMs(stats, baselineOpticalRun.stats)
+				: null;
+
+			if (optCardMedian) optCardMedian.textContent = stats ? stats.median.toFixed(1) : '--';
+			if (optCardSub) {
+				if (stats) {
+					optCardSub.textContent = `IQR: ${stats.iqr.toFixed(1)} ms \u25AA N=${stats.count}/${targetTrials}`;
+				} else {
+					optCardSub.textContent = `IQR: -- ms \u25AA N=0/${targetTrials}`;
+				}
+			}
+			applyDeltaBadge(optCardDelta, delta);
+
+			if (optCardMean) optCardMean.textContent = stats ? `${stats.mean.toFixed(1)} ms` : '-- ms';
+			if (optCardP5P95) optCardP5P95.textContent = stats ? `${stats.p5.toFixed(1)} / ${stats.p95.toFixed(1)}` : '-- / --';
+			if (optCardMin) optCardMin.textContent = stats ? `${stats.min.toFixed(1)} ms` : '-- ms';
+			if (optCardStdDev) optCardStdDev.textContent = stats ? `\u00B1${stats.stdDev.toFixed(1)} ms` : '-- ms';
+
+			if (optCardPinBtn) {
+				optCardPinBtn.disabled = !stats;
+				optCardPinBtn.textContent = baselineOpticalRun ? 'Update Run A' : 'Pin Run A';
+			}
+			optCardClearBaseBtn?.classList.toggle('hidden', !baselineOpticalRun);
+
+			if (optCardBadge) {
+				if (displayRun && baselineOpticalRun && displayRun.id !== baselineOpticalRun.id) {
+					optCardBadge.textContent = 'Run B vs Run A';
+					optCardBadge.className = 'badge mono badge-orange';
+				} else if (baselineOpticalRun) {
+					optCardBadge.textContent = 'Run A Pinned';
+					optCardBadge.className = 'badge mono badge-orange';
+				} else if (displayRun) {
+					optCardBadge.textContent = displayRun.aborted ? `Partial N=${displayRun.stats.count}` : `N=${displayRun.stats.count} done`;
+					optCardBadge.className = 'badge mono badge-orange';
+				} else if (isCoarsePointer() || !hasPointerLock) {
+					optCardBadge.textContent = 'Desktop Req';
+					optCardBadge.className = 'badge mono';
+				} else {
+					optCardBadge.textContent = 'Idle';
+					optCardBadge.className = 'badge mono';
+				}
+			}
+
+			if (optCardBaselineLine) {
+				if (baselineOpticalRun) {
+					optCardBaselineLine.classList.remove('hidden');
+					optCardBaselineLine.textContent = buildBaselineSummary(baselineOpticalRun, displayRun && displayRun.id !== baselineOpticalRun.id ? displayRun : null);
+				} else {
+					optCardBaselineLine.classList.add('hidden');
+					optCardBaselineLine.textContent = '';
+				}
+			}
+
+			drawLatencyHistogram(
+				cardHistCanvas,
+				displayRun?.samples ?? [],
+				baselineOpticalRun && baselineOpticalRun.id !== displayRun?.id ? baselineOpticalRun.samples : [],
+				stats,
+				baselineOpticalRun && baselineOpticalRun.id !== displayRun?.id ? baselineOpticalRun.stats : null,
+				false
+			);
+		}
+
+		function updateModalOpticalUI(diagMessage?: string) {
+			const s = opticalSm.state;
+			const active = isRunActiveState(s);
+			optModal?.classList.toggle('is-measuring', active);
+
+			if (optStatePill) {
+				const labels: Record<OpticalState, string> = {
+					IDLE: 'PRE-FLIGHT',
+					ARM_DELAY: 'ARM DELAY',
+					CALIBRATING: 'CALIBRATING',
+					SETTLE_GATE: 'MEASURING',
+					STIMULUS_ACTIVE: 'MEASURING',
+					DIAGNOSTIC_PAUSE: 'CHECK SENSOR',
+					COMPLETE: 'COMPLETE',
+					ABORTED: 'ABORTED',
+				};
+				optStatePill.textContent = labels[s];
+				optStatePill.dataset.state = s;
+			}
+
+			if (optDiagBanner) {
+				if (diagMessage) {
+					optDiagBanner.textContent = diagMessage;
+					optDiagBanner.classList.remove('hidden');
+				} else if (s === 'DIAGNOSTIC_PAUSE' || s === 'ABORTED') {
+					optDiagBanner.textContent = opticalSm.lastMessage;
+					optDiagBanner.classList.remove('hidden');
+				} else {
+					optDiagBanner.classList.add('hidden');
+					optDiagBanner.textContent = '';
+				}
+			}
+
+			// Disable pre-flight controls while active to keep stimulus immutable
+			optModal?.querySelectorAll<HTMLButtonElement>('.opt-seg-btn').forEach((btn) => {
+				btn.disabled = active;
+			});
+			if (optRunLabelInput) optRunLabelInput.disabled = active;
+
+			if (optArmBtn) {
+				if (!hasPointerLock) {
+					optArmBtn.disabled = true;
+					optArmBtn.textContent = 'Pointer Lock Req';
+				} else if (pendingLockAttempt || active) {
+					optArmBtn.disabled = true;
+					optArmBtn.textContent = s === 'ARM_DELAY' ? 'Settling...' : 'Running (Esc aborts)';
+				} else if (s === 'COMPLETE' || s === 'ABORTED' || s === 'DIAGNOSTIC_PAUSE') {
+					optArmBtn.disabled = false;
+					optArmBtn.textContent = 'Run Again';
+				} else {
+					optArmBtn.disabled = false;
+					optArmBtn.textContent = 'Arm & Start';
+				}
+			}
+
+			const liveSamples = active ? opticalSm.samples : (currentOpticalRun?.samples ?? opticalSm.samples);
+			const stats = computeOpticalStats(liveSamples);
+			const rejected = active ? opticalSm.rejected : (currentOpticalRun?.rejected ?? opticalSm.rejected);
+			const targetTrials = opticalSm.targetTrials;
+			const pct = targetTrials > 0 ? Math.min(100, (liveSamples.length / targetTrials) * 100) : 0;
+
+			if (optProgressFill) optProgressFill.style.width = `${pct.toFixed(1)}%`;
+			if (optProgressLabel) {
+				if (s === 'ARM_DELAY') {
+					optProgressLabel.textContent = `Starting in ${(opticalSm.armRemainingMs / 1000).toFixed(1)} s · ${liveSamples.length} / ${targetTrials}`;
+				} else if (s === 'CALIBRATING') {
+					optProgressLabel.textContent = `Calibrating sensor · 0 / ${targetTrials}`;
+				} else {
+					optProgressLabel.textContent = `${s === 'COMPLETE' ? 'Done' : (active ? 'Active' : 'Ready')} · ${liveSamples.length} / ${targetTrials} trials`;
+				}
+			}
+			if (optLiveMsg) {
+				optLiveMsg.textContent = opticalSm.lastMessage || 'Hold flat on target box above';
+			}
+
+			const showBase = Boolean(
+				baselineOpticalRun &&
+				(active || !currentOpticalRun || currentOpticalRun.id !== baselineOpticalRun.id)
+			);
+			const delta = stats && showBase && baselineOpticalRun
+				? computeDeltaMs(stats, baselineOpticalRun.stats)
+				: null;
+
+			if (optStatMedian) optStatMedian.textContent = stats ? stats.median.toFixed(1) : '--';
+			if (optStatMean) optStatMean.textContent = stats ? `${stats.mean.toFixed(1)} ms` : '-- ms';
+			if (optStatIqr) optStatIqr.textContent = stats ? `${stats.iqr.toFixed(1)} ms` : '-- ms';
+			if (optStatP5P95) optStatP5P95.textContent = stats ? `${stats.p5.toFixed(1)} / ${stats.p95.toFixed(1)}` : '-- / --';
+			if (optStatMinMax) optStatMinMax.textContent = stats ? `${stats.min.toFixed(1)} / ${stats.max.toFixed(1)}` : '-- / --';
+			if (optStatStdDev) optStatStdDev.textContent = stats ? `\u00B1${stats.stdDev.toFixed(1)} ms` : '-- ms';
+			if (optStatRejected) {
+				optStatRejected.textContent = `${rejected.total} (${rejected.fast}f/${rejected.timeout}t/${rejected.axis}a)`;
+			}
+			const angleDeg = active ? getAxisAngleDeg(opticalSm.axisTracker) : (currentOpticalRun?.axisAngleDeg ?? null);
+			const consistPct = active ? getDirectionConsistencyPct(opticalSm.axisTracker) : (currentOpticalRun?.directionConsistencyPct ?? null);
+			if (optStatAxis) {
+				if (angleDeg !== null) {
+					optStatAxis.textContent = `${Math.round(angleDeg)}\u00B0${consistPct !== null ? ` (${Math.round(consistPct)}%)` : ''}`;
+				} else {
+					optStatAxis.textContent = '--';
+				}
+			}
+			if (optStatDraw) {
+				optStatDraw.textContent = lastDrawCostMs !== null ? `${lastDrawCostMs.toFixed(3)} ms` : '-- ms';
+			}
+			applyDeltaBadge(optModalDelta, delta);
+
+			const canPin = !active && Boolean(currentOpticalRun?.stats);
+			if (optPinBtn) {
+				optPinBtn.disabled = !canPin;
+				optPinBtn.textContent = baselineOpticalRun ? 'Update Run A' : 'Pin as Run A';
+			}
+			optClearBaseBtn?.classList.toggle('hidden', !baselineOpticalRun);
+
+			if (optModalBaselineLine) {
+				if (baselineOpticalRun) {
+					optModalBaselineLine.classList.remove('hidden');
+					optModalBaselineLine.textContent = buildBaselineSummary(
+						baselineOpticalRun,
+						!active && currentOpticalRun && currentOpticalRun.id !== baselineOpticalRun.id ? currentOpticalRun : null
+					);
+				} else {
+					optModalBaselineLine.classList.add('hidden');
+					optModalBaselineLine.textContent = '';
+				}
+			}
+
+			if (optLegPrimary) {
+				optLegPrimary.textContent = showBase ? 'Run B' : 'Current';
+			}
+			optLegBaseSwatch?.classList.toggle('hidden', !showBase);
+			optLegBase?.classList.toggle('hidden', !showBase);
+
+			drawLatencyHistogram(
+				modalHistCanvas,
+				liveSamples,
+				showBase && baselineOpticalRun ? baselineOpticalRun.samples : [],
+				stats,
+				showBase && baselineOpticalRun ? baselineOpticalRun.stats : null,
+				true
+			);
+		}
+
+		function releasePointerLockSafely() {
+			if (typeof document !== 'undefined' && document.pointerLockElement === optModal) {
+				try {
+					document.exitPointerLock?.();
+				} catch (_) {}
+			}
+		}
+
+		function resolveLockWaiter(ok: boolean) {
+			if (lockWaitTimer !== null) {
+				clearTimeout(lockWaitTimer);
+				lockWaitTimer = null;
+			}
+			if (lockWaitResolve) {
+				const fn = lockWaitResolve;
+				lockWaitResolve = null;
+				fn(ok);
+			}
+		}
+
+		function onRawPointerEvent(evt: Event) {
+			if (!isRunActiveState(opticalSm.state)) return;
+			const pe = evt as PointerEvent;
+			if (pe.pointerType === 'touch') return;
+
+			const events: PointerEvent[] =
+				captureMode === 'coalesced' && typeof (pe as any).getCoalescedEvents === 'function'
+					? (pe as any).getCoalescedEvents()
+					: [pe];
+			const list = events.length > 0 ? events : [pe];
+			const perfNow = performance.now();
+
+			for (const sub of list) {
+				const dx = Number.isFinite(sub.movementX) ? sub.movementX : 0;
+				const dy = Number.isFinite(sub.movementY) ? sub.movementY : 0;
+				if (dx === 0 && dy === 0) continue;
+
+				const rawTs = typeof sub.timeStamp === 'number' ? sub.timeStamp : 0;
+				const resolved = resolveEventTimestamp(rawTs, perfNow);
+				if (!clockChecked) {
+					clockChecked = true;
+					clockSynced = resolved.synced;
+				} else if (!resolved.synced && clockSynced) {
+					clockSynced = false;
+				}
+
+				const outcome = opticalSm.onPointerDelta(dx, dy, resolved.timestamp, perfNow);
+				if (outcome.type === 'trial_accepted' || outcome.type === 'trial_rejected') {
+					updateModalOpticalUI();
+					break;
+				} else if (outcome.type === 'complete') {
+					finalizeRun(false);
+					break;
+				}
+			}
+		}
+
+		function attachRunListeners() {
+			if (runListenersAttached) return;
+			runListenersAttached = true;
+			const eventName = captureMode === 'raw' ? 'pointerrawupdate' : 'pointermove';
+			document.addEventListener(eventName, onRawPointerEvent as EventListener);
+		}
+
+		function detachRunListeners() {
+			if (!runListenersAttached) return;
+			runListenersAttached = false;
+			const eventName = captureMode === 'raw' ? 'pointerrawupdate' : 'pointermove';
+			document.removeEventListener(eventName, onRawPointerEvent as EventListener);
+		}
+
+		function stopLoopRaf() {
+			if (loopRafId !== null) {
+				cancelAnimationFrame(loopRafId);
+				loopRafId = null;
+			}
+		}
+
+		function cleanupActiveRun(unlockCursor = true) {
+			pendingLockAttempt = false;
+			resolveLockWaiter(false);
+			stopLoopRaf();
+			detachRunListeners();
+			if (unlockCursor) {
+				releasePointerLockSafely();
+			}
+			optModal?.classList.remove('is-measuring');
+		}
+
+		function finalizeRun(aborted: boolean, diagMessage?: string) {
+			cleanupActiveRun(true);
+			const snap = snapshotCurrentRun(aborted);
+			if (snap) {
+				currentOpticalRun = snap;
+			}
+			updateCapabilityBadges();
+			updateModalOpticalUI(diagMessage);
+			updateCardOpticalUI();
+		}
+
+		function runFrameLoop(rafTimestamp: number) {
+			if (!isModalOpen || !isRunActiveState(opticalSm.state)) {
+				loopRafId = null;
+				return;
+			}
+
+			// Keep refining refresh-rate estimate during active 1.5s arm delay
+			if (opticalSm.state === 'ARM_DELAY' && hzProbeDeltas.length < 60) {
+				if (hzProbeLastTs > 0) {
+					const dt = rafTimestamp - hzProbeLastTs;
+					if (dt >= 2 && dt <= 100) hzProbeDeltas.push(dt);
+				}
+				hzProbeLastTs = rafTimestamp;
+			}
+
+			const now = performance.now();
+			const evt = opticalSm.onFrame(rafTimestamp, now);
+
+			if (opticalSm.shouldDrawStimulus) {
+				const d0 = performance.now();
+				drawStimulus(opticalSm.offsetX, opticalSm.offsetY);
+				lastDrawCostMs = performance.now() - d0;
+			}
+
+			if (evt.type === 'arm_complete') {
+				const est = sampleRefreshRateHz(hzProbeDeltas);
+				if (est !== null) measuredHz = est;
+				updateCapabilityBadges();
+				updateModalOpticalUI();
+			} else if (evt.type === 'calibration_ok' || evt.type === 'trial_rejected') {
+				updateModalOpticalUI();
+			} else if (evt.type === 'calibration_failed' || evt.type === 'settle_timeout') {
+				finalizeRun(true, evt.message);
+				return;
+			} else if (evt.type === 'complete') {
+				finalizeRun(false);
+				return;
+			} else if (opticalSm.state === 'ARM_DELAY' && now - lastArmUiTick >= 100) {
+				lastArmUiTick = now;
+				if (optProgressLabel) {
+					optProgressLabel.textContent = `Starting in ${(opticalSm.armRemainingMs / 1000).toFixed(1)} s · 0 / ${opticalSm.targetTrials}`;
+				}
+			}
+
+			// Zero DOM mutations inside STIMULUS_ACTIVE until trial ends
+			loopRafId = requestAnimationFrame(runFrameLoop);
+		}
+
+		function waitForPointerLock(timeoutMs = 800): Promise<boolean> {
+			if (document.pointerLockElement === optModal) return Promise.resolve(true);
+			return new Promise((resolve) => {
+				resolveLockWaiter(false);
+				lockWaitResolve = resolve;
+				lockWaitTimer = window.setTimeout(() => {
+					resolveLockWaiter(document.pointerLockElement === optModal);
+				}, timeoutMs);
+			});
+		}
+
+		async function startOpticalSession() {
+			if (!isModalOpen || !optModal || !hasPointerLock) return;
+			if (pendingLockAttempt || isRunActiveState(opticalSm.state)) return;
+
+			pendingLockAttempt = true;
+			lastUnadjustedUsed = true;
+			opticalConfig.label = (optRunLabelInput?.value || '').trim().slice(0, 28);
+			opticalSm = createOpticalStateMachine(opticalConfig);
+			rebuildStimulusAperture(false);
+			updateModalOpticalUI();
+
+			let locked = false;
+			let unadjustedAttempted = true;
+			try {
+				const maybePromise = (optModal as any).requestPointerLock({ unadjustedMovement: true });
+				if (maybePromise && typeof maybePromise.then === 'function') {
+					await maybePromise;
+				}
+				locked = await waitForPointerLock(800);
+			} catch (_) {
+				unadjustedAttempted = false;
+			}
+
+			// Fallback to standard requestPointerLock() if browser rejects unadjustedMovement (older Linux/Firefox)
+			if (!locked && !unadjustedAttempted && isModalOpen && pendingLockAttempt) {
+				lastUnadjustedUsed = false;
+				try {
+					const fallbackPromise = (optModal as any).requestPointerLock();
+					if (fallbackPromise && typeof fallbackPromise.then === 'function') {
+						await fallbackPromise;
+					}
+					locked = await waitForPointerLock(800);
+				} catch (_) {
+					locked = false;
+				}
+			}
+
+			if (!isModalOpen || !pendingLockAttempt) {
+				releasePointerLockSafely();
+				return;
+			}
+
+			pendingLockAttempt = false;
+			if (!locked && document.pointerLockElement !== optModal) {
+				cleanupActiveRun(false);
+				updateModalOpticalUI('Pointer Lock was denied or unavailable. Click Arm & Start directly to retry.');
+				return;
+			}
+
+			stopRefreshProbe();
+			hzProbeDeltas = [];
+			hzProbeLastTs = 0;
+			lastArmUiTick = 0;
+			opticalSm.arm(performance.now());
+			attachRunListeners();
+			updateCapabilityBadges();
+			updateModalOpticalUI();
+			loopRafId = requestAnimationFrame(runFrameLoop);
+		}
+
+		function pinCurrentAsBaseline() {
+			if (!currentOpticalRun) return;
+			baselineOpticalRun = {
+				...currentOpticalRun,
+				config: { ...currentOpticalRun.config },
+				samples: [...currentOpticalRun.samples],
+				rejected: { ...currentOpticalRun.rejected },
+				stats: { ...currentOpticalRun.stats },
+			};
+			updateCardOpticalUI();
+			if (isModalOpen) updateModalOpticalUI();
+		}
+
+		function clearBaseline() {
+			baselineOpticalRun = null;
+			updateCardOpticalUI();
+			if (isModalOpen) updateModalOpticalUI();
+		}
+
+		function onOpticalEscape(): boolean {
+			if (pendingLockAttempt || isRunActiveState(opticalSm.state)) {
+				opticalSm.abort('Run aborted (Esc pressed). Press Arm & Start to run again or Esc to exit.');
+				finalizeRun(true, opticalSm.lastMessage);
+				return true;
+			}
+			return false;
+		}
+
+		async function openOpticalModal() {
+			if (!optModal || isModalOpen) return;
+			isModalOpen = true;
+			enteredFullscreen = false;
+			optModal.classList.remove('hidden');
+			openModalFocus(optModal, hasPointerLock ? (optArmBtn || optCloseBtn) : optCloseBtn);
+			document.documentElement.classList.add('optical-loop-active');
+			document.body.classList.add('optical-loop-active');
+			document.documentElement.style.overflow = 'hidden';
+			document.body.style.overflow = 'hidden';
+
+			updateHardwareNotice();
+			opticalSm.reset();
+			rebuildStimulusAperture(true);
+			updateModalOpticalUI();
+			startRefreshProbe();
+			pushModalHistory('optical-loop-modal', closeOpticalModal, onOpticalEscape);
+
+			const fsEntered = await requestElementFullscreen(optModal);
+			if (!isModalOpen) {
+				if (fsEntered) await exitAnyFullscreen();
+				return;
+			}
+			enteredFullscreen = fsEntered;
+			// Re-measure backing buffer after fullscreen layout settles
+			requestAnimationFrame(() => {
+				if (isModalOpen) {
+					rebuildStimulusAperture(false);
+					updateModalOpticalUI();
+				}
+			});
+		}
+
+		function closeOpticalModal() {
+			if (!optModal || !isModalOpen) return;
+			isModalOpen = false;
+			enteredFullscreen = false;
+			stopRefreshProbe();
+			if (isRunActiveState(opticalSm.state)) {
+				opticalSm.abort('Overlay closed.');
+				const snap = snapshotCurrentRun(true);
+				if (snap) currentOpticalRun = snap;
+			}
+			cleanupActiveRun(true);
+			optModal.classList.add('hidden');
+			closeModalFocus(optModal);
+			document.documentElement.classList.remove('optical-loop-active');
+			document.body.classList.remove('optical-loop-active');
+			document.documentElement.style.overflow = '';
+			document.body.style.overflow = '';
+			exitAnyFullscreen();
+			popModalHistory('optical-loop-modal');
+			updateCardOpticalUI();
+		}
+
+		// Pre-flight segmented control bindings
+		function bindSegGroup(attr: string, onSelect: (raw: string) => void) {
+			if (!optModal) return;
+			const buttons = optModal.querySelectorAll<HTMLButtonElement>(`.opt-seg-btn[${attr}]`);
+			buttons.forEach((btn) => {
+				btn.addEventListener('click', () => {
+					if (isRunActiveState(opticalSm.state)) return;
+					buttons.forEach((b) => {
+						b.classList.remove('active');
+						b.setAttribute('aria-pressed', 'false');
+					});
+					btn.classList.add('active');
+					btn.setAttribute('aria-pressed', 'true');
+					onSelect(btn.getAttribute(attr) || '');
+				});
+			});
+		}
+
+		bindSegGroup('data-opt-trials', (raw) => {
+			opticalConfig.trials = (parseInt(raw, 10) as OpticalTrialCount) || 50;
+			if (!isRunActiveState(opticalSm.state)) {
+				opticalSm = createOpticalStateMachine(opticalConfig);
+			}
+			updateModalOpticalUI();
+			updateCardOpticalUI();
+		});
+		bindSegGroup('data-opt-pitch', (raw) => {
+			opticalConfig.pitch = (parseInt(raw, 10) as OpticalPitch) || 1;
+			rebuildStimulusAperture(true);
+		});
+		bindSegGroup('data-opt-speed', (raw) => {
+			opticalConfig.stepSpeed = (parseInt(raw, 10) as OpticalStepSpeed) || 2;
+		});
+		bindSegGroup('data-opt-channel', (raw) => {
+			opticalConfig.channel = (raw === 'rg' || raw === 'red' ? raw : 'white') as OpticalColorChannel;
+			rebuildStimulusAperture(true);
+		});
+		bindSegGroup('data-opt-counts', (raw) => {
+			opticalConfig.minCounts = (parseInt(raw, 10) === 2 ? 2 : 1) as OpticalCountThreshold;
+		});
+
+		// Action button bindings
+		openOpticalBtn?.addEventListener('click', openOpticalModal);
+		optCloseBtn?.addEventListener('click', closeOpticalModal);
+		optArmBtn?.addEventListener('click', startOpticalSession);
+		optPinBtn?.addEventListener('click', pinCurrentAsBaseline);
+		optClearBaseBtn?.addEventListener('click', clearBaseline);
+		optCardPinBtn?.addEventListener('click', pinCurrentAsBaseline);
+		optCardClearBaseBtn?.addEventListener('click', clearBaseline);
+
+		// Global lifecycle guards (bound once per page init)
+		document.addEventListener('pointerlockchange', () => {
+			const lockedEl = document.pointerLockElement;
+			if (!isModalOpen) {
+				if (lockedEl === optModal) {
+					releasePointerLockSafely();
+				}
+				return;
+			}
+			if (pendingLockAttempt && lockedEl === optModal) {
+				resolveLockWaiter(true);
+				return;
+			}
+			if (!lockedEl && isRunActiveState(opticalSm.state)) {
+				opticalSm.abort('Pointer Lock released (Esc) — run stopped.');
+				finalizeRun(true, opticalSm.lastMessage);
+			}
+		});
+
+		document.addEventListener('pointerlockerror', () => {
+			if (pendingLockAttempt) {
+				resolveLockWaiter(false);
+			} else if (isRunActiveState(opticalSm.state)) {
+				opticalSm.abort('Pointer Lock interrupted by browser.');
+				finalizeRun(true, opticalSm.lastMessage);
+			}
+		});
+
+		const onOpticalFsChange = () => {
+			const isFs = !!(
+				document.fullscreenElement ||
+				(document as any).webkitFullscreenElement ||
+				(document as any).mozFullScreenElement ||
+				(document as any).msFullscreenElement
+			);
+			if (isModalOpen && enteredFullscreen && !isFs) {
+				closeOpticalModal();
+			}
+		};
+		document.addEventListener('fullscreenchange', onOpticalFsChange);
+		document.addEventListener('webkitfullscreenchange', onOpticalFsChange);
+		document.addEventListener('mozfullscreenchange', onOpticalFsChange);
+		document.addEventListener('MSFullscreenChange', onOpticalFsChange);
+
+		document.addEventListener('visibilitychange', () => {
+			if (document.hidden && (pendingLockAttempt || isRunActiveState(opticalSm.state))) {
+				opticalSm.abort('Tab hidden — run aborted to keep timing clean.');
+				finalizeRun(true, opticalSm.lastMessage);
+			}
+		});
+
+		window.addEventListener('pagehide', () => {
+			stopRefreshProbe();
+			cleanupActiveRun(true);
+		});
+
+		// Space launches / arms when overlay is open (ignoring typing inputs and other buttons)
+		document.addEventListener('keydown', (e: KeyboardEvent) => {
+			if (!isModalOpen || e.repeat) return;
+			const target = e.target as HTMLElement | null;
+			if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+				return;
+			}
+			if (e.key === ' ') {
+				if (target && target !== optArmBtn && target.closest('button, a')) return;
+				e.preventDefault();
+				if (hasPointerLock && !pendingLockAttempt && !isRunActiveState(opticalSm.state)) {
+					startOpticalSession();
+				}
+			}
+		});
+
+		// Resize / DPR change keeps aperture 1:1 physical pixels while idle
+		let optResizeRaf = 0;
+		window.addEventListener('resize', () => {
+			if (!isModalOpen || isRunActiveState(opticalSm.state)) return;
+			if (optResizeRaf) return;
+			optResizeRaf = requestAnimationFrame(() => {
+				optResizeRaf = 0;
+				if (isModalOpen && !isRunActiveState(opticalSm.state)) {
+					rebuildStimulusAperture(false);
+					updateModalOpticalUI();
+				}
+			});
+		}, { passive: true });
+
+		coarseMq?.addEventListener?.('change', () => {
+			updateHardwareNotice();
+			updateCardOpticalUI();
+		});
+
+		window.addEventListener('open-optical-loop', () => {
+			openOpticalModal();
+		});
+
+		updateHardwareNotice();
+		updateCardOpticalUI();
 
 		drawSparkline();
 		if (pollReflexBox && window.ResizeObserver) {
@@ -882,7 +2354,10 @@
 		}
 
 		inputLabSection.addEventListener('section-toggle', () => {
-			requestAnimationFrame(() => drawSparkline());
+			requestAnimationFrame(() => {
+				drawSparkline();
+				updateCardOpticalUI();
+			});
 		});
 
 		// Instantly redraw canvas when theme toggles
@@ -890,6 +2365,7 @@
 			for (const mutation of mutations) {
 				if (mutation.type === 'attributes' && mutation.attributeName === 'data-theme') {
 					drawSparkline();
+					updateCardOpticalUI();
 					break;
 				}
 			}
@@ -1333,5 +2809,743 @@
 		color: rgb(var(--gray));
 		line-height: 1.25;
 		word-break: break-word;
+	}
+
+	/* HEADER RESPONSIVE OVERRIDE (match DisplayTest dual-button row on mobile) */
+	@media (max-width: 520px) {
+		:global(#input-lab[data-open="true"] .card-summary-right) {
+			width: 100%;
+			display: flex;
+			gap: 0.6em;
+		}
+		:global(#input-lab[data-open="true"] .card-summary-right .telemetry-btn),
+		:global(#input-lab[data-open="true"] .card-summary-right .benchmark-btn) {
+			flex: 1;
+			width: auto;
+			min-width: 0;
+			justify-content: center;
+		}
+	}
+
+	/* COMPACT OPTICAL LOOP CARD STRIP */
+	.optical-strip {
+		margin-top: 1.25em;
+		background: var(--bg-panel);
+		border: 1px solid var(--border-subtle);
+		box-shadow: var(--panel-shadow);
+		border-radius: 8px;
+		padding: 1em 1.1em;
+		box-sizing: border-box;
+		min-width: 0;
+		transition: border-color 0.15s ease, box-shadow 0.15s ease;
+	}
+	@media (hover: hover) {
+		.optical-strip:hover {
+			border-color: var(--panel-hover-border);
+			box-shadow: var(--panel-hover-shadow);
+		}
+	}
+	.optical-strip-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 0.6em;
+		margin-bottom: 0.8em;
+	}
+	.optical-strip-actions {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45em;
+	}
+	.opt-mini-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		height: 26px;
+		padding: 0 9px;
+		border-radius: 6px;
+		background: var(--bg-control);
+		border: 1px solid var(--border-color);
+		color: rgb(var(--gray-dark));
+		font-family: inherit;
+		font-size: 0.7em;
+		font-weight: 700;
+		cursor: pointer;
+		transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+	}
+	@media (hover: hover) {
+		.opt-mini-btn:hover:not(:disabled) {
+			border-color: var(--accent);
+			color: var(--accent-text);
+			background: var(--bg-control-hover);
+		}
+	}
+	.opt-mini-btn:disabled {
+		opacity: 0.48;
+		cursor: not-allowed;
+	}
+	.opt-mini-btn-ghost {
+		background: transparent;
+	}
+	.opt-inline-notice {
+		font-size: 0.76em;
+		line-height: 1.4;
+		color: #b45309;
+		background: rgba(245, 158, 11, 0.12);
+		border: 1px solid rgba(217, 119, 6, 0.35);
+		border-radius: 6px;
+		padding: 0.45em 0.75em;
+		margin-bottom: 0.75em;
+	}
+	:global(html[data-theme="dark"]) .opt-inline-notice {
+		color: #fbbf24;
+		background: rgba(245, 158, 11, 0.14);
+		border-color: rgba(245, 158, 11, 0.35);
+	}
+	.optical-strip-body {
+		display: grid;
+		grid-template-columns: minmax(195px, 1.15fr) minmax(190px, 1fr) minmax(220px, 1.35fr);
+		gap: 0.75em;
+		align-items: stretch;
+	}
+	@media (max-width: 860px) {
+		.optical-strip-body {
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		}
+		.opt-card-hist-wrap {
+			grid-column: span 2;
+		}
+	}
+	@media (max-width: 560px) {
+		.optical-strip-body {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.opt-card-hist-wrap {
+			grid-column: span 1;
+		}
+	}
+	.opt-card-val-row {
+		flex-wrap: wrap;
+		align-items: baseline;
+		row-gap: 0.25em;
+	}
+	.opt-card-stats-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.45em;
+	}
+	.opt-mini-stat {
+		background: var(--bg-control);
+		border: 1px solid var(--border-subtle);
+		border-radius: 6px;
+		padding: 0.4em 0.6em;
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		min-width: 0;
+	}
+	.opt-mini-stat .m-label {
+		margin-bottom: 0.1em;
+		font-size: 0.62em;
+	}
+	.opt-mini-val {
+		font-size: 0.78em;
+		font-weight: 700;
+		color: rgb(var(--black));
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.opt-card-hist-wrap {
+		background: var(--bg-well);
+		border: 1px solid var(--border-strong);
+		border-radius: 6px;
+		padding: 4px 6px;
+		display: flex;
+		align-items: center;
+		min-height: 82px;
+	}
+	#opt-card-histogram {
+		width: 100%;
+		height: 74px;
+		display: block;
+	}
+	.opt-delta-pill {
+		display: inline-flex;
+		align-items: center;
+		font-size: 0.64em;
+		font-weight: 700;
+		padding: 0.18em 0.5em;
+		border-radius: 4px;
+		white-space: nowrap;
+		line-height: 1.25;
+		margin-left: 0.35em;
+	}
+	.opt-delta-pill.opt-delta-lg {
+		font-size: 0.78em;
+		padding: 0.32em 0.7em;
+		margin-left: 0;
+	}
+	.opt-delta-pill.delta-faster {
+		background: rgba(34, 197, 94, 0.18);
+		color: #15803d;
+		border: 1px solid rgba(34, 197, 94, 0.42);
+	}
+	:global(html[data-theme="dark"]) .opt-delta-pill.delta-faster,
+	.optical-modal .opt-delta-pill.delta-faster {
+		background: rgba(34, 197, 94, 0.2);
+		color: #4ade80;
+		border-color: rgba(34, 197, 94, 0.45);
+	}
+	.opt-delta-pill.delta-slower {
+		background: rgba(239, 68, 68, 0.14);
+		color: var(--danger-text);
+		border: 1px solid rgba(239, 68, 68, 0.42);
+	}
+	.optical-modal .opt-delta-pill.delta-slower {
+		background: rgba(239, 68, 68, 0.18);
+		color: #f87171;
+		border-color: rgba(239, 68, 68, 0.48);
+	}
+	.opt-delta-pill.delta-flat {
+		background: rgba(148, 163, 184, 0.16);
+		color: rgb(var(--gray-dark));
+		border: 1px solid var(--border-color);
+	}
+	.optical-modal .opt-delta-pill.delta-flat {
+		color: #cbd5e1;
+		border-color: rgba(255, 255, 255, 0.22);
+	}
+	.opt-baseline-line {
+		margin-top: 0.65em;
+		font-size: 0.68em;
+		color: rgb(var(--gray));
+		line-height: 1.35;
+		padding-top: 0.55em;
+		border-top: 1px dashed var(--border-subtle);
+		word-break: break-word;
+	}
+	.opt-baseline-dark {
+		color: rgba(203, 213, 225, 0.78);
+		border-top-color: rgba(255, 255, 255, 0.12);
+	}
+
+	/* FULLSCREEN OPTICAL LOOP OVERLAY (PURE #000000 ZERO-GLARE) */
+	:global(html.optical-loop-active),
+	:global(body.optical-loop-active) {
+		overflow: hidden !important;
+		scrollbar-width: none !important;
+		-ms-overflow-style: none !important;
+	}
+	:global(html.optical-loop-active::-webkit-scrollbar),
+	:global(body.optical-loop-active::-webkit-scrollbar) {
+		display: none !important;
+		width: 0 !important;
+		height: 0 !important;
+	}
+
+	.no-upper {
+		text-transform: none;
+	}
+	.optical-modal {
+		position: fixed;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		z-index: 2147483000;
+		background: #000000;
+		color: #e2e8f0;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: flex-start;
+		padding: 12px 12px 24px 12px;
+		box-sizing: border-box;
+		overflow-y: auto;
+		overflow-x: hidden;
+		user-select: none;
+		-webkit-user-select: none;
+	}
+	.optical-modal:focus {
+		outline: none;
+	}
+	.optical-modal:fullscreen,
+	.optical-modal:-webkit-full-screen {
+		width: 100vw;
+		height: 100vh;
+		max-width: 100vw;
+		max-height: 100vh;
+		background: #000000;
+	}
+
+	/* Top-center optical sensor aperture flush at top: 12px (Y ≈ 0) */
+	.opt-aperture-stage {
+		width: 100%;
+		display: flex;
+		justify-content: center;
+		align-items: flex-start;
+		flex-shrink: 0;
+		margin-bottom: 24px;
+		background: #000000;
+	}
+	.opt-aperture-frame {
+		position: relative;
+		display: inline-flex;
+		line-height: 0;
+		background: #000000;
+		border: 1px solid rgba(255, 255, 255, 0.2);
+		box-sizing: content-box;
+		transition: border-color 0.2s ease;
+	}
+	#optical-stimulus-canvas {
+		display: block;
+		background: #000000;
+		image-rendering: pixelated;
+		image-rendering: crisp-edges;
+	}
+	.opt-corner {
+		position: absolute;
+		width: 12px;
+		height: 12px;
+		pointer-events: none;
+		border-color: rgba(234, 88, 12, 0.85);
+		border-style: solid;
+		border-width: 0;
+		transition: opacity 0.2s ease;
+	}
+	.opt-corner-tl { top: -5px; left: -5px; border-top-width: 2px; border-left-width: 2px; }
+	.opt-corner-tr { top: -5px; right: -5px; border-top-width: 2px; border-right-width: 2px; }
+	.opt-corner-bl { bottom: -5px; left: -5px; border-bottom-width: 2px; border-left-width: 2px; }
+	.opt-corner-br { bottom: -5px; right: -5px; border-bottom-width: 2px; border-right-width: 2px; }
+
+	/* Dim lower UI and aperture edge chrome during active trials to prevent stray glare */
+	.optical-modal.is-measuring .opt-aperture-frame {
+		border-color: rgba(255, 255, 255, 0.05);
+	}
+	.optical-modal.is-measuring .opt-corner {
+		opacity: 0;
+	}
+	.optical-modal.is-measuring .opt-deck {
+		opacity: 0.2;
+		filter: grayscale(0.45);
+	}
+
+	/* Lower control & telemetry deck on pure #000000 */
+	.opt-deck {
+		width: 100%;
+		max-width: 960px;
+		display: flex;
+		flex-direction: column;
+		gap: 0.9em;
+		background: #000000;
+		padding: 0 4px 12px 4px;
+		box-sizing: border-box;
+		transition: opacity 0.22s ease, filter 0.22s ease;
+	}
+	.opt-deck-header {
+		display: flex;
+		flex-direction: column;
+		gap: 0.55em;
+		padding-bottom: 0.7em;
+		border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+	}
+	.opt-deck-top-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75em;
+	}
+	.opt-deck-title-group {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.6em;
+	}
+	.opt-modal-title {
+		margin: 0;
+		font-size: 1.05em;
+		font-weight: 700;
+		color: #f8fafc;
+		letter-spacing: -0.01em;
+	}
+	.opt-state-pill {
+		font-size: 0.66em;
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		padding: 0.2em 0.55em;
+		border-radius: 4px;
+		background: rgba(255, 255, 255, 0.08);
+		color: #cbd5e1;
+		border: 1px solid rgba(255, 255, 255, 0.16);
+	}
+	.opt-state-pill[data-state="COMPLETE"] {
+		background: rgba(34, 197, 94, 0.18);
+		color: #4ade80;
+		border-color: rgba(34, 197, 94, 0.42);
+	}
+	.opt-state-pill[data-state="DIAGNOSTIC_PAUSE"],
+	.opt-state-pill[data-state="ABORTED"] {
+		background: rgba(245, 158, 11, 0.18);
+		color: #fbbf24;
+		border-color: rgba(245, 158, 11, 0.42);
+	}
+	.opt-state-pill[data-state="CALIBRATING"],
+	.opt-state-pill[data-state="ARM_DELAY"],
+	.opt-state-pill[data-state="SETTLE_GATE"],
+	.opt-state-pill[data-state="STIMULUS_ACTIVE"] {
+		background: rgba(234, 88, 12, 0.2);
+		color: #fb923c;
+		border-color: rgba(234, 88, 12, 0.45);
+	}
+	.opt-cap-strip {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 0.4em;
+		justify-content: flex-start;
+	}
+	.opt-cap-pill {
+		font-size: 0.66em;
+		color: rgba(203, 213, 225, 0.85);
+		background: rgba(255, 255, 255, 0.04);
+		border: 1px solid rgba(255, 255, 255, 0.11);
+		border-radius: 4px;
+		padding: 0.2em 0.5em;
+		white-space: nowrap;
+	}
+	.opt-banner {
+		font-size: 0.8em;
+		line-height: 1.45;
+		padding: 0.65em 0.9em;
+		border-radius: 7px;
+	}
+	.opt-banner-warn {
+		color: #fde68a;
+		background: rgba(245, 158, 11, 0.12);
+		border: 1px solid rgba(245, 158, 11, 0.42);
+	}
+	.opt-preflight-panel {
+		display: flex;
+		flex-direction: column;
+		gap: 0.75em;
+		padding: 0.9em 1em;
+		border: 1px solid rgba(255, 255, 255, 0.1);
+		border-radius: 8px;
+		background: rgba(255, 255, 255, 0.025);
+	}
+	.opt-controls-grid {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 0.75em;
+		align-items: end;
+	}
+	@media (max-width: 820px) {
+		.opt-controls-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+	@media (max-width: 540px) {
+		.opt-controls-grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+	.opt-ctrl-group {
+		display: flex;
+		flex-direction: column;
+		gap: 0.3em;
+		min-width: 0;
+	}
+	.opt-ctrl-label {
+		font-size: 0.68em;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+		color: rgba(184, 192, 206, 0.9);
+	}
+	.opt-seg {
+		display: flex;
+		align-items: center;
+		background: rgba(255, 255, 255, 0.04);
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		border-radius: 7px;
+		padding: 2px;
+		gap: 2px;
+	}
+	.opt-seg-btn {
+		flex: 1 1 auto;
+		min-width: 0;
+		height: 26px;
+		padding: 0 6px;
+		border: none;
+		border-radius: 5px;
+		background: transparent;
+		color: rgba(226, 232, 240, 0.85);
+		font-family: inherit;
+		font-size: 0.72em;
+		font-weight: 700;
+		cursor: pointer;
+		white-space: nowrap;
+		transition: background-color 0.12s ease, color 0.12s ease;
+	}
+	@media (hover: hover) {
+		.opt-seg-btn:hover:not(.active):not(:disabled) {
+			background: rgba(255, 255, 255, 0.1);
+			color: #ffffff;
+		}
+	}
+	.opt-seg-btn.active {
+		background: #c2410c;
+		color: #ffffff;
+	}
+	.opt-seg-btn:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
+	}
+	.opt-text-input {
+		height: 32px;
+		padding: 0 0.65em;
+		border-radius: 7px;
+		border: 1px solid rgba(255, 255, 255, 0.18);
+		background: #0a0b0e;
+		color: #f8fafc;
+		font-size: 0.74em;
+		width: 100%;
+		box-sizing: border-box;
+		user-select: text;
+		-webkit-user-select: text;
+	}
+	.opt-text-input::placeholder {
+		color: rgba(148, 163, 184, 0.55);
+	}
+	.opt-tips-list {
+		margin: 0;
+		padding-left: 1.3em;
+		font-size: 0.74em;
+		line-height: 1.48;
+		color: rgba(203, 213, 225, 0.82);
+		display: flex;
+		flex-direction: column;
+		gap: 0.25em;
+	}
+	.opt-tips-list strong {
+		color: #f8fafc;
+	}
+	.opt-action-bar {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 0.85em;
+	}
+	.opt-action-btns {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5em;
+		flex-shrink: 0;
+	}
+	.opt-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		height: 34px;
+		padding: 0 1em;
+		border-radius: 8px;
+		font-family: inherit;
+		font-size: 0.8em;
+		font-weight: 700;
+		cursor: pointer;
+		white-space: nowrap;
+		transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+	}
+	.opt-btn:disabled {
+		opacity: 0.48;
+		cursor: not-allowed;
+	}
+	.opt-btn-primary {
+		background: #c2410c;
+		color: #ffffff;
+		border: 1px solid rgba(251, 146, 60, 0.45);
+	}
+	@media (hover: hover) {
+		.opt-btn-primary:hover:not(:disabled) {
+			background: #ea580c;
+		}
+	}
+	.opt-btn-secondary {
+		background: rgba(255, 255, 255, 0.08);
+		color: #f1f5f9;
+		border: 1px solid rgba(255, 255, 255, 0.18);
+	}
+	@media (hover: hover) {
+		.opt-btn-secondary:hover:not(:disabled) {
+			border-color: #ea580c;
+			color: #fb923c;
+		}
+	}
+	.opt-btn-ghost {
+		background: transparent;
+		color: rgba(203, 213, 225, 0.86);
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		height: 30px;
+		padding: 0 0.8em;
+		font-size: 0.74em;
+	}
+	@media (hover: hover) {
+		.opt-btn-ghost:hover:not(:disabled) {
+			border-color: rgba(255, 255, 255, 0.36);
+			color: #ffffff;
+		}
+	}
+	.opt-progress-wrap {
+		flex: 1 1 260px;
+		display: flex;
+		flex-direction: column;
+		gap: 0.35em;
+		min-width: 0;
+	}
+	.opt-progress-meta {
+		display: flex;
+		justify-content: space-between;
+		gap: 0.6em;
+		font-size: 0.7em;
+		color: rgba(203, 213, 225, 0.82);
+		flex-wrap: wrap;
+	}
+	.opt-progress-track {
+		width: 100%;
+		height: 6px;
+		border-radius: 999px;
+		background: rgba(255, 255, 255, 0.1);
+		overflow: hidden;
+	}
+	.opt-progress-fill {
+		width: 0%;
+		height: 100%;
+		background: linear-gradient(90deg, #c2410c, #fb923c);
+		transition: width 0.12s linear;
+	}
+	.opt-results-grid {
+		display: grid;
+		grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+		gap: 0.9em;
+		align-items: stretch;
+	}
+	@media (max-width: 780px) {
+		.opt-results-grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+	.opt-stats-panel,
+	.opt-hist-panel {
+		padding: 0.85em 1em;
+		border-radius: 8px;
+		border: 1px solid rgba(255, 255, 255, 0.1);
+		background: rgba(255, 255, 255, 0.02);
+		display: flex;
+		flex-direction: column;
+		gap: 0.65em;
+		min-width: 0;
+	}
+	.opt-primary-stat-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 0.6em;
+	}
+	.opt-stat-k {
+		display: block;
+		font-size: 0.62em;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+		color: rgba(184, 192, 206, 0.78);
+		margin-bottom: 0.12em;
+	}
+	.opt-stat-hero {
+		display: flex;
+		align-items: baseline;
+		gap: 0.25em;
+		font-size: 1.65em;
+		font-weight: 800;
+		color: #ffffff;
+		line-height: 1.05;
+	}
+	.opt-stat-unit {
+		font-size: 0.48em;
+		font-weight: 600;
+		color: rgba(184, 192, 206, 0.8);
+	}
+	.opt-stat-cells {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 0.45em;
+	}
+	@media (max-width: 560px) {
+		.opt-stat-cells {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+	.opt-stat-cell {
+		background: rgba(255, 255, 255, 0.03);
+		border: 1px solid rgba(255, 255, 255, 0.08);
+		border-radius: 6px;
+		padding: 0.4em 0.55em;
+		min-width: 0;
+	}
+	.opt-stat-v {
+		font-size: 0.76em;
+		font-weight: 700;
+		color: #f1f5f9;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		display: block;
+	}
+	.opt-frame-note {
+		margin: 0;
+		font-size: 0.68em;
+		line-height: 1.4;
+		color: rgba(148, 163, 184, 0.82);
+	}
+	.opt-frame-note strong {
+		color: rgba(226, 232, 240, 0.92);
+	}
+	.opt-hist-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5em;
+		font-size: 0.68em;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		color: rgba(184, 192, 206, 0.88);
+	}
+	.opt-hist-legend {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35em;
+		font-weight: 600;
+	}
+	.opt-leg-swatch {
+		width: 10px;
+		height: 8px;
+		border-radius: 2px;
+		display: inline-block;
+	}
+	.opt-leg-swatch.primary {
+		background: rgba(234, 88, 12, 0.8);
+		border: 1px solid #fb923c;
+	}
+	.opt-leg-swatch.baseline {
+		background: rgba(148, 163, 184, 0.32);
+		border: 1px solid rgba(203, 213, 225, 0.7);
+		margin-left: 0.4em;
+	}
+	#opt-modal-histogram {
+		width: 100%;
+		height: 176px;
+		flex: 1 1 auto;
+		display: block;
 	}
 </style>

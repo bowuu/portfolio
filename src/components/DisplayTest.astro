@@ -118,7 +118,40 @@
 	<!-- PANEL TESTS FULLSCREEN MODAL -->
 	<div id="pixel-checker-modal" class="pixel-modal hidden" aria-hidden="true" inert role="dialog" aria-modal="true" aria-label="Fullscreen Panel Tests" tabindex="-1">
 		<div id="pixel-canvas-plane" class="pixel-plane">
-			<canvas id="pixel-starfield-canvas" class="pixel-starfield-canvas hidden" aria-hidden="true"></canvas>
+			<canvas id="pixel-pattern-canvas" class="pixel-pattern-canvas hidden" aria-hidden="true"></canvas>
+			<div id="pixel-gamut-overlay" class="pixel-gamut-overlay hidden" aria-hidden="true">
+				<div class="gamut-status-badge mono" id="pixel-gamut-status"></div>
+				<div class="gamut-grid">
+					<div class="gamut-card">
+						<div class="gamut-outer gamut-red-p3">
+							<div class="gamut-inner gamut-red-srgb">
+								<span class="gamut-inner-tag">sRGB</span>
+							</div>
+							<span class="gamut-outer-tag">Display P3</span>
+						</div>
+						<span class="gamut-label mono">RED</span>
+					</div>
+					<div class="gamut-card">
+						<div class="gamut-outer gamut-green-p3">
+							<div class="gamut-inner gamut-green-srgb">
+								<span class="gamut-inner-tag">sRGB</span>
+							</div>
+							<span class="gamut-outer-tag">Display P3</span>
+						</div>
+						<span class="gamut-label mono">GREEN</span>
+					</div>
+					<div class="gamut-card">
+						<div class="gamut-outer gamut-blue-p3">
+							<div class="gamut-inner gamut-blue-srgb">
+								<span class="gamut-inner-tag">sRGB</span>
+							</div>
+							<span class="gamut-outer-tag">Display P3</span>
+						</div>
+						<span class="gamut-label mono">BLUE</span>
+					</div>
+				</div>
+				<div class="gamut-footnote">If inner &amp; outer squares look identical, your display/browser is clamping output to sRGB.</div>
+			</div>
 			<div id="pixel-shape-1" class="pixel-moving-shape hidden"></div>
 			<div id="pixel-shape-2" class="pixel-moving-shape hidden"></div>
 		</div>
@@ -127,6 +160,8 @@
 			<button id="pixel-hud-pill" class="pixel-hud-pill" type="button" aria-haspopup="true" aria-expanded="false">
 				<span id="pixel-color-name">Pure Black (Stuck / Bright Pixel Check)</span>
 				<span class="hud-sep">▪</span>
+				<span id="pixel-mode-counter" class="hud-counter mono">1/25</span>
+				<span class="hud-sep hud-hint-sep">▪</span>
 				<span class="hud-hint">Click / Space to cycle ▪ Esc to exit</span>
 				<svg class="hud-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
 					<polyline points="18 15 12 9 6 15"></polyline>
@@ -148,6 +183,17 @@
 	import { openModalFocus, closeModalFocus, requestElementFullscreen, exitAnyFullscreen } from '../lib/ui';
 	import { pushModalHistory, popModalHistory } from '../lib/modalHistory';
 	import { createStarfield, resizeStarfield, stepStarfield, type StarfieldState } from '../lib/starfield';
+	import {
+		ANIMATED_CANVAS_PATTERNS,
+		PANEL_TEST_GROUPS,
+		PANEL_TEST_MODES,
+		STATIC_CANVAS_PATTERNS,
+		drawAblStepFrame,
+		drawStaticPanelPattern,
+		drawSubtitleBloomFrame,
+		drawZoneSweepFrame,
+		type PanelTestPattern
+	} from '../lib/panelTests';
 
 	function setupDisplayTest() {
 		const displayCard = document.getElementById('display-lab');
@@ -190,6 +236,16 @@
 		let droppedFrames = 0;
 		let expectedFrameMs = 16.67;
 
+		function updateGamutOverlayStatus() {
+			const statusEl = document.getElementById('pixel-gamut-status');
+			if (!statusEl) return;
+			const gamut = rec2020Mq.matches ? 'Rec.2020' : (p3Mq.matches ? 'Display P3' : 'sRGB');
+			const cssP3 = typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
+				? CSS.supports('color', 'color(display-p3 1 0 0)')
+				: false;
+			statusEl.textContent = `PANEL GAMUT: ${gamut}  ·  CSS P3 COLOR: ${cssP3 ? 'SUPPORTED' : 'FALLBACK (sRGB)'}`;
+		}
+
 		// Detect HDR & Color Bit Depth (and react dynamically when monitor / HDR settings change)
 		const hdrMq = window.matchMedia('(dynamic-range: high)');
 		const videoHdrMq = window.matchMedia('(video-dynamic-range: high)');
@@ -208,6 +264,7 @@
 				const gamut = isRec2020 ? 'Rec.2020' : (isP3 ? 'Display P3' : 'sRGB');
 				depthTagEl.textContent = `${depth}-bit color ▪ ${gamut}`;
 			}
+			updateGamutOverlayStatus();
 		}
 		updateDisplayProfile();
 		hdrMq.addEventListener?.('change', updateDisplayProfile);
@@ -248,7 +305,7 @@
 		let dprMq: MediaQueryList | null = null;
 		const onDprChange = () => {
 			resizeCanvas();
-			if (isStarfieldActive) resizeStarfieldCanvas();
+			if (activeCanvasPattern) resizePatternCanvas();
 			watchDpr();
 		};
 		function watchDpr() {
@@ -730,36 +787,26 @@
 			document.body.appendChild(pixelModal);
 		}
 		const pixelPlane = document.getElementById('pixel-canvas-plane');
-		const pixelStarfieldCanvas = document.getElementById('pixel-starfield-canvas') as HTMLCanvasElement | null;
-		const starfieldCtx = pixelStarfieldCanvas?.getContext('2d') ?? null;
+		const pixelPatternCanvas = document.getElementById('pixel-pattern-canvas') as HTMLCanvasElement | null;
+		const patternCtx = pixelPatternCanvas?.getContext('2d') ?? null;
+		const pixelGamutOverlay = document.getElementById('pixel-gamut-overlay');
 		const pixelColorName = document.getElementById('pixel-color-name');
+		const pixelModeCounter = document.getElementById('pixel-mode-counter');
 		const openPixelBtn = document.getElementById('open-pixel-checker-btn');
 		const closePixelBtn = document.getElementById('close-pixel-btn');
 
-		const PIXEL_MODES = [
-			{ name: 'Pure Black (Stuck / Bright Pixel Check)', color: '#000000' },
-			{ name: 'Pure White (Dead Dark Pixel & Backlight Bleed)', color: '#ffffff' },
-			{ name: 'Pure Red (Red Subpixel Health)', color: '#ff0000' },
-			{ name: 'Pure Green (Green Subpixel Health)', color: '#00ff00' },
-			{ name: 'Pure Blue (Blue Subpixel Health)', color: '#0000ff' },
-			{ name: '50% Neutral Gray (Panel Uniformity & DSE)', color: '#7f7f7f' },
-			{ name: 'Local Dimming (Checkerboard Blooming Check)', color: '#000000', pattern: 'checkerboard' },
-			{ name: 'Local Dimming (Large Checkerboard)', color: '#000000', pattern: 'checkerboard-lg' },
-			{ name: 'Local Dimming (Moving White Rectangles)', color: '#000000', pattern: 'moving-rect', rectW: 72, rectH: 48 },
-			{ name: 'Local Dimming (Large Moving White Rectangles)', color: '#000000', pattern: 'moving-rect', rectW: 144, rectH: 96 },
-			{ name: 'Local Dimming (Erratic White Circles)', color: '#000000', pattern: 'loopy-circles' },
-			{ name: 'Local Dimming (Moving Starfield)', color: '#000000', pattern: 'starfield' }
-		];
+		const PIXEL_MODES = PANEL_TEST_MODES;
 
 		let currentPixelIdx = 0;
 		let hudHideTimer: number | null = null;
 		let shapeRafId: number | null = null;
 		let isModeMenuOpen = false;
 		let hudWasHiddenAtPointerDown = false;
-		let isStarfieldActive = false;
+		let activeCanvasPattern: PanelTestPattern | null = null;
 		let starfieldState: StarfieldState | null = null;
-		let starfieldDpr = 1;
-		let starfieldResizeRaf = 0;
+		let patternDpr = 1;
+		let patternElapsedSec = 0;
+		let patternResizeRaf = 0;
 		const RECT_SPEED_PX_PER_SEC = 420;
 		const HUD_HIDE_DELAY_MS = 3500;
 		const pixelHud = document.getElementById('pixel-hud');
@@ -778,42 +825,54 @@
 		function renderModeMenu() {
 			if (!pixelModeMenu) return;
 			pixelModeMenu.innerHTML = '';
-			PIXEL_MODES.forEach((mode, idx) => {
-				const btn = document.createElement('button');
-				btn.type = 'button';
-				btn.className = `pixel-mode-item${idx === currentPixelIdx ? ' active' : ''}`;
-				btn.setAttribute('role', 'menuitem');
 
-				const swatch = document.createElement('span');
-				swatch.className = 'pixel-mode-swatch';
-				if (mode.pattern === 'checkerboard') {
-					swatch.classList.add('swatch-checker');
-				} else if (mode.pattern === 'checkerboard-lg') {
-					swatch.classList.add('swatch-checker-lg');
-				} else if (mode.pattern === 'moving-rect') {
-					swatch.classList.add((mode.rectW ?? 72) > 100 ? 'swatch-rect-lg' : 'swatch-rect');
-				} else if (mode.pattern === 'loopy-circles') {
-					swatch.classList.add('swatch-loopy-circles');
-				} else if (mode.pattern === 'starfield') {
-					swatch.classList.add('swatch-starfield');
-				} else {
-					swatch.style.backgroundColor = mode.color;
-				}
+			PANEL_TEST_GROUPS.forEach((group) => {
+				const groupEl = document.createElement('div');
+				groupEl.className = 'pixel-mode-group';
+				groupEl.setAttribute('role', 'group');
+				const labelId = `pixel-group-label-${group.id}`;
+				groupEl.setAttribute('aria-labelledby', labelId);
 
-				const label = document.createElement('span');
-				label.textContent = mode.name;
+				const header = document.createElement('div');
+				header.id = labelId;
+				header.className = 'pixel-mode-group-label';
+				header.setAttribute('role', 'presentation');
+				header.textContent = group.label;
+				groupEl.appendChild(header);
 
-				btn.appendChild(swatch);
-				btn.appendChild(label);
-				btn.addEventListener('click', (e) => {
-					e.stopPropagation();
-					currentPixelIdx = idx;
-					applyPixelColor();
-					closeModeMenu();
-					pixelHudPill?.focus();
-					showPixelHud();
+				PIXEL_MODES.forEach((mode, idx) => {
+					if (mode.group !== group.id) return;
+
+					const btn = document.createElement('button');
+					btn.type = 'button';
+					btn.className = `pixel-mode-item${idx === currentPixelIdx ? ' active' : ''}`;
+					btn.setAttribute('role', 'menuitem');
+
+					const swatch = document.createElement('span');
+					swatch.className = 'pixel-mode-swatch';
+					if (mode.swatchClass) {
+						swatch.classList.add(mode.swatchClass);
+					} else {
+						swatch.style.backgroundColor = mode.color;
+					}
+
+					const label = document.createElement('span');
+					label.textContent = mode.name;
+
+					btn.appendChild(swatch);
+					btn.appendChild(label);
+					btn.addEventListener('click', (e) => {
+						e.stopPropagation();
+						currentPixelIdx = idx;
+						applyPixelColor();
+						closeModeMenu();
+						pixelHudPill?.focus();
+						showPixelHud();
+					});
+					groupEl.appendChild(btn);
 				});
-				pixelModeMenu.appendChild(btn);
+
+				pixelModeMenu.appendChild(groupEl);
 			});
 		}
 
@@ -832,7 +891,10 @@
 				const activeItem =
 					pixelModeMenu.querySelector<HTMLButtonElement>('.pixel-mode-item.active') ||
 					pixelModeMenu.querySelector<HTMLButtonElement>('.pixel-mode-item');
-				requestAnimationFrame(() => activeItem?.focus());
+				requestAnimationFrame(() => {
+					activeItem?.scrollIntoView({ block: 'nearest' });
+					activeItem?.focus();
+				});
 			} else {
 				closeModeMenu();
 				showPixelHud();
@@ -870,10 +932,9 @@
 				cancelAnimationFrame(shapeRafId);
 				shapeRafId = null;
 			}
-			isStarfieldActive = false;
-			if (pixelStarfieldCanvas) {
-				pixelStarfieldCanvas.classList.add('hidden');
-			}
+			activeCanvasPattern = null;
+			pixelPatternCanvas?.classList.add('hidden');
+			pixelGamutOverlay?.classList.add('hidden');
 			for (const el of [pixelShape1, pixelShape2]) {
 				if (el) {
 					el.classList.add('hidden');
@@ -882,7 +943,7 @@
 			}
 		}
 
-		function getStarfieldSize(): { w: number; h: number } {
+		function getPatternViewportSize(): { w: number; h: number } {
 			const rect = pixelPlane?.getBoundingClientRect();
 			const w = rect && rect.width > 0 ? rect.width : window.innerWidth;
 			const h = rect && rect.height > 0 ? rect.height : window.innerHeight;
@@ -890,92 +951,125 @@
 		}
 
 		function drawStarfieldFrame() {
-			if (!pixelStarfieldCanvas || !starfieldCtx || !starfieldState) return;
-			const cw = pixelStarfieldCanvas.width;
-			const ch = pixelStarfieldCanvas.height;
-			const dpr = starfieldDpr;
+			if (!pixelPatternCanvas || !patternCtx || !starfieldState) return;
+			const cw = pixelPatternCanvas.width;
+			const ch = pixelPatternCanvas.height;
+			const dpr = patternDpr;
 
-			starfieldCtx.fillStyle = '#000000';
-			starfieldCtx.fillRect(0, 0, cw, ch);
+			patternCtx.fillStyle = '#000000';
+			patternCtx.fillRect(0, 0, cw, ch);
 
 			for (const star of starfieldState.stars) {
-				starfieldCtx.fillStyle = star.color;
+				patternCtx.fillStyle = star.color;
 				if (star.tier === 'pinpoint') {
 					const pxSize = Math.max(1, Math.round(star.size * dpr));
-					starfieldCtx.fillRect(Math.round(star.x * dpr), Math.round(star.y * dpr), pxSize, pxSize);
+					patternCtx.fillRect(Math.round(star.x * dpr), Math.round(star.y * dpr), pxSize, pxSize);
 				} else {
-					starfieldCtx.beginPath();
-					starfieldCtx.arc(star.x * dpr, star.y * dpr, star.size * dpr, 0, Math.PI * 2);
-					starfieldCtx.fill();
+					patternCtx.beginPath();
+					patternCtx.arc(star.x * dpr, star.y * dpr, star.size * dpr, 0, Math.PI * 2);
+					patternCtx.fill();
 				}
 			}
 		}
 
-		function resizeStarfieldCanvas() {
-			if (!pixelStarfieldCanvas) return;
-			const { w, h } = getStarfieldSize();
-			const dpr = Math.min(window.devicePixelRatio || 1, 3);
-			const targetW = Math.round(w * dpr);
-			const targetH = Math.round(h * dpr);
-			starfieldDpr = dpr;
-
-			if (pixelStarfieldCanvas.width !== targetW || pixelStarfieldCanvas.height !== targetH) {
-				pixelStarfieldCanvas.width = targetW;
-				pixelStarfieldCanvas.height = targetH;
-			}
-
-			if (starfieldState && (starfieldState.width !== w || starfieldState.height !== h)) {
-				resizeStarfield(starfieldState, w, h);
-			}
-
-			if (isStarfieldActive) {
+		function drawActivePatternFrame() {
+			if (!pixelPatternCanvas || !patternCtx || !activeCanvasPattern) return;
+			const cw = pixelPatternCanvas.width;
+			const ch = pixelPatternCanvas.height;
+			if (activeCanvasPattern === 'starfield') {
 				drawStarfieldFrame();
+			} else if (activeCanvasPattern === 'subtitle-bloom') {
+				drawSubtitleBloomFrame(patternCtx, cw, ch, patternDpr, patternElapsedSec);
+			} else if (activeCanvasPattern === 'zone-sweep') {
+				drawZoneSweepFrame(patternCtx, cw, ch, patternDpr, patternElapsedSec);
+			} else if (activeCanvasPattern === 'abl-stepper') {
+				drawAblStepFrame(patternCtx, cw, ch, patternDpr, patternElapsedSec);
+			} else if (STATIC_CANVAS_PATTERNS.has(activeCanvasPattern)) {
+				drawStaticPanelPattern(activeCanvasPattern, patternCtx, cw, ch, patternDpr);
 			}
 		}
 
-		function startStarfield(preserve = false) {
-			if (!pixelStarfieldCanvas || !starfieldCtx) return;
-			stopMovingShapes();
-			isStarfieldActive = true;
-			pixelStarfieldCanvas.classList.remove('hidden');
+		function resizePatternCanvas() {
+			if (!pixelPatternCanvas) return;
+			const { w, h } = getPatternViewportSize();
+			const dpr = Math.min(window.devicePixelRatio || 1, 3);
+			const targetW = Math.round(w * dpr);
+			const targetH = Math.round(h * dpr);
+			patternDpr = dpr;
 
-			const { w, h } = getStarfieldSize();
-			if (!preserve || !starfieldState) {
-				starfieldState = createStarfield(w, h);
+			if (pixelPatternCanvas.width !== targetW || pixelPatternCanvas.height !== targetH) {
+				pixelPatternCanvas.width = targetW;
+				pixelPatternCanvas.height = targetH;
 			}
-			resizeStarfieldCanvas();
+
+			if (activeCanvasPattern === 'starfield' && starfieldState && (starfieldState.width !== w || starfieldState.height !== h)) {
+				resizeStarfield(starfieldState, w, h);
+			}
+
+			if (activeCanvasPattern) {
+				drawActivePatternFrame();
+			}
+		}
+
+		function startStaticCanvasMode(pattern: PanelTestPattern) {
+			if (!pixelPatternCanvas || !patternCtx) return;
+			stopMovingShapes();
+			activeCanvasPattern = pattern;
+			pixelPatternCanvas.classList.remove('hidden');
+			resizePatternCanvas();
+		}
+
+		function startAnimatedCanvasMode(pattern: PanelTestPattern, preserve = false) {
+			if (!pixelPatternCanvas || !patternCtx) return;
+			stopMovingShapes();
+			activeCanvasPattern = pattern;
+			pixelPatternCanvas.classList.remove('hidden');
+
+			const { w, h } = getPatternViewportSize();
+			if (pattern === 'starfield') {
+				if (!preserve || !starfieldState) {
+					starfieldState = createStarfield(w, h);
+				}
+			} else if (!preserve) {
+				patternElapsedSec = 0;
+			}
+			resizePatternCanvas();
 
 			let lastTs = performance.now();
 
 			function step(now: number) {
-				if (!pixelModal || pixelModal.classList.contains('hidden') || isDocHidden || !isStarfieldActive || !starfieldState) {
+				if (!pixelModal || pixelModal.classList.contains('hidden') || isDocHidden || activeCanvasPattern !== pattern) {
 					shapeRafId = null;
 					return;
 				}
 				const dt = Math.min((now - lastTs) / 1000, 0.1);
 				lastTs = now;
-				stepStarfield(starfieldState, dt);
-				drawStarfieldFrame();
+				if (pattern === 'starfield') {
+					if (starfieldState) stepStarfield(starfieldState, dt);
+				} else {
+					patternElapsedSec += dt;
+				}
+				drawActivePatternFrame();
 				shapeRafId = requestAnimationFrame(step);
 			}
 
 			shapeRafId = requestAnimationFrame(step);
 		}
 
-		const onStarfieldResize = () => {
-			if (!isStarfieldActive) return;
-			if (starfieldResizeRaf) return;
-			starfieldResizeRaf = requestAnimationFrame(() => {
-				starfieldResizeRaf = 0;
-				if (isStarfieldActive) resizeStarfieldCanvas();
+		const onPatternResize = () => {
+			if (!activeCanvasPattern) return;
+			if (patternResizeRaf) return;
+			patternResizeRaf = requestAnimationFrame(() => {
+				patternResizeRaf = 0;
+				if (activeCanvasPattern) resizePatternCanvas();
 			});
 		};
-		let starfieldRo: ResizeObserver | null = null;
+		let patternRo: ResizeObserver | null = null;
 		if (window.ResizeObserver && pixelPlane) {
-			starfieldRo = new ResizeObserver(onStarfieldResize);
-			starfieldRo.observe(pixelPlane);
+			patternRo = new ResizeObserver(onPatternResize);
+			patternRo.observe(pixelPlane);
 		} else {
-			window.addEventListener('resize', onStarfieldResize, { passive: true });
+			window.addEventListener('resize', onPatternResize, { passive: true });
 		}
 
 		function startMovingRects(rectW: number, rectH: number) {
@@ -1161,6 +1255,9 @@
 			pixelPlane.classList.remove('pixel-checkerboard', 'pixel-checkerboard-lg');
 			pixelPlane.style.backgroundColor = mode.color;
 			pixelColorName.textContent = mode.name;
+			if (pixelModeCounter) {
+				pixelModeCounter.textContent = `${currentPixelIdx + 1}/${PIXEL_MODES.length}`;
+			}
 			if (mode.pattern === 'checkerboard') {
 				pixelPlane.classList.add('pixel-checkerboard');
 			} else if (mode.pattern === 'checkerboard-lg') {
@@ -1169,8 +1266,13 @@
 				startMovingRects(mode.rectW ?? 72, mode.rectH ?? 48);
 			} else if (mode.pattern === 'loopy-circles') {
 				startLoopyCircles();
-			} else if (mode.pattern === 'starfield') {
-				startStarfield();
+			} else if (ANIMATED_CANVAS_PATTERNS.has(mode.pattern)) {
+				startAnimatedCanvasMode(mode.pattern);
+			} else if (STATIC_CANVAS_PATTERNS.has(mode.pattern)) {
+				startStaticCanvasMode(mode.pattern);
+			} else if (mode.pattern === 'wide-gamut') {
+				updateGamutOverlayStatus();
+				pixelGamutOverlay?.classList.remove('hidden');
 			}
 			if (isModeMenuOpen) {
 				renderModeMenu();
@@ -1225,6 +1327,7 @@
 			void exitAnyFullscreen();
 			stopMovingShapes();
 			starfieldState = null;
+			patternElapsedSec = 0;
 			closeModeMenu();
 			clearPixelHudTimer();
 			hudWasHiddenAtPointerDown = false;
@@ -1289,8 +1392,8 @@
 						startMovingRects(mode.rectW ?? 72, mode.rectH ?? 48);
 					} else if (mode?.pattern === 'loopy-circles') {
 						startLoopyCircles();
-					} else if (mode?.pattern === 'starfield') {
-						startStarfield(true);
+					} else if (mode && ANIMATED_CANVAS_PATTERNS.has(mode.pattern)) {
+						startAnimatedCanvasMode(mode.pattern, true);
 					}
 				}
 			}
@@ -1334,9 +1437,9 @@
 				cancelAnimationFrame(resizeRaf);
 				resizeRaf = 0;
 			}
-			if (starfieldResizeRaf) {
-				cancelAnimationFrame(starfieldResizeRaf);
-				starfieldResizeRaf = 0;
+			if (patternResizeRaf) {
+				cancelAnimationFrame(patternResizeRaf);
+				patternResizeRaf = 0;
 			}
 			stopMovingShapes();
 			if (hudHideTimer !== null) {
@@ -1347,12 +1450,12 @@
 				closePixelChecker();
 			}
 			ro?.disconnect();
-			starfieldRo?.disconnect();
+			patternRo?.disconnect();
 			observer.disconnect();
 			themeObserver.disconnect();
 			dprMq?.removeEventListener?.('change', onDprChange);
 			window.removeEventListener('resize', resizeCanvas);
-			window.removeEventListener('resize', onStarfieldResize);
+			window.removeEventListener('resize', onPatternResize);
 			unbindGlobalListeners();
 		});
 
@@ -1361,7 +1464,7 @@
 				isDocHidden = document.hidden;
 				isDarkTheme = document.documentElement.getAttribute('data-theme') === 'dark';
 				ro?.observe(viewportWrap);
-				if (pixelPlane) starfieldRo?.observe(pixelPlane);
+				if (pixelPlane) patternRo?.observe(pixelPlane);
 				observer.observe(viewportWrap);
 				themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 				watchDpr();
@@ -1745,17 +1848,150 @@
 		background-size: 320px 320px;
 	}
 
-	.pixel-starfield-canvas {
+	.pixel-pattern-canvas {
 		position: absolute;
 		inset: 0;
 		width: 100%;
 		height: 100%;
 		display: block;
 		pointer-events: none;
+		image-rendering: pixelated;
 	}
 
-	.pixel-starfield-canvas.hidden {
+	.pixel-pattern-canvas.hidden {
 		display: none;
+	}
+
+	/* WIDE-GAMUT OVERLAY (sRGB vs Display P3) */
+	.pixel-gamut-overlay {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: clamp(16px, 3vh, 28px);
+		padding: clamp(20px, 4vw, 48px);
+		background: #09090b;
+		pointer-events: none;
+		box-sizing: border-box;
+	}
+
+	.pixel-gamut-overlay.hidden {
+		display: none;
+	}
+
+	.gamut-status-badge {
+		font-size: clamp(0.68em, 1.3vw, 0.8em);
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		color: rgba(255, 255, 255, 0.78);
+		text-align: center;
+	}
+
+	.gamut-grid {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: clamp(14px, 2.8vw, 34px);
+		width: min(100%, 1040px);
+	}
+
+	.gamut-card {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 10px;
+	}
+
+	.gamut-outer {
+		position: relative;
+		width: 100%;
+		aspect-ratio: 1 / 1;
+		border-radius: 10px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.gamut-inner {
+		position: relative;
+		width: 48%;
+		height: 48%;
+		border-radius: 4px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.gamut-red-p3 {
+		background: #ff0000;
+		background: color(display-p3 1 0 0);
+	}
+
+	.gamut-red-srgb {
+		background: #ff0000;
+	}
+
+	.gamut-green-p3 {
+		background: #00ff00;
+		background: color(display-p3 0 1 0);
+	}
+
+	.gamut-green-srgb {
+		background: #00ff00;
+	}
+
+	.gamut-blue-p3 {
+		background: #0000ff;
+		background: color(display-p3 0 0 1);
+	}
+
+	.gamut-blue-srgb {
+		background: #0000ff;
+	}
+
+	.gamut-outer-tag,
+	.gamut-inner-tag {
+		font-size: clamp(0.62em, 1.1vw, 0.72em);
+		font-weight: 700;
+		letter-spacing: 0.04em;
+		padding: 2px 6px;
+		border-radius: 4px;
+		background: rgba(0, 0, 0, 0.5);
+		color: #ffffff;
+	}
+
+	.gamut-outer-tag {
+		position: absolute;
+		bottom: 8px;
+		left: 50%;
+		transform: translateX(-50%);
+		white-space: nowrap;
+	}
+
+	.gamut-label {
+		font-size: 0.76em;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		color: rgba(255, 255, 255, 0.7);
+	}
+
+	.gamut-footnote {
+		font-size: clamp(0.7em, 1.3vw, 0.8em);
+		color: rgba(255, 255, 255, 0.52);
+		text-align: center;
+		max-width: 640px;
+	}
+
+	@media (max-width: 640px) {
+		.gamut-grid {
+			grid-template-columns: 1fr;
+			width: min(100%, 220px);
+			gap: 12px;
+		}
+		.gamut-outer {
+			aspect-ratio: 16 / 10;
+		}
 	}
 
 	.pixel-moving-shape {
@@ -1837,23 +2073,47 @@
 		transform: translateX(-50%);
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
-		min-width: 310px;
+		gap: 8px;
+		min-width: 340px;
 		max-width: calc(100vw - 24px);
-		max-height: 60vh;
+		max-height: min(68vh, 560px);
 		overflow-y: auto;
-		background: rgba(18, 18, 22, 0.94);
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
+		scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+		background: rgba(18, 18, 22, 0.95);
 		backdrop-filter: blur(14px);
 		-webkit-backdrop-filter: blur(14px);
 		border: 1px solid rgba(255, 255, 255, 0.18);
 		border-radius: 14px;
-		padding: 6px;
+		padding: 8px;
 		box-shadow: 0 10px 32px rgba(0, 0, 0, 0.65);
 		z-index: 100001;
 	}
 
 	.pixel-mode-menu.hidden {
 		display: none;
+	}
+
+	:global(.pixel-mode-group) {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	:global(.pixel-mode-group + .pixel-mode-group) {
+		border-top: 1px solid rgba(255, 255, 255, 0.08);
+		padding-top: 8px;
+	}
+
+	:global(.pixel-mode-group-label) {
+		font-size: 0.68em;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.08em;
+		color: rgba(251, 146, 60, 0.9);
+		padding: 2px 10px 4px;
+		user-select: none;
 	}
 
 	:global(.pixel-mode-item) {
@@ -1942,14 +2202,103 @@
 			radial-gradient(circle at 84% 48%, rgba(255, 255, 255, 0.5) 0.7px, transparent 1.1px);
 	}
 
+	:global(.pixel-mode-swatch.swatch-subtitle) {
+		background-color: #000000;
+		background-image: linear-gradient(transparent 68%, #ffffff 68%, #ffffff 82%, transparent 82%);
+		background-size: 11px 16px;
+		background-repeat: no-repeat;
+		background-position: center;
+	}
+
+	:global(.pixel-mode-swatch.swatch-sweep) {
+		background-color: #000000;
+		background-image: linear-gradient(90deg, transparent 42%, #ffffff 42%, #ffffff 58%, transparent 58%);
+	}
+
+	:global(.pixel-mode-swatch.swatch-abl) {
+		background-color: #000000;
+		background-image: linear-gradient(#ffffff, #ffffff);
+		background-size: 9px 9px;
+		background-repeat: no-repeat;
+		background-position: center;
+	}
+
+	:global(.pixel-mode-swatch.swatch-gradients) {
+		background: linear-gradient(180deg, #000 0%, #fff 25%, #000 25%, #f00 50%, #000 50%, #0f0 75%, #000 75%, #00f 100%);
+	}
+
+	:global(.pixel-mode-swatch.swatch-clipping) {
+		background: linear-gradient(180deg, #000 0%, #262626 50%, #d4d4d4 50%, #fff 100%);
+	}
+
+	:global(.pixel-mode-swatch.swatch-chroma) {
+		background: repeating-linear-gradient(90deg, #ff0000 0 2px, #0000ff 2px 4px);
+	}
+
+	:global(.pixel-mode-swatch.swatch-fringing) {
+		background: linear-gradient(180deg, #ffffff 50%, #000000 50%);
+		box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+	}
+
+	:global(.pixel-mode-swatch.swatch-inversion) {
+		background-color: #000000;
+		background-image: conic-gradient(#ffffff 90deg, #000000 90deg 180deg, #ffffff 180deg 270deg, #000000 270deg);
+		background-size: 4px 4px;
+	}
+
+	:global(.pixel-mode-swatch.swatch-gamma) {
+		background:
+			linear-gradient(#808080, #808080) center / 7px 7px no-repeat,
+			repeating-linear-gradient(180deg, #ffffff 0 1px, #000000 1px 2px);
+	}
+
+	:global(.pixel-mode-swatch.swatch-gamut) {
+		background: linear-gradient(90deg, #ff0000 0 33.3%, #00ff00 33.3% 66.6%, #0000ff 66.6% 100%);
+	}
+
+	:global(.pixel-mode-swatch.swatch-geometry) {
+		background-color: #000000;
+		background-image:
+			linear-gradient(transparent 47%, rgba(251, 146, 60, 0.9) 47%, rgba(251, 146, 60, 0.9) 53%, transparent 53%),
+			linear-gradient(90deg, transparent 47%, rgba(251, 146, 60, 0.9) 47%, rgba(251, 146, 60, 0.9) 53%, transparent 53%);
+		box-shadow: inset 0 0 0 1.5px #ffffff;
+	}
+
 	.hud-sep {
 		opacity: 0.4;
+	}
+
+	.hud-counter {
+		font-size: 0.8em;
+		opacity: 0.72;
+		font-weight: 600;
+		white-space: nowrap;
 	}
 
 	.hud-hint {
 		font-size: 0.88em;
 		opacity: 0.75;
 		font-weight: 400;
+	}
+
+	@media (max-width: 640px) {
+		.pixel-hud-pill {
+			font-size: 0.78em;
+			padding: 0.5em 0.9em;
+			max-width: calc(100vw - 72px);
+		}
+		.hud-hint,
+		.hud-hint-sep {
+			display: none;
+		}
+		#pixel-color-name {
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+		.pixel-mode-menu {
+			min-width: min(320px, calc(100vw - 24px));
+		}
 	}
 
 	.pixel-close-btn {

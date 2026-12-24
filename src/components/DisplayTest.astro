@@ -189,33 +189,39 @@
 			<div id="pixel-shape-2" class="pixel-moving-shape hidden"></div>
 		</div>
 		<div class="pixel-hud" id="pixel-hud">
-			<div id="pixel-mode-menu" class="pixel-mode-menu hidden" role="menu" aria-label="Select Panel Test Mode"></div>
-			<button id="prev-pixel-btn" class="pixel-nav-btn" type="button" aria-label="Previous panel test" title="Previous test (Left / Up / Scroll Up / Shift+Space)">
-				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-					<polyline points="15 18 9 12 15 6"></polyline>
-				</svg>
-			</button>
-			<button id="pixel-hud-pill" class="pixel-hud-pill" type="button" aria-haspopup="true" aria-expanded="false">
+			<div id="pixel-title-bar" class="pixel-title-bar" aria-live="polite">
 				<span id="pixel-color-name">Pure Black (Stuck / Bright Pixel Check)</span>
 				<span class="hud-sep">▪</span>
 				<span id="pixel-mode-counter" class="hud-counter mono">1/25</span>
-				<span class="hud-sep hud-hint-sep">▪</span>
-				<span class="hud-hint">Scroll / Arrows / Space ▪ M menu ▪ Esc exit</span>
-				<svg class="hud-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
-					<polyline points="18 15 12 9 6 15"></polyline>
-				</svg>
-			</button>
-			<button id="next-pixel-btn" class="pixel-nav-btn" type="button" aria-label="Next panel test" title="Next test (Right / Down / Scroll Down / Space)">
-				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-					<polyline points="9 18 15 12 9 6"></polyline>
-				</svg>
-			</button>
-			<button id="close-pixel-btn" class="pixel-close-btn" type="button" aria-label="Exit Panel Tests">
-				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-					<line x1="18" y1="6" x2="6" y2="18"></line>
-					<line x1="6" y1="6" x2="18" y2="18"></line>
-				</svg>
-			</button>
+			</div>
+			<div class="pixel-hud-row">
+				<div id="pixel-mode-menu" class="pixel-mode-menu hidden" role="menu" aria-label="Select Panel Test Mode"></div>
+				<button id="prev-pixel-btn" class="pixel-nav-btn" type="button" aria-label="Previous panel test" title="Previous test (Up / Scroll Up / Shift+Space)">
+					<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+						<polyline points="15 18 9 12 15 6"></polyline>
+					</svg>
+				</button>
+				<button id="pixel-hud-pill" class="pixel-hud-pill" type="button" aria-haspopup="true" aria-expanded="false" title="Open test menu (M) · Left/Right or Horizontal Scroll to switch category">
+					<span id="pixel-group-name" class="hud-group-name">Pixels &amp; Uniformity</span>
+					<span class="hud-pill-meta">
+						<span id="pixel-group-counter" class="hud-group-counter mono">1/8</span>
+						<svg class="hud-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+							<polyline points="18 15 12 9 6 15"></polyline>
+						</svg>
+					</span>
+				</button>
+				<button id="next-pixel-btn" class="pixel-nav-btn" type="button" aria-label="Next panel test" title="Next test (Down / Scroll Down / Space)">
+					<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+						<polyline points="9 18 15 12 9 6"></polyline>
+					</svg>
+				</button>
+				<button id="close-pixel-btn" class="pixel-close-btn" type="button" aria-label="Exit Panel Tests" title="Exit Panel Tests (Esc)">
+					<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+						<line x1="18" y1="6" x2="6" y2="18"></line>
+						<line x1="6" y1="6" x2="18" y2="18"></line>
+					</svg>
+				</button>
+			</div>
 		</div>
 	</div>
 		</div>
@@ -835,6 +841,8 @@
 		const pixelGamutOverlay = document.getElementById('pixel-gamut-overlay');
 		const pixelColorName = document.getElementById('pixel-color-name');
 		const pixelModeCounter = document.getElementById('pixel-mode-counter');
+		const pixelGroupName = document.getElementById('pixel-group-name');
+		const pixelGroupCounter = document.getElementById('pixel-group-counter');
 		const openPixelBtn = document.getElementById('open-pixel-checker-btn');
 		const prevPixelBtn = document.getElementById('prev-pixel-btn');
 		const nextPixelBtn = document.getElementById('next-pixel-btn');
@@ -848,8 +856,10 @@
 		let isModeMenuOpen = false;
 		let hudWasHiddenAtPointerDown = false;
 		let suppressNextPlaneClick = false;
-		let wheelAccum = 0;
+		let wheelAccumY = 0;
+		let wheelAccumX = 0;
 		let lastWheelStepTs = 0;
+		let lastWheelGroupTs = 0;
 		let wheelResetTimer: number | null = null;
 		let touchStartX = 0;
 		let touchStartY = 0;
@@ -871,12 +881,16 @@
 			if (!pixelModeMenu || !pixelHudPill) return;
 			isModeMenuOpen = false;
 			pixelModeMenu.classList.add('hidden');
+			pixelHud?.classList.remove('menu-open');
 			pixelHudPill.setAttribute('aria-expanded', 'false');
 		}
 
 		function renderModeMenu() {
 			if (!pixelModeMenu) return;
 			pixelModeMenu.innerHTML = '';
+
+			const grid = document.createElement('div');
+			grid.className = 'pixel-mode-menu-grid';
 
 			PANEL_TEST_GROUPS.forEach((group) => {
 				const groupEl = document.createElement('div');
@@ -929,8 +943,16 @@
 				});
 
 				groupEl.appendChild(itemsWrap);
-				pixelModeMenu.appendChild(groupEl);
+				grid.appendChild(groupEl);
 			});
+
+			pixelModeMenu.appendChild(grid);
+
+			const legend = document.createElement('div');
+			legend.className = 'pixel-mode-menu-legend';
+			legend.setAttribute('role', 'presentation');
+			legend.textContent = '↑↓ / Scroll: test  ·  ←→ / H-Scroll (Shift+Wheel): category  ·  1–3: jump  ·  Space: next  ·  M: menu  ·  Esc: exit';
+			pixelModeMenu.appendChild(legend);
 		}
 
 		function toggleModeMenu(e: Event) {
@@ -940,6 +962,7 @@
 			if (isModeMenuOpen) {
 				renderModeMenu();
 				pixelModeMenu.classList.remove('hidden');
+				pixelHud?.classList.add('menu-open');
 				pixelHudPill.setAttribute('aria-expanded', 'true');
 				if (hudHideTimer !== null) {
 					window.clearTimeout(hudHideTimer);
@@ -1331,6 +1354,15 @@
 			if (pixelModeCounter) {
 				pixelModeCounter.textContent = `${currentPixelIdx + 1}/${PIXEL_MODES.length}`;
 			}
+			const groupInfo = PANEL_TEST_GROUPS.find((g) => g.id === mode.group);
+			if (pixelGroupName && groupInfo) {
+				pixelGroupName.textContent = groupInfo.label;
+			}
+			if (pixelGroupCounter) {
+				const groupModes = PIXEL_MODES.filter((m) => m.group === mode.group);
+				const posInGroup = groupModes.indexOf(mode) + 1;
+				pixelGroupCounter.textContent = `${posInGroup}/${groupModes.length}`;
+			}
 			if (mode.pattern === 'checkerboard') {
 				pixelPlane.classList.add('pixel-checkerboard');
 			} else if (mode.pattern === 'checkerboard-lg') {
@@ -1370,6 +1402,14 @@
 				applyPixelColor();
 				showPixelHud();
 			}
+		}
+
+		function stepPixelGroup(delta: number) {
+			const curMode = PIXEL_MODES[currentPixelIdx];
+			const curGroupIdx = PANEL_TEST_GROUPS.findIndex((g) => g.id === curMode.group);
+			if (curGroupIdx === -1) return;
+			const nextGroupIdx = (curGroupIdx + delta + PANEL_TEST_GROUPS.length) % PANEL_TEST_GROUPS.length;
+			jumpToGroup(nextGroupIdx);
 		}
 
 		async function openPixelChecker() {
@@ -1422,7 +1462,8 @@
 				window.clearTimeout(wheelResetTimer);
 				wheelResetTimer = null;
 			}
-			wheelAccum = 0;
+			wheelAccumY = 0;
+			wheelAccumX = 0;
 			touchTracking = false;
 			suppressNextPlaneClick = false;
 			hudWasHiddenAtPointerDown = false;
@@ -1466,14 +1507,20 @@
 				e.preventDefault();
 				stepPixelMode(e.shiftKey ? -1 : 1);
 				showPixelHud();
-			} else if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'Enter' || e.key === 'PageDown') {
+			} else if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === 'PageDown') {
 				e.preventDefault();
 				stepPixelMode(1);
 				showPixelHud();
-			} else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+			} else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
 				e.preventDefault();
 				stepPixelMode(-1);
 				showPixelHud();
+			} else if (e.key === 'ArrowRight') {
+				e.preventDefault();
+				stepPixelGroup(1);
+			} else if (e.key === 'ArrowLeft') {
+				e.preventDefault();
+				stepPixelGroup(-1);
 			} else if (e.key === 'Home') {
 				e.preventDefault();
 				currentPixelIdx = 0;
@@ -1700,19 +1747,38 @@
 				if (target?.closest('#pixel-mode-menu')) return;
 				e.preventDefault();
 				const unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 200 : 1);
-				wheelAccum += e.deltaY * unit;
+				const rawDx = e.deltaX * unit;
+				const rawDy = e.deltaY * unit;
+				const isHorizontal = e.shiftKey || Math.abs(rawDx) > Math.abs(rawDy);
+				const effectiveDx = e.shiftKey && Math.abs(rawDx) < Math.abs(rawDy) ? rawDy : rawDx;
+
 				if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
 				wheelResetTimer = window.setTimeout(() => {
-					wheelAccum = 0;
+					wheelAccumY = 0;
+					wheelAccumX = 0;
 					wheelResetTimer = null;
 				}, 250);
+
 				const now = performance.now();
-				if (Math.abs(wheelAccum) >= 40 && now - lastWheelStepTs >= 110) {
-					const dir = wheelAccum > 0 ? 1 : -1;
-					wheelAccum = 0;
-					lastWheelStepTs = now;
-					stepPixelMode(dir);
-					showPixelHud();
+				if (isHorizontal) {
+					wheelAccumY = 0;
+					wheelAccumX += effectiveDx;
+					if (Math.abs(wheelAccumX) >= 48 && now - lastWheelGroupTs >= 220) {
+						const dir = wheelAccumX > 0 ? 1 : -1;
+						wheelAccumX = 0;
+						lastWheelGroupTs = now;
+						stepPixelGroup(dir);
+					}
+				} else {
+					wheelAccumX = 0;
+					wheelAccumY += rawDy;
+					if (Math.abs(wheelAccumY) >= 40 && now - lastWheelStepTs >= 110) {
+						const dir = wheelAccumY > 0 ? 1 : -1;
+						wheelAccumY = 0;
+						lastWheelStepTs = now;
+						stepPixelMode(dir);
+						showPixelHud();
+					}
 				}
 			}, { passive: false });
 		}
@@ -2318,15 +2384,15 @@
 
 	.pixel-hud {
 		position: absolute;
-		bottom: max(24px, env(safe-area-inset-bottom));
+		bottom: max(20px, env(safe-area-inset-bottom));
 		left: max(12px, env(safe-area-inset-left));
 		right: max(12px, env(safe-area-inset-right));
 		display: flex;
+		flex-direction: column;
 		align-items: center;
-		justify-content: center;
-		gap: 0.8em;
+		gap: 8px;
 		z-index: 100000;
-		pointer-events: auto;
+		pointer-events: none;
 		transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.3s ease;
 	}
 
@@ -2336,23 +2402,80 @@
 		pointer-events: none;
 	}
 
+	.pixel-title-bar {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.55em;
+		max-width: calc(100vw - 24px);
+		background: rgba(18, 18, 22, 0.84);
+		backdrop-filter: blur(10px);
+		-webkit-backdrop-filter: blur(10px);
+		border: 1px solid rgba(255, 255, 255, 0.14);
+		border-radius: 9999px;
+		padding: 0.34em 0.95em;
+		color: rgba(255, 255, 255, 0.94);
+		font-size: 0.82em;
+		font-weight: 600;
+		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+		pointer-events: none;
+		text-align: center;
+		box-sizing: border-box;
+	}
+
+	.pixel-hud.menu-open .pixel-title-bar {
+		display: none;
+	}
+
+	.pixel-hud-row {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.55em;
+		pointer-events: auto;
+	}
+
 	.pixel-hud-pill {
 		display: flex;
 		align-items: center;
-		gap: 0.6em;
-		background: rgba(18, 18, 22, 0.85);
+		justify-content: space-between;
+		gap: 0.7em;
+		width: 288px;
+		height: 36px;
+		background: rgba(18, 18, 22, 0.88);
 		backdrop-filter: blur(10px);
 		-webkit-backdrop-filter: blur(10px);
 		border: 1px solid rgba(255, 255, 255, 0.18);
 		border-radius: 9999px;
-		padding: 0.55em 1.2em;
+		padding: 0 0.95em 0 1.15em;
 		color: #ffffff;
-		font-size: 0.86em;
+		font-size: 0.84em;
 		font-weight: 600;
 		box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
 		cursor: pointer;
 		font-family: inherit;
+		box-sizing: border-box;
 		transition: background 0.15s ease, border-color 0.15s ease;
+	}
+
+	.hud-group-name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.hud-pill-meta {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45em;
+		flex-shrink: 0;
+	}
+
+	.hud-group-counter {
+		font-size: 0.84em;
+		opacity: 0.68;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
 	}
 
 	@media (hover: hover) {
@@ -2376,12 +2499,12 @@
 		bottom: calc(100% + 10px);
 		left: 50%;
 		transform: translateX(-50%);
-		display: grid;
-		grid-template-columns: 1fr;
-		gap: 8px;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
 		width: min(calc(100vw - 24px), 340px);
-		max-height: calc(100vh - 104px);
-		max-height: calc(100dvh - 104px);
+		max-height: calc(100vh - 96px);
+		max-height: calc(100dvh - 96px);
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		scrollbar-width: thin;
@@ -2399,6 +2522,23 @@
 
 	.pixel-mode-menu.hidden {
 		display: none;
+	}
+
+	:global(.pixel-mode-menu-grid) {
+		display: grid;
+		grid-template-columns: 1fr;
+		gap: 8px;
+	}
+
+	:global(.pixel-mode-menu-legend) {
+		border-top: 1px solid rgba(255, 255, 255, 0.08);
+		padding: 8px 10px 2px;
+		font-size: 0.7em;
+		font-weight: 500;
+		color: rgba(255, 255, 255, 0.52);
+		text-align: center;
+		line-height: 1.4;
+		user-select: none;
 	}
 
 	:global(.pixel-mode-group) {
@@ -2432,9 +2572,12 @@
 	@media (min-width: 660px) {
 		.pixel-mode-menu {
 			width: min(calc(100vw - 24px), 680px);
+			padding: 12px 10px 10px;
+		}
+
+		:global(.pixel-mode-menu-grid) {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 			gap: 10px 0;
-			padding: 12px 10px;
 		}
 
 		:global(.pixel-mode-group) {
@@ -2463,9 +2606,12 @@
 	@media (min-width: 1000px) {
 		.pixel-mode-menu {
 			width: min(calc(100vw - 24px), 1020px);
+			padding: 14px 10px 10px;
+		}
+
+		:global(.pixel-mode-menu-grid) {
 			grid-template-columns: repeat(3, minmax(0, 1fr));
 			gap: 0;
-			padding: 14px 10px;
 		}
 
 		:global(.pixel-mode-group) {
@@ -2641,43 +2787,38 @@
 	}
 
 	.hud-counter {
-		font-size: 0.8em;
-		opacity: 0.72;
+		font-size: 0.82em;
+		opacity: 0.68;
 		font-weight: 600;
+		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
-	}
-
-	.hud-hint {
-		font-size: 0.88em;
-		opacity: 0.75;
-		font-weight: 400;
+		flex-shrink: 0;
 	}
 
 	@media (max-width: 640px) {
-		.pixel-hud {
-			gap: 0.45em;
+		.pixel-title-bar {
+			font-size: 0.76em;
+			padding: 0.3em 0.75em;
+		}
+		.pixel-hud-row {
+			gap: 0.4em;
 		}
 		.pixel-hud-pill {
-			font-size: 0.78em;
-			padding: 0.5em 0.85em;
-			max-width: calc(100vw - 148px);
+			font-size: 0.76em;
+			height: 32px;
+			padding: 0 0.7em 0 0.9em;
+			width: min(260px, calc(100vw - 144px));
 		}
 		.pixel-nav-btn,
 		.pixel-close-btn {
 			width: 32px;
 			height: 32px;
 		}
-		.hud-hint,
-		.hud-hint-sep {
-			display: none;
-		}
-		#pixel-color-name {
-			overflow: hidden;
-			text-overflow: ellipsis;
-			white-space: nowrap;
-		}
 		.pixel-mode-menu {
 			width: min(calc(100vw - 24px), 340px);
+		}
+		:global(.pixel-mode-menu-legend) {
+			display: none;
 		}
 	}
 

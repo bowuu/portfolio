@@ -1,7 +1,10 @@
 // src/lib/opticalLoop.ts
 // Pure, zero-dependency optical display-to-sensor loop latency engine.
-// Inspired by Casiez et al. (UIST 2015), "Looking through the Eye of the Mouse".
+// Uses defocus-resilient raised-cosine gratings and 2D band-limited speckle
+// with paired +X/-X axis calibration to avoid Nyquist anti-correlation and
+// single-count tremor rejections.
 
+export type OpticalPattern = 'grating' | 'speckle' | 'noise';
 export type OpticalPitch = 1 | 2 | 3;
 export type OpticalStepSpeed = 1 | 2 | 4;
 export type OpticalColorChannel = 'white' | 'rg' | 'red';
@@ -17,23 +20,26 @@ export type OpticalState =
 	| 'SETTLE_GATE'
 	| 'STIMULUS_ACTIVE'
 	| 'DIAGNOSTIC_PAUSE'
+	| 'PARTIAL'
 	| 'COMPLETE'
 	| 'ABORTED';
 
 export interface OpticalConfig {
 	trials: OpticalTrialCount;
+	pattern: OpticalPattern;
 	pitch: OpticalPitch;
 	stepSpeed: OpticalStepSpeed;
 	channel: OpticalColorChannel;
 	minCounts: OpticalCountThreshold;
+	desynchronized: boolean;
 	label: string;
 }
 
 export interface OpticalRejectCounts {
-	fast: number;
+	fast: number; // Sub-scanout micro-shake packets ignored without aborting trial
 	timeout: number;
 	axis: number;
-	total: number;
+	total: number; // Aborted/retried trials (timeout + axis)
 }
 
 export interface OpticalStats {
@@ -60,11 +66,13 @@ export interface OpticalRunSnapshot {
 	measuredHz: number | null;
 	captureMode: 'raw' | 'coalesced';
 	clockSynced: boolean;
+	clockCoarsened: boolean;
 	crossOriginIsolated: boolean;
 	axisAngleDeg: number | null;
 	directionConsistencyPct: number | null;
 	completedAtMs: number;
 	aborted: boolean;
+	partial: boolean;
 }
 
 export interface NoisePatternBuffer {
@@ -75,6 +83,15 @@ export interface NoisePatternBuffer {
 	pitch: OpticalPitch;
 	density: number;
 	grid: Uint8Array;
+	rgba: Uint8ClampedArray;
+}
+
+export interface PatternRgbaBuffer {
+	width: number;
+	height: number;
+	pattern: OpticalPattern;
+	pitch: OpticalPitch;
+	meanLuminance: number;
 	rgba: Uint8ClampedArray;
 }
 
@@ -104,21 +121,28 @@ export interface HistogramData {
 
 export const DEFAULT_OPTICAL_CONFIG: OpticalConfig = {
 	trials: 50,
-	pitch: 1,
+	pattern: 'grating',
+	pitch: 2,
 	stepSpeed: 2,
 	channel: 'white',
-	minCounts: 1,
+	minCounts: 2,
+	desynchronized: false,
 	label: '',
 };
 
-export const ARM_DELAY_MS = 1500;
-export const CALIBRATION_MAX_FRAMES = 20;
-export const CALIBRATION_TIMEOUT_MS = 600;
-export const SETTLE_DWELL_MIN_MS = 280;
-export const SETTLE_DWELL_MAX_MS = 520;
-export const SETTLE_QUIET_MS = 120;
+export const ARM_DELAY_MS = 1000;
+export const CALIBRATION_SWEEP_MS = 220;
+export const CALIBRATION_GAP_MS = 90;
+export const CALIBRATION_MIN_COUNTS = 2;
+export const CALIBRATION_EARLY_COUNTS = 6;
+export const CALIBRATION_EARLY_MS = 60;
+export const CALIBRATION_ANTIPARALLEL_COS = -0.45;
+export const SETTLE_DWELL_MIN_MS = 220;
+export const SETTLE_DWELL_MAX_MS = 400;
+export const SETTLE_QUIET_MS = 90;
 export const SETTLE_TIMEOUT_MS = 3000;
-export const STIMULUS_MAX_FRAMES = 20;
+export const STIMULUS_MAX_DURATION_MS = 220;
+export const STIMULUS_MAX_FRAMES = 180;
 export const OUTLIER_MIN_MS = 1.5;
 export const OUTLIER_MAX_MS = 250;
 export const AXIS_MISMATCH_COS_THRESHOLD = -0.25;
@@ -146,11 +170,159 @@ export function getChannelRgb(channel: OpticalColorChannel): [number, number, nu
 	}
 }
 
+export function getGratingPeriodPx(pitch: OpticalPitch): number {
+	switch (pitch) {
+		case 1:
+			return 10;
+		case 3:
+			return 24;
+		case 2:
+		default:
+			return 16;
+	}
+}
+
+export function getSpeckleCellPx(pitch: OpticalPitch): number {
+	switch (pitch) {
+		case 1:
+			return 3;
+		case 3:
+			return 8;
+		case 2:
+		default:
+			return 5;
+	}
+}
+
 /**
- * Generates a tileable toroidal non-adjacent binary noise pattern.
- * Uses a shuffled greedy maximal 4-connected independent set so no two lit
- * cells share a cardinal edge (including across wrap boundaries), maximizing
- * high-frequency optical flow gradients without periodic checkerboard aliasing.
+ * Generates a tileable 50%-duty vertical raised-cosine grating with steepened
+ * high-contrast flanks. Maintains strong positive autocorrelation at lags 1-2 px
+ * (e.g., +0.71 at lag 2 px for default 16 px period) and survives cover-glass defocus.
+ */
+export function generateGratingRgba(
+	minWidth: number,
+	minHeight: number,
+	pitch: OpticalPitch,
+	channel: OpticalColorChannel
+): PatternRgbaBuffer {
+	const period = getGratingPeriodPx(pitch);
+	const tilesX = Math.max(4, Math.ceil(Math.max(128, minWidth) / period));
+	const width = tilesX * period;
+	const height = Math.max(64, Math.min(320, Math.floor(minHeight)));
+	const rgba = new Uint8ClampedArray(width * height * 4);
+	const [cr, cg, cb] = getChannelRgb(channel);
+
+	// Precompute 1D luminance profile across one tile row
+	const rowLum = new Uint8Array(width);
+	let lumSum = 0;
+	for (let x = 0; x < width; x++) {
+		const phase = (2 * Math.PI * (x % period)) / period;
+		// Gentle 1.25x gain steepens contrast while keeping smooth non-zero slopes
+		const shaped = Math.max(0, Math.min(1, 0.5 + 0.5 * Math.cos(phase) * 1.25));
+		const v = Math.round(shaped * 255);
+		rowLum[x] = v;
+		lumSum += shaped;
+	}
+
+	for (let y = 0; y < height; y++) {
+		const rowOffset = y * width * 4;
+		for (let x = 0; x < width; x++) {
+			const lum = rowLum[x] / 255;
+			const i = rowOffset + x * 4;
+			rgba[i] = Math.round(cr * lum);
+			rgba[i + 1] = Math.round(cg * lum);
+			rgba[i + 2] = Math.round(cb * lum);
+			rgba[i + 3] = 255;
+		}
+	}
+
+	return {
+		width,
+		height,
+		pattern: 'grating',
+		pitch,
+		meanLuminance: lumSum / width,
+		rgba,
+	};
+}
+
+/**
+ * Generates a tileable 2D bilinearly smoothed value-noise speckle (~50% mean luminance)
+ * with isotropic edges for sensors whose firmware rejects periodic 1D gratings.
+ */
+export function generateSpeckleRgba(
+	minSize: number,
+	pitch: OpticalPitch,
+	channel: OpticalColorChannel,
+	seed = 0x51a7c9e3
+): PatternRgbaBuffer {
+	const cellPx = getSpeckleCellPx(pitch);
+	const cells = Math.max(16, Math.min(96, Math.ceil(Math.max(128, minSize) / cellPx)));
+	const width = cells * cellPx;
+	const height = width;
+	const rng = createSeededRng(seed);
+
+	const lattice = new Float32Array(cells * cells);
+	for (let i = 0; i < lattice.length; i++) {
+		lattice[i] = rng();
+	}
+
+	const rgba = new Uint8ClampedArray(width * height * 4);
+	const [cr, cg, cb] = getChannelRgb(channel);
+	let lumSum = 0;
+
+	for (let y = 0; y < height; y++) {
+		const fy = y / cellPx;
+		const cy0 = Math.floor(fy) % cells;
+		const cy1 = (cy0 + 1) % cells;
+		const ty = fy - Math.floor(fy);
+		const sy = ty * ty * (3 - 2 * ty); // Smoothstep
+
+		const row0 = cy0 * cells;
+		const row1 = cy1 * cells;
+		const dstRow = y * width * 4;
+
+		for (let x = 0; x < width; x++) {
+			const fx = x / cellPx;
+			const cx0 = Math.floor(fx) % cells;
+			const cx1 = (cx0 + 1) % cells;
+			const tx = fx - Math.floor(fx);
+			const sx = tx * tx * (3 - 2 * tx);
+
+			const v00 = lattice[row0 + cx0];
+			const v10 = lattice[row0 + cx1];
+			const v01 = lattice[row1 + cx0];
+			const v11 = lattice[row1 + cx1];
+
+			const top = v00 + (v10 - v00) * sx;
+			const bot = v01 + (v11 - v01) * sx;
+			const raw = top + (bot - top) * sy;
+
+			// Stretch contrast symmetrically around 0.5 for crisp optical gradients while staying smooth
+			const lum = Math.max(0, Math.min(1, 0.5 + (raw - 0.5) * 2.4));
+			lumSum += lum;
+
+			const i = dstRow + x * 4;
+			rgba[i] = Math.round(cr * lum);
+			rgba[i + 1] = Math.round(cg * lum);
+			rgba[i + 2] = Math.round(cb * lum);
+			rgba[i + 3] = 255;
+		}
+	}
+
+	return {
+		width,
+		height,
+		pattern: 'speckle',
+		pitch,
+		meanLuminance: lumSum / (width * height),
+		rgba,
+	};
+}
+
+/**
+ * Generates a tileable toroidal non-adjacent binary noise pattern (legacy mode).
+ * Retained for A/B testing against grating/speckle patterns.
  */
 export function generateNonAdjacentNoiseRgba(
 	cols: number,
@@ -204,7 +376,6 @@ export function generateNonAdjacentNoiseRgba(
 	const rgba = new Uint8ClampedArray(width * height * 4);
 	const [cr, cg, cb] = getChannelRgb(channel);
 
-	// Default alpha channel to 255 for opaque black background, paint lit cells
 	for (let i = 3; i < rgba.length; i += 4) {
 		rgba[i] = 255;
 	}
@@ -236,6 +407,32 @@ export function generateNonAdjacentNoiseRgba(
 		density: litCount / totalCells,
 		grid,
 		rgba,
+	};
+}
+
+/** Dispatches to the requested optical stimulus pattern generator. */
+export function generateStimulusPattern(
+	physSize: number,
+	pattern: OpticalPattern,
+	pitch: OpticalPitch,
+	channel: OpticalColorChannel,
+	seed?: number
+): PatternRgbaBuffer {
+	if (pattern === 'grating') {
+		return generateGratingRgba(physSize, physSize, pitch, channel);
+	}
+	if (pattern === 'speckle') {
+		return generateSpeckleRgba(physSize, pitch, channel, seed);
+	}
+	const cols = Math.min(320, Math.max(128, Math.ceil(Math.max(256, physSize) / pitch)));
+	const buf = generateNonAdjacentNoiseRgba(cols, cols, pitch, channel, seed);
+	return {
+		width: buf.width,
+		height: buf.height,
+		pattern: 'noise',
+		pitch,
+		meanLuminance: buf.density,
+		rgba: buf.rgba,
 	};
 }
 
@@ -319,7 +516,6 @@ export function computeHistogramBins(
 		}
 	}
 
-	// Add modest padding on both sides for readable framing
 	const minMs = Math.max(0, Math.floor((rawMin - binWidth * 0.5) / binWidth) * binWidth);
 	let maxMs = Math.ceil((rawMax + binWidth * 0.5) / binWidth) * binWidth;
 	if (maxMs - minMs < binWidth * 6) {
@@ -374,6 +570,21 @@ export function resolveEventTimestamp(
 	return { timestamp: perfNow, synced: false };
 }
 
+/** Detects heavily coarsened browser timestamps (e.g., Firefox RFP 100 ms / 1 ms buckets). */
+export function detectCoarsenedTimestamps(timestamps: readonly number[]): boolean {
+	if (timestamps.length < 6) return false;
+	let integerCount = 0;
+	let hundredMsCount = 0;
+	for (const ts of timestamps) {
+		if (!Number.isFinite(ts)) continue;
+		const mod1 = Math.abs(ts - Math.round(ts));
+		if (mod1 < 1e-4) integerCount++;
+		const mod100 = Math.abs(ts - Math.round(ts / 100) * 100);
+		if (mod100 < 1e-4) hundredMsCount++;
+	}
+	return hundredMsCount / timestamps.length >= 0.8 || integerCount / timestamps.length >= 0.98;
+}
+
 /** Median-based refresh rate estimator from rAF timestamp deltas (ms). */
 export function sampleRefreshRateHz(frameDeltasMs: readonly number[]): number | null {
 	const valid = frameDeltasMs.filter((d) => Number.isFinite(d) && d >= 2 && d <= 100);
@@ -423,7 +634,6 @@ export function checkAndUpdateAxis(
 	}
 
 	const cosSim = ux * tracker.refX + uy * tracker.refY;
-	// Only strictly enforce rejection after >= 2 samples lock the sensor axis
 	const enforce = tracker.samples >= 2;
 	if (enforce) {
 		tracker.checked++;
@@ -437,7 +647,6 @@ export function checkAndUpdateAxis(
 		tracker.matched++;
 	}
 
-	// Exponential moving average tracks sensor angle smoothly without locking onto first quantized 1-count step
 	const alpha = tracker.samples < 4 ? 0.5 : 0.2;
 	const nx = tracker.refX * (1 - alpha) + ux * alpha;
 	const ny = tracker.refY * (1 - alpha) + uy * alpha;
@@ -472,6 +681,7 @@ export interface StateMachineEvent {
 		| 'settle_timeout'
 		| 'trial_accepted'
 		| 'trial_rejected'
+		| 'partial'
 		| 'complete'
 		| 'aborted';
 	reason?: OpticalRejectReason;
@@ -492,11 +702,11 @@ export interface OpticalStateMachine {
 	readonly retriesUsed: number;
 	readonly maxRetries: number;
 	readonly t0Now: number;
-	readonly t0Raf: number;
 	readonly armRemainingMs: number;
 	readonly settleDwellTargetMs: number;
 	readonly quietElapsedMs: number;
 	readonly calibrationElapsedMs: number;
+	readonly calibrationPhase: 'pos' | 'gap' | 'neg';
 	readonly calibrationSeenCounts: boolean;
 	readonly axisTracker: AxisTracker;
 	readonly lastSampleMs: number | null;
@@ -512,8 +722,8 @@ export interface OpticalStateMachine {
 
 /**
  * Pure deterministic step-response state machine for Optical Loop benchmarking.
- * Decoupled from DOM, Pointer Lock, and requestAnimationFrame so every physics
- * gate, dwell jitter, orientation check, and outlier rule is unit-tested.
+ * Uses paired +X/-X axis calibration, settle deadband, ms-based continuous motion,
+ * non-aborting sub-scanout jitter filtering, and distinct PARTIAL completion on retry cap.
  */
 export function createOpticalStateMachine(
 	config: OpticalConfig,
@@ -523,6 +733,7 @@ export function createOpticalStateMachine(
 	const maxRetries = Math.max(15, Math.ceil(targetTrials * 0.6));
 	const stepSpeed = config.stepSpeed;
 	const minCounts = config.minCounts;
+	const settleDeadband = minCounts === 2 ? 1.5 : 0;
 
 	let state: OpticalState = 'IDLE';
 	let samples: number[] = [];
@@ -536,18 +747,24 @@ export function createOpticalStateMachine(
 	let armStartMs = 0;
 	let armRemainingMs = ARM_DELAY_MS;
 
+	let calibrationPhase: 'pos' | 'gap' | 'neg' = 'pos';
+	let calibrationPhaseStartMs = 0;
 	let calibrationStartMs = 0;
-	let calibrationFrames = 0;
-	let calibrationSeenCounts = false;
 	let calibrationElapsedMs = 0;
+	let calPosDx = 0;
+	let calPosDy = 0;
+	let calNegDx = 0;
+	let calNegDy = 0;
+	let calibrationSeenCounts = false;
 
 	let settleStartMs = 0;
 	let settleDwellTargetMs = SETTLE_DWELL_MIN_MS;
 	let lastMotionMs = 0;
 	let quietElapsedMs = 0;
+	let settleCumDx = 0;
+	let settleCumDy = 0;
 
 	let t0Now = 0;
-	let t0Raf = 0;
 	let stimCumDx = 0;
 	let stimCumDy = 0;
 	let stimulusMoving = false;
@@ -562,6 +779,8 @@ export function createOpticalStateMachine(
 		settleStartMs = now;
 		lastMotionMs = now;
 		quietElapsedMs = 0;
+		settleCumDx = 0;
+		settleCumDy = 0;
 		settleDwellTargetMs =
 			SETTLE_DWELL_MIN_MS + rng() * (SETTLE_DWELL_MAX_MS - SETTLE_DWELL_MIN_MS);
 		stimulusFrames = 0;
@@ -571,7 +790,63 @@ export function createOpticalStateMachine(
 		shouldDrawStimulus = false;
 	}
 
-	function recordRejection(reason: OpticalRejectReason, now: number, message: string): StateMachineEvent {
+	function enterCalibration(now: number) {
+		state = 'CALIBRATING';
+		calibrationPhase = 'pos';
+		calibrationStartMs = now;
+		calibrationPhaseStartMs = now;
+		calibrationElapsedMs = 0;
+		calPosDx = 0;
+		calPosDy = 0;
+		calNegDx = 0;
+		calNegDy = 0;
+		calibrationSeenCounts = false;
+		lastMessage = 'Calibrating paired +X/-X sensor axis...';
+	}
+
+	function finalizeCalibration(now: number): StateMachineEvent {
+		const posMag = Math.hypot(calPosDx, calPosDy);
+		const negMag = Math.hypot(calNegDx, calNegDy);
+
+		if (posMag === 0 && negMag === 0) {
+			state = 'DIAGNOSTIC_PAUSE';
+			lastMessage =
+				'No optical tracking detected — try Coarse pitch, switch Pattern to Speckle, use Red channel, or cover the mouse IR LED hole with black tape on glossy/OLED panels.';
+			return { type: 'calibration_failed', message: lastMessage };
+		}
+
+		if (posMag < CALIBRATION_MIN_COUNTS || negMag < CALIBRATION_MIN_COUNTS) {
+			state = 'DIAGNOSTIC_PAUSE';
+			lastMessage = `Weak/one-sided sensor lock (+X: ${Math.round(posMag)} ct, -X: ${Math.round(negMag)} ct). Hold flat against target, raise Pitch to Coarse, or try Speckle.`;
+			return { type: 'calibration_failed', message: lastMessage };
+		}
+
+		const cos = (calPosDx / posMag) * (calNegDx / negMag) + (calPosDy / posMag) * (calNegDy / negMag);
+		if (cos >= CALIBRATION_ANTIPARALLEL_COS) {
+			state = 'DIAGNOSTIC_PAUSE';
+			lastMessage =
+				'Unstable calibration direction (hand drift or anti-periodic filtering). Hold still and try Speckle pattern or 2-Count Guard.';
+			return { type: 'calibration_failed', message: lastMessage };
+		}
+
+		// Pre-lock the sensor axis from verified paired (+X - -X) displacement
+		const ax = calPosDx - calNegDx;
+		const ay = calPosDy - calNegDy;
+		const norm = Math.hypot(ax, ay);
+		axisTracker = {
+			hasAxis: true,
+			refX: norm > 1e-6 ? ax / norm : 1,
+			refY: norm > 1e-6 ? ay / norm : 0,
+			samples: 2,
+			matched: 0,
+			checked: 0,
+		};
+		enterSettleGate(now);
+		lastMessage = 'Paired +X/-X axis locked. Measuring trials...';
+		return { type: 'calibration_ok', message: lastMessage };
+	}
+
+	function recordRejection(reason: 'timeout' | 'axis', now: number, message: string): StateMachineEvent {
 		rejected[reason]++;
 		rejected.total++;
 		retriesUsed++;
@@ -580,12 +855,11 @@ export function createOpticalStateMachine(
 		lastMessage = message;
 
 		if (retriesUsed >= maxRetries) {
-			state = 'COMPLETE';
-			lastMessage = `Finished with ${samples.length}/${targetTrials} valid trials (retry cap reached).`;
-			return { type: 'complete', reason, message: lastMessage };
+			state = 'PARTIAL';
+			lastMessage = `Stopped early with ${samples.length}/${targetTrials} valid trials (retry cap reached). Try Coarse pitch or Speckle pattern.`;
+			return { type: 'partial', reason, message: lastMessage };
 		}
 
-		// Alternate direction even on retry to keep offset centered and hand drift balanced
 		nextTrialFlip++;
 		enterSettleGate(now);
 		return { type: 'trial_rejected', reason, message };
@@ -604,11 +878,11 @@ export function createOpticalStateMachine(
 		get retriesUsed() { return retriesUsed; },
 		get maxRetries() { return maxRetries; },
 		get t0Now() { return t0Now; },
-		get t0Raf() { return t0Raf; },
 		get armRemainingMs() { return armRemainingMs; },
 		get settleDwellTargetMs() { return settleDwellTargetMs; },
 		get quietElapsedMs() { return quietElapsedMs; },
 		get calibrationElapsedMs() { return calibrationElapsedMs; },
+		get calibrationPhase() { return calibrationPhase; },
 		get calibrationSeenCounts() { return calibrationSeenCounts; },
 		get axisTracker() { return axisTracker; },
 		get lastSampleMs() { return lastSampleMs; },
@@ -622,15 +896,20 @@ export function createOpticalStateMachine(
 			nextTrialFlip = 0;
 			currentDir = 1;
 			stimulusFrames = 0;
-			calibrationFrames = 0;
-			calibrationSeenCounts = false;
+			calibrationPhase = 'pos';
 			calibrationElapsedMs = 0;
+			calPosDx = 0;
+			calPosDy = 0;
+			calNegDx = 0;
+			calNegDy = 0;
+			calibrationSeenCounts = false;
 			armStartMs = now;
 			armRemainingMs = ARM_DELAY_MS;
 			t0Now = 0;
-			t0Raf = 0;
 			stimCumDx = 0;
 			stimCumDy = 0;
+			settleCumDx = 0;
+			settleCumDy = 0;
 			stimulusMoving = false;
 			shouldDrawStimulus = false;
 			axisTracker = createAxisTracker();
@@ -639,18 +918,13 @@ export function createOpticalStateMachine(
 			state = 'ARM_DELAY';
 		},
 
-		onFrame(rafTimestamp: number, now: number): StateMachineEvent {
+		onFrame(_rafTimestamp: number, now: number): StateMachineEvent {
 			shouldDrawStimulus = false;
 
 			if (state === 'ARM_DELAY') {
 				armRemainingMs = Math.max(0, ARM_DELAY_MS - (now - armStartMs));
 				if (armRemainingMs <= 0) {
-					state = 'CALIBRATING';
-					calibrationStartMs = now;
-					calibrationFrames = 0;
-					calibrationSeenCounts = false;
-					calibrationElapsedMs = 0;
-					lastMessage = 'Checking optical sensor lock...';
+					enterCalibration(now);
 					return { type: 'arm_complete' };
 				}
 				return { type: 'none' };
@@ -658,29 +932,41 @@ export function createOpticalStateMachine(
 
 			if (state === 'CALIBRATING') {
 				calibrationElapsedMs = now - calibrationStartMs;
-				if (calibrationSeenCounts) {
-					// Lock sensor axis strictly from clean alternating step trials (avoiding placement vibration during calibration)
-					axisTracker = createAxisTracker();
-					enterSettleGate(now);
-					lastMessage = 'Optical tracking confirmed. Starting trials...';
-					return { type: 'calibration_ok' };
-				}
-				if (calibrationElapsedMs >= CALIBRATION_TIMEOUT_MS) {
-					state = 'DIAGNOSTIC_PAUSE';
-					lastMessage =
-						'No optical tracking detected—try switching Pitch to 2px/3px, holding flat against the target, or taping over the mouse IR LED on glossy panels.';
-					return { type: 'calibration_failed', message: lastMessage };
-				}
-				if (calibrationFrames < CALIBRATION_MAX_FRAMES) {
-					// First 10 frames horizontal, next 10 frames diagonal to excite any sensor orientation
-					const pulseStep = Math.max(2, stepSpeed);
-					offsetX += pulseStep;
-					if (calibrationFrames >= 10) {
-						offsetY += pulseStep;
+				const phaseElapsed = now - calibrationPhaseStartMs;
+
+				if (calibrationPhase === 'pos') {
+					const posMag = Math.hypot(calPosDx, calPosDy);
+					if (
+						phaseElapsed >= CALIBRATION_SWEEP_MS ||
+						(phaseElapsed >= CALIBRATION_EARLY_MS && posMag >= CALIBRATION_EARLY_COUNTS)
+					) {
+						calibrationPhase = 'gap';
+						calibrationPhaseStartMs = now;
+						return { type: 'none' };
 					}
-					calibrationFrames++;
+					offsetX += stepSpeed;
 					shouldDrawStimulus = true;
+					return { type: 'none' };
 				}
+
+				if (calibrationPhase === 'gap') {
+					if (phaseElapsed >= CALIBRATION_GAP_MS) {
+						calibrationPhase = 'neg';
+						calibrationPhaseStartMs = now;
+					}
+					return { type: 'none' };
+				}
+
+				// calibrationPhase === 'neg'
+				const negMag = Math.hypot(calNegDx, calNegDy);
+				if (
+					phaseElapsed >= CALIBRATION_SWEEP_MS ||
+					(phaseElapsed >= CALIBRATION_EARLY_MS && negMag >= CALIBRATION_EARLY_COUNTS)
+				) {
+					return finalizeCalibration(now);
+				}
+				offsetX -= stepSpeed;
+				shouldDrawStimulus = true;
 				return { type: 'none' };
 			}
 
@@ -690,11 +976,10 @@ export function createOpticalStateMachine(
 				if (totalElapsed >= SETTLE_TIMEOUT_MS) {
 					state = 'DIAGNOSTIC_PAUSE';
 					lastMessage =
-						'Hand drift or ambient sensor noise prevented a steady settle gate (3 s). Hold lightly still or enable 2-Count Noise Guard.';
+						'Hand drift or ambient sensor noise prevented a steady settle gate (3 s). Hold lightly still or enable 2-Count Guard.';
 					return { type: 'settle_timeout', message: lastMessage };
 				}
 				if (totalElapsed >= settleDwellTargetMs && quietElapsedMs >= SETTLE_QUIET_MS) {
-					// Fire step stimulus immediately in this rAF callback
 					currentDir = nextTrialFlip % 2 === 0 ? 1 : -1;
 					offsetX += currentDir * stepSpeed;
 					stimulusFrames = 1;
@@ -702,7 +987,6 @@ export function createOpticalStateMachine(
 					shouldDrawStimulus = true;
 					stimCumDx = 0;
 					stimCumDy = 0;
-					t0Raf = rafTimestamp;
 					t0Now = now;
 					state = 'STIMULUS_ACTIVE';
 					return { type: 'settle_ready' };
@@ -719,7 +1003,8 @@ export function createOpticalStateMachine(
 						`Trial timed out (> ${OUTLIER_MAX_MS} ms). Retrying...`
 					);
 				}
-				if (stimulusMoving && stimulusFrames < STIMULUS_MAX_FRAMES) {
+				// Move continuously by wall-clock duration (~220 ms) regardless of 60-500 Hz refresh rate
+				if (stimulusMoving && elapsed < STIMULUS_MAX_DURATION_MS && stimulusFrames < STIMULUS_MAX_FRAMES) {
 					offsetX += currentDir * stepSpeed;
 					stimulusFrames++;
 					shouldDrawStimulus = true;
@@ -738,11 +1023,26 @@ export function createOpticalStateMachine(
 
 			if (state === 'CALIBRATING') {
 				calibrationSeenCounts = true;
+				if (calibrationPhase === 'pos') {
+					calPosDx += dx;
+					calPosDy += dy;
+				} else if (calibrationPhase === 'neg') {
+					calNegDx += dx;
+					calNegDy += dy;
+				}
 				return { type: 'none' };
 			}
 
 			if (state === 'SETTLE_GATE') {
-				// Any raw movement resets the quiet-hold requirement
+				if (settleDeadband > 0) {
+					settleCumDx += dx;
+					settleCumDy += dy;
+					if (Math.hypot(settleCumDx, settleCumDy) < settleDeadband) {
+						return { type: 'none' };
+					}
+					settleCumDx = 0;
+					settleCumDy = 0;
+				}
 				lastMotionMs = perfNow;
 				quietElapsedMs = 0;
 				return { type: 'none' };
@@ -751,13 +1051,10 @@ export function createOpticalStateMachine(
 			if (state === 'STIMULUS_ACTIVE') {
 				const loopMs = eventTs - t0Now;
 
-				// Check pre-scanout micro-shake before accumulating
+				// Ignore sub-scanout / negative queued micro-shake ticks without aborting the trial
 				if (loopMs < OUTLIER_MIN_MS) {
-					return recordRejection(
-						'fast',
-						perfNow,
-						`Rejected pre-scanout micro-shake (${loopMs.toFixed(1)} ms < ${OUTLIER_MIN_MS} ms).`
-					);
+					rejected.fast++;
+					return { type: 'none' };
 				}
 
 				if (loopMs > OUTLIER_MAX_MS) {
@@ -785,7 +1082,6 @@ export function createOpticalStateMachine(
 					);
 				}
 
-				// Valid sample accepted — stop stimulus motion immediately
 				stimulusMoving = false;
 				shouldDrawStimulus = false;
 				samples.push(loopMs);
@@ -807,7 +1103,7 @@ export function createOpticalStateMachine(
 		},
 
 		abort(message = 'Run aborted.'): StateMachineEvent {
-			if (state === 'IDLE' || state === 'COMPLETE') {
+			if (state === 'IDLE' || state === 'COMPLETE' || state === 'PARTIAL') {
 				return { type: 'none' };
 			}
 			stimulusMoving = false;
@@ -825,15 +1121,20 @@ export function createOpticalStateMachine(
 			nextTrialFlip = 0;
 			currentDir = 1;
 			stimulusFrames = 0;
-			calibrationFrames = 0;
-			calibrationSeenCounts = false;
+			calibrationPhase = 'pos';
 			calibrationElapsedMs = 0;
+			calPosDx = 0;
+			calPosDy = 0;
+			calNegDx = 0;
+			calNegDy = 0;
+			calibrationSeenCounts = false;
 			offsetX = 0;
 			offsetY = 0;
 			armRemainingMs = ARM_DELAY_MS;
 			quietElapsedMs = 0;
+			settleCumDx = 0;
+			settleCumDy = 0;
 			t0Now = 0;
-			t0Raf = 0;
 			stimCumDx = 0;
 			stimCumDy = 0;
 			stimulusMoving = false;

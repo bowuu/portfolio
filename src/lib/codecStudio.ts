@@ -13,16 +13,68 @@ interface FrameQuality {
 	ssim: number;
 }
 
+type HwProbeStatus = 'hw' | 'unk' | 'sw' | 'na';
+
 interface CodecCap {
-	encHw: boolean;
+	encSupported: boolean;
+	encHw: HwProbeStatus;
 	encSw: boolean;
-	decHw: boolean;
+	decSupported: boolean;
+	decHw: HwProbeStatus;
 	decSw: boolean;
 }
 
 const TOTAL_CLIP_FRAMES = 60;
 const TEST_WINDOW_FRAMES = 24;
 const MAX_START_FRAME = TOTAL_CLIP_FRAMES - TEST_WINDOW_FRAMES;
+const QUEUE_STALL_TIMEOUT_MS = 5000;
+const METRIC_PROXY_MAX_WIDTH = 640;
+
+let activeEncoder: VideoEncoder | null = null;
+let activeDecoder: VideoDecoder | null = null;
+
+function closeActiveCodecs(): void {
+	if (activeEncoder) {
+		const enc = activeEncoder;
+		activeEncoder = null;
+		try { if (enc.state !== 'closed') enc.close(); } catch {}
+	}
+	if (activeDecoder) {
+		const dec = activeDecoder;
+		activeDecoder = null;
+		try { if (dec.state !== 'closed') dec.close(); } catch {}
+	}
+}
+
+function closeBitmaps(bitmaps: Array<ImageBitmap | undefined | null>): void {
+	for (const bmp of bitmaps) {
+		try { bmp?.close(); } catch {}
+	}
+}
+
+function getFullscreenElement(): Element | null {
+	if (typeof document === 'undefined') return null;
+	const doc = document as Document & {
+		webkitFullscreenElement?: Element | null;
+		mozFullScreenElement?: Element | null;
+		msFullscreenElement?: Element | null;
+	};
+	return (
+		document.fullscreenElement ||
+		doc.webkitFullscreenElement ||
+		doc.mozFullScreenElement ||
+		doc.msFullscreenElement ||
+		null
+	);
+}
+
+function setSegmentedActive(btns: NodeListOf<HTMLButtonElement>, attr: string, value: string): void {
+	btns.forEach((b) => {
+		const active = b.getAttribute(attr) === value;
+		b.classList.toggle('active', active);
+		b.setAttribute('aria-pressed', active ? 'true' : 'false');
+	});
+}
 
 function isMobileOrTabletDevice(): boolean {
 	if (typeof window === 'undefined') return false;
@@ -59,7 +111,7 @@ function formatQualityTooltip(psnr: number, ssim: number, frameLabel?: string): 
 	else if (psnr < 45) grade = 'High-Fidelity Broadcast';
 
 	const prefix = frameLabel ? `${frameLabel}: ` : 'Average Quality: ';
-	return `${prefix}${psnr.toFixed(1)} dB PSNR · ${ssim.toFixed(3)} SSIM (${grade})\n• Avg Pixel Deviation (RMSE): ±${rmse} / 255 levels\n• Decibel Scale: +3 dB cuts noise energy by 50% (2× cleaner); +6 dB cuts linear pixel error in half\n• Industry Standards: >45 dB Archive/Lossless | 38–45 dB High Fidelity | 30–37 dB Standard | <30 dB Artifacts`;
+	return `${prefix}${psnr.toFixed(1)} dB PSNR · ${ssim.toFixed(3)} SSIM (${grade}) — ${METRIC_PROXY_MAX_WIDTH} px metric proxy\n• Avg Pixel Deviation (RMSE): ±${rmse} / 255 levels\n• Decibel Scale: +3 dB cuts noise energy by 50% (2× cleaner); +6 dB cuts linear pixel error in half\n• Industry Standards: >45 dB Archive/Lossless | 38–45 dB High Fidelity | 30–37 dB Standard | <30 dB Artifacts`;
 }
 
 function computePsnrAndSsim(srcImgData: ImageData, decImgData: ImageData): FrameQuality {
@@ -119,8 +171,8 @@ function computePsnrAndSsim(srcImgData: ImageData, decImgData: ImageData): Frame
 
 			const muX = sumX / blockCount;
 			const muY = sumY / blockCount;
-			const varX = sumSqX / blockCount - muX * muX;
-			const varY = sumSqY / blockCount - muY * muY;
+			const varX = Math.max(0, sumSqX / blockCount - muX * muX);
+			const varY = Math.max(0, sumSqY / blockCount - muY * muY);
 			const covXY = sumXY / blockCount - muX * muY;
 
 			const num = (2 * muX * muY + c1) * (2 * covXY + c2);
@@ -237,12 +289,14 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	let avgSsim = 0;
 
 	const codecCapabilities: Record<string, CodecCap> = {
-		avc: { encHw: false, encSw: false, decHw: false, decSw: false },
-		vp9: { encHw: false, encSw: false, decHw: false, decSw: false },
-		hevc: { encHw: false, encSw: false, decHw: false, decSw: false },
-		av1: { encHw: false, encSw: false, decHw: false, decSw: false },
+		avc: { encSupported: false, encHw: 'na', encSw: false, decSupported: false, decHw: 'na', decSw: false },
+		vp9: { encSupported: false, encHw: 'na', encSw: false, decSupported: false, decHw: 'na', decSw: false },
+		hevc: { encSupported: false, encHw: 'na', encSw: false, decSupported: false, decHw: 'na', decSw: false },
+		av1: { encSupported: false, encHw: 'na', encSw: false, decSupported: false, decHw: 'na', decSw: false },
 	};
 	let capabilityProbed = false;
+	let lastProbeKey = '';
+	let activeProbeId = 0;
 
 	const playBtn = document.getElementById('codec-play-btn');
 	const prevFrameBtn = document.getElementById('codec-prev-frame-btn');
@@ -286,6 +340,48 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 	let lastRunSummary = '';
 	let lastRunSummaryTitle = '';
+	let lastEncFpsHtml = '';
+	let lastDecFpsHtml = '';
+	let customClipScaleNote = '';
+	let sparklineCssW = 480;
+	let sparklineCssH = 16;
+
+	function syncSparklineSize() {
+		if (!sparklineCanvas) return;
+		const rect = sparklineCanvas.getBoundingClientRect();
+		if (rect.width > 0) sparklineCssW = rect.width;
+		if (rect.height > 0) sparklineCssH = rect.height;
+	}
+
+	let sparklineResizeRaf = 0;
+	if (sparklineCanvas && typeof ResizeObserver !== 'undefined') {
+		const sparklineRo = new ResizeObserver((entries) => {
+			const entry = entries[0];
+			if (!entry) return;
+			const cr = entry.contentRect;
+			if (cr.width > 0) sparklineCssW = cr.width;
+			if (cr.height > 0) sparklineCssH = cr.height;
+			if (!sparklineResizeRaf) {
+				sparklineResizeRaf = requestAnimationFrame(() => {
+					sparklineResizeRaf = 0;
+					drawGopSparkline();
+				});
+			}
+		});
+		sparklineRo.observe(sparklineCanvas);
+	}
+
+	const codecThemeObserver = new MutationObserver((mutations) => {
+		for (const m of mutations) {
+			if (m.type === 'attributes' && m.attributeName === 'data-theme') {
+				if (codecModal && !codecModal.classList.contains('hidden')) {
+					drawGopSparkline();
+				}
+				break;
+			}
+		}
+	});
+	codecThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
 	capHelpBtn?.addEventListener('click', (e) => {
 		e.stopPropagation();
@@ -330,27 +426,78 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	let isRunning = false;
 
 	const videoBlobCache: Record<string, string> = {};
+	const blobFetchControllers: Record<string, AbortController> = {};
+	const blobInFlight: Record<string, Promise<string> | undefined> = {};
 
-	function clearVideoBlobCache() {
+	function abortBlobFetches(exceptScene?: string) {
+		for (const key of Object.keys(blobFetchControllers)) {
+			if (key === exceptScene) continue;
+			try { blobFetchControllers[key].abort(); } catch {}
+			delete blobFetchControllers[key];
+			delete blobInFlight[key];
+		}
+	}
+
+	function revokeNonActiveSceneBlobs(activeScene?: string) {
 		for (const key of Object.keys(videoBlobCache)) {
-			try { URL.revokeObjectURL(videoBlobCache[key]); } catch {}
+			if (key === activeScene) continue;
+			const url = videoBlobCache[key];
+			if (srcVideo && (srcVideo.src === url || srcVideo.currentSrc === url)) {
+				srcVideo.pause();
+				srcVideo.removeAttribute('src');
+			}
+			try { URL.revokeObjectURL(url); } catch {}
 			delete videoBlobCache[key];
 		}
 	}
 
+	function clearVideoBlobCache() {
+		abortBlobFetches();
+		revokeNonActiveSceneBlobs(undefined);
+	}
+
 	async function getBlobUrlForScene(scene: '4k' | '1080p'): Promise<string> {
 		if (videoBlobCache[scene]) return videoBlobCache[scene];
+		const existing = blobInFlight[scene];
+		if (existing) return existing;
+
 		const target = scene === '4k' ? '/media/dog_4k.mp4' : '/media/charge_1080p.mp4';
-		try {
-			const res = await fetch(target);
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			const blob = await res.blob();
-			const url = URL.createObjectURL(blob);
-			videoBlobCache[scene] = url;
-			return url;
-		} catch {
-			return target;
-		}
+		const controller = new AbortController();
+		blobFetchControllers[scene] = controller;
+
+		const promise = (async () => {
+			try {
+				const res = await fetch(target, { signal: controller.signal });
+				if (!res.ok) throw new Error(`HTTP ${res.status}`);
+				const blob = await res.blob();
+				if (controller.signal.aborted) return '';
+				const url = URL.createObjectURL(blob);
+				if (controller.signal.aborted) {
+					try { URL.revokeObjectURL(url); } catch {}
+					return '';
+				}
+				videoBlobCache[scene] = url;
+				return url;
+			} catch (err: any) {
+				if (controller.signal.aborted || err?.name === 'AbortError') return '';
+				return target;
+			} finally {
+				if (blobFetchControllers[scene] === controller) {
+					delete blobFetchControllers[scene];
+					delete blobInFlight[scene];
+				}
+			}
+		})();
+
+		blobInFlight[scene] = promise;
+		return promise;
+	}
+
+	function setVideoDirectSrc(url: string) {
+		if (!srcVideo) return;
+		if (srcVideo.firstChild) srcVideo.replaceChildren();
+		srcVideo.src = url;
+		srcVideo.load();
 	}
 
 	async function loadVideoForScene(scene: '4k' | '1080p', preferBlob = false) {
@@ -359,17 +506,16 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 		if (preferBlob) {
 			const blobUrl = await getBlobUrlForScene(scene);
+			if (!blobUrl || selectedScene !== scene) return;
 			if (srcVideo.src !== blobUrl) {
-				srcVideo.src = blobUrl;
-				srcVideo.load();
+				setVideoDirectSrc(blobUrl);
 			}
 			return;
 		}
 
 		if (videoBlobCache[scene]) {
 			if (srcVideo.src !== videoBlobCache[scene]) {
-				srcVideo.src = videoBlobCache[scene];
-				srcVideo.load();
+				setVideoDirectSrc(videoBlobCache[scene]);
 			}
 			return;
 		}
@@ -377,57 +523,89 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		const activeSrc = srcVideo.querySelector('source')?.getAttribute('src') || srcVideo.currentSrc || srcVideo.src || '';
 		const matches = scene === '4k' ? activeSrc.includes('dog_4k') : activeSrc.includes('charge_1080p');
 		if (!matches || srcVideo.src.startsWith('blob:')) {
-			srcVideo.removeAttribute('src');
-			srcVideo.innerHTML = `<source src="${targetMp4}" type="video/mp4">`;
-			srcVideo.load();
-		} else if (srcVideo.readyState === 0) {
+			setVideoDirectSrc(targetMp4);
+		} else if (srcVideo.readyState === 0 && srcVideo.networkState === HTMLMediaElement.NETWORK_EMPTY) {
 			srcVideo.load();
 		}
 	}
 
 	async function ensureVideoReady() {
-		if (!srcVideo || srcVideo.readyState >= 3) return;
-		await new Promise<void>((resolve) => {
-			if (!srcVideo || srcVideo.readyState >= 3) {
+		if (!srcVideo) throw new Error('Video element unavailable');
+		if (srcVideo.error) {
+			throw new Error(`Video failed to load (media error code ${srcVideo.error.code})`);
+		}
+		if (srcVideo.readyState >= 3) return;
+		await new Promise<void>((resolve, reject) => {
+			if (!srcVideo) {
+				reject(new Error('Video element unavailable'));
+				return;
+			}
+			if (srcVideo.error) {
+				reject(new Error(`Video failed to load (media error code ${srcVideo.error.code})`));
+				return;
+			}
+			if (srcVideo.readyState >= 3) {
 				resolve();
 				return;
 			}
+			let settled = false;
 			let timer = 0;
-			const onReady = () => {
-				if (srcVideo.readyState < 3) return;
+			const cleanup = () => {
 				window.clearTimeout(timer);
 				srcVideo.removeEventListener('canplay', onReady);
 				srcVideo.removeEventListener('canplaythrough', onReady);
+				srcVideo.removeEventListener('error', onError);
+			};
+			const onReady = () => {
+				if (settled || srcVideo.readyState < 3) return;
+				settled = true;
+				cleanup();
 				resolve();
+			};
+			const onError = () => {
+				if (settled) return;
+				settled = true;
+				cleanup();
+				const code = srcVideo.error?.code;
+				reject(new Error(code ? `Video failed to load (media error code ${code})` : 'Video failed to load'));
 			};
 			srcVideo.addEventListener('canplay', onReady);
 			srcVideo.addEventListener('canplaythrough', onReady);
+			srcVideo.addEventListener('error', onError);
 			timer = window.setTimeout(() => {
-				srcVideo.removeEventListener('canplay', onReady);
-				srcVideo.removeEventListener('canplaythrough', onReady);
-				resolve();
+				if (settled) return;
+				settled = true;
+				cleanup();
+				reject(new Error('Timed out waiting for video frame data'));
 			}, 5000);
 		});
 	}
 
-	async function ensureSourceFrames(is4k: boolean, width: number, height: number, runId: number): Promise<ImageBitmap[]> {
-		if (selectedScene === 'smpte') {
+	async function ensureSourceFrames(
+		is4k: boolean,
+		width: number,
+		height: number,
+		runId: number,
+		expectedScene: '4k' | '1080p' | 'smpte' | 'custom',
+		expectedStartFrame: number
+	): Promise<ImageBitmap[]> {
+		if (expectedScene === 'smpte') {
 			sourceSceneLoaded = 'smpte';
-			sourceStartFrameLoaded = rangeStartFrame;
+			sourceStartFrameLoaded = expectedStartFrame;
 			return [];
 		}
 
 		if (
 			sourceBitmaps.length === TEST_WINDOW_FRAMES &&
 			sourceBitmaps.every((b) => !!b) &&
-			sourceSceneLoaded === selectedScene &&
-			sourceStartFrameLoaded === rangeStartFrame
+			sourceSceneLoaded === expectedScene &&
+			sourceStartFrameLoaded === expectedStartFrame
 		) {
 			return sourceBitmaps;
 		}
 
-		sourceBitmaps.forEach((b) => { try { b?.close(); } catch {} });
-		sourceBitmaps = new Array(TEST_WINDOW_FRAMES);
+		closeBitmaps(sourceBitmaps);
+		sourceBitmaps = [];
 		sourceSceneLoaded = '';
 		sourceStartFrameLoaded = -1;
 		if (!srcVideo) return [];
@@ -436,15 +614,15 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		if (srcCanvas) srcCanvas.classList.add('hidden');
 
 		const sceneLabel =
-			selectedScene === 'custom'
+			expectedScene === 'custom'
 				? customFileName || 'Custom clip'
-				: selectedScene === '4k'
+				: expectedScene === '4k'
 					? '4K UHD'
 					: '1080p';
 		setRunSummary(`Buffering ${sceneLabel}…`, 'neutral', `Buffering ${sceneLabel} master...`);
 
-		if (selectedScene !== 'custom') {
-			await loadVideoForScene(selectedScene === '4k' ? '4k' : '1080p', true);
+		if (expectedScene !== 'custom') {
+			await loadVideoForScene(expectedScene === '4k' ? '4k' : '1080p', true);
 		}
 		if (runId !== activeRunId) return [];
 		await ensureVideoReady();
@@ -457,6 +635,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		extractCanvas.height = height;
 		const extractCtx = extractCanvas.getContext('2d')!;
 
+		const localBitmaps: ImageBitmap[] = [];
 		let completedAll = true;
 		for (let i = 0; i < TEST_WINDOW_FRAMES; i++) {
 			if (runId !== activeRunId) {
@@ -464,9 +643,9 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				break;
 			}
 			if (i % 6 === 0 || i === TEST_WINDOW_FRAMES - 1) {
-				setRunSummary(`Extracting ${i + 1}/${TEST_WINDOW_FRAMES}…`, 'neutral', `Extracting ${selectedScene.toUpperCase()} frames (${i + 1}/${TEST_WINDOW_FRAMES})...`);
+				setRunSummary(`Extracting ${i + 1}/${TEST_WINDOW_FRAMES}…`, 'neutral', `Extracting ${expectedScene.toUpperCase()} frames (${i + 1}/${TEST_WINDOW_FRAMES})...`);
 			}
-			const globalFrame = rangeStartFrame + i;
+			const globalFrame = expectedStartFrame + i;
 			const rawTime = (globalFrame + 0.5) / 24;
 			const targetTime =
 				Number.isFinite(srcVideo.duration) && srcVideo.duration > 0
@@ -500,14 +679,22 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				break;
 			}
 			extractCtx.drawImage(srcVideo, 0, 0, width, height);
-			sourceBitmaps[i] = await createImageBitmap(extractCanvas);
+			const bmp = await createImageBitmap(extractCanvas);
+			if (runId !== activeRunId) {
+				try { bmp.close(); } catch {}
+				completedAll = false;
+				break;
+			}
+			localBitmaps.push(bmp);
 		}
 
-		if (completedAll && runId === activeRunId && sourceBitmaps.every((b) => !!b)) {
-			sourceSceneLoaded = selectedScene;
-			sourceStartFrameLoaded = rangeStartFrame;
+		if (completedAll && runId === activeRunId && localBitmaps.length === TEST_WINDOW_FRAMES) {
+			sourceBitmaps = localBitmaps;
+			sourceSceneLoaded = expectedScene;
+			sourceStartFrameLoaded = expectedStartFrame;
 			return sourceBitmaps;
 		}
+		closeBitmaps(localBitmaps);
 		return [];
 	}
 
@@ -520,11 +707,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			}
 			return 'Custom (Local)';
 		}
-		const is4k = selectedScene === '4k';
-		const src = srcVideo?.currentSrc || srcVideo?.src || '';
-		const isWebm = src.includes('.webm');
-		if (is4k) return isWebm ? '17.5 MB' : '17.2 MB';
-		return isWebm ? '4.5 MB' : '2.8 MB';
+		return selectedScene === '4k' ? '17.2 MB' : '2.8 MB';
 	}
 
 	// --- Maximize / Fullscreen ---
@@ -547,7 +730,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 	function toggleMaximize() {
 		if (!codecModal) return;
-		const currentlyMaximized = !!document.fullscreenElement || codecModal.classList.contains('is-maximized');
+		const currentlyMaximized = !!getFullscreenElement() || codecModal.classList.contains('is-maximized');
 		const target = !currentlyMaximized;
 		if (target) {
 			updateMaximizeUi(true);
@@ -583,11 +766,15 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	let lastNormX: number | null = null;
 	let lastNormY: number | null = null;
 	let isPointerOver = false;
+	let touchStartPos: { x: number; y: number } | null = null;
+	let touchDragMoved = false;
+	let suppressNextClickFromTouch = false;
+	let suppressClickResetTimer: number | null = null;
 
 	function updateLoupePills() {
 		if (pillSrc) pillSrc.textContent = 'RAW';
 		if (pillDec) {
-			const pipeStr = selectedMode === 'prefer-hardware' ? 'ASIC' : 'CPU';
+			const pipeStr = selectedMode === 'prefer-hardware' ? 'HW (req)' : 'CPU';
 			pillDec.textContent = currentViewMode === 'normal' ? pipeStr : currentViewMode === 'diff' ? 'Diff' : 'Heatmap';
 		}
 	}
@@ -595,10 +782,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	function setLoupeZoom(targetZoom: number) {
 		if (!ZOOM_LEVELS.includes(targetZoom)) return;
 		currentZoom = targetZoom;
-		zoomBtns.forEach((b) => {
-			const z = parseInt(b.getAttribute('data-zoom') || '2', 10);
-			b.classList.toggle('active', z === currentZoom);
-		});
+		setSegmentedActive(zoomBtns, 'data-zoom', String(currentZoom));
 		updateLoupePills();
 		if (isLoupePinned || isPointerOver) {
 			updateLoupe(isLoupePinned ? pinnedNormX : (lastNormX ?? 0.5), isLoupePinned ? pinnedNormY : (lastNormY ?? 0.5));
@@ -647,9 +831,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 		const targetWrap = (e.target as HTMLElement)?.closest?.('.codec-canvas-wrap') as HTMLElement | null;
 		if (targetWrap && !isLoupePinned) {
-			const wrapRect = targetWrap.getBoundingClientRect();
-			const normX = Math.max(0, Math.min(1, (e.clientX - wrapRect.left) / wrapRect.width));
-			const normY = Math.max(0, Math.min(1, (e.clientY - wrapRect.top) / wrapRect.height));
+			const media = getMediaDimsForWrap(targetWrap);
+			const mediaRect = getContainedMediaRect(targetWrap, media.w, media.h);
+			const normX = mediaRect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - mediaRect.left) / mediaRect.width)) : 0.5;
+			const normY = mediaRect.height > 0 ? Math.max(0, Math.min(1, (e.clientY - mediaRect.top) / mediaRect.height)) : 0.5;
 			lastNormX = normX;
 			lastNormY = normY;
 			isPointerOver = true;
@@ -668,6 +853,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		}
 		if (pinBtn) {
 			pinBtn.classList.toggle('active', pinned);
+			pinBtn.setAttribute('aria-pressed', pinned ? 'true' : 'false');
 			pinBtn.title = pinned ? 'Unpin magnifier (P)' : 'Pin magnifier (P) at cursor location';
 		}
 		if (pinned) {
@@ -723,6 +909,55 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		loupe.style.top = `${Math.round(top)}px`;
 	}
 
+	function getActiveSourceMedia(): { el: HTMLCanvasElement | HTMLVideoElement; w: number; h: number } {
+		const isSrcCanvasActive =
+			selectedScene === 'smpte' ||
+			(sourceBitmaps.length === TEST_WINDOW_FRAMES && !!sourceBitmaps[0] && !!srcCanvas && !srcCanvas.classList.contains('hidden'));
+		const el: HTMLCanvasElement | HTMLVideoElement = isSrcCanvasActive ? srcCanvas! : srcVideo || srcCanvas!;
+		const w =
+			el instanceof HTMLVideoElement
+				? el.videoWidth || (selectedScene === '4k' ? 3840 : 1920)
+				: el.width;
+		const h =
+			el instanceof HTMLVideoElement
+				? el.videoHeight || (selectedScene === '4k' ? 2160 : 1080)
+				: el.height;
+		return { el, w, h };
+	}
+
+	function getMediaDimsForWrap(wrap: HTMLElement): { w: number; h: number } {
+		if (wrap === wrapDec && decCanvas && decCanvas.width > 0 && decCanvas.height > 0) {
+			return { w: decCanvas.width, h: decCanvas.height };
+		}
+		const src = getActiveSourceMedia();
+		return { w: src.w, h: src.h };
+	}
+
+	function getContainedMediaRect(
+		wrap: HTMLElement,
+		mediaW: number,
+		mediaH: number
+	): { left: number; top: number; width: number; height: number } {
+		const wrapRect = wrap.getBoundingClientRect();
+		if (!wrapRect.width || !wrapRect.height || !mediaW || !mediaH) {
+			return { left: wrapRect.left, top: wrapRect.top, width: wrapRect.width, height: wrapRect.height };
+		}
+		const mediaAspect = mediaW / mediaH;
+		const wrapAspect = wrapRect.width / wrapRect.height;
+		let width = wrapRect.width;
+		let height = wrapRect.height;
+		let offsetX = 0;
+		let offsetY = 0;
+		if (mediaAspect > wrapAspect) {
+			height = wrapRect.width / mediaAspect;
+			offsetY = (wrapRect.height - height) / 2;
+		} else {
+			width = wrapRect.height * mediaAspect;
+			offsetX = (wrapRect.width - width) / 2;
+		}
+		return { left: wrapRect.left + offsetX, top: wrapRect.top + offsetY, width, height };
+	}
+
 	function updateLoupe(normX: number, normY: number) {
 		if (!wrapSrc || !wrapDec || !loupeCanvasSrc || !loupeCanvasDec) return;
 		const ctxSrc = loupeCanvasSrc.getContext('2d');
@@ -732,21 +967,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		ctxSrc.imageSmoothingEnabled = false;
 		ctxDec.imageSmoothingEnabled = false;
 
-		const isSrcCanvasActive =
-			selectedScene === 'smpte' ||
-			(sourceBitmaps.length === TEST_WINDOW_FRAMES && !!sourceBitmaps[0] && !!srcCanvas && !srcCanvas.classList.contains('hidden'));
-		const activeSrcEl: HTMLCanvasElement | HTMLVideoElement = isSrcCanvasActive ? srcCanvas! : srcVideo || srcCanvas!;
-		const srcW =
-			activeSrcEl instanceof HTMLVideoElement
-				? activeSrcEl.videoWidth || (selectedScene === '4k' ? 3840 : 1920)
-				: activeSrcEl.width;
-		const srcH =
-			activeSrcEl instanceof HTMLVideoElement
-				? activeSrcEl.videoHeight || (selectedScene === '4k' ? 2160 : 1080)
-				: activeSrcEl.height;
+		const { el: activeSrcEl, w: srcW, h: srcH } = getActiveSourceMedia();
 
-		const baseCropW = Math.round(160 / currentZoom);
-		const baseCropH = Math.round(160 / currentZoom);
+		const baseCropW = Math.max(1, Math.min(srcW, Math.round(160 / currentZoom)));
+		const baseCropH = Math.max(1, Math.min(srcH, Math.round(160 / currentZoom)));
 		const sx = Math.max(0, Math.min(srcW - baseCropW, Math.round(normX * srcW) - Math.floor(baseCropW / 2)));
 		const sy = Math.max(0, Math.min(srcH - baseCropH, Math.round(normY * srcH) - Math.floor(baseCropH / 2)));
 
@@ -755,12 +979,12 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			ctxSrc.drawImage(activeSrcEl, sx, sy, baseCropW, baseCropH, 0, 0, 160, 160);
 		} catch {}
 
+		const decW = decCanvas?.width || srcW;
+		const decH = decCanvas?.height || srcH;
 		if (decCanvas) {
-			const decW = decCanvas.width;
-			const decH = decCanvas.height;
 			// Scale crop proportionally when source master & decoded raster dimensions differ (e.g., 4K video vs 1080p mobile decode)
-			const decCropW = Math.max(1, Math.round(baseCropW * (decW / Math.max(1, srcW))));
-			const decCropH = Math.max(1, Math.round(baseCropH * (decH / Math.max(1, srcH))));
+			const decCropW = Math.max(1, Math.min(decW, Math.round(baseCropW * (decW / Math.max(1, srcW)))));
+			const decCropH = Math.max(1, Math.min(decH, Math.round(baseCropH * (decH / Math.max(1, srcH)))));
 			const decSx = Math.max(0, Math.min(decW - decCropW, Math.round(normX * decW) - Math.floor(decCropW / 2)));
 			const decSy = Math.max(0, Math.min(decH - decCropH, Math.round(normY * decH) - Math.floor(decCropH / 2)));
 			try {
@@ -769,17 +993,18 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			} catch {}
 		}
 
-		const srcRect = wrapSrc.getBoundingClientRect();
+		const srcRect = getContainedMediaRect(wrapSrc, srcW, srcH);
 		if (loupeSrc) positionLoupe(loupeSrc, srcRect.left + normX * srcRect.width, srcRect.top + normY * srcRect.height, wrapSrc);
-		const decRect = wrapDec.getBoundingClientRect();
+		const decRect = getContainedMediaRect(wrapDec, decW, decH);
 		if (loupeDec) positionLoupe(loupeDec, decRect.left + normX * decRect.width, decRect.top + normY * decRect.height, wrapDec);
 	}
 
 	function handleFramePointer(e: PointerEvent, wrap: HTMLElement) {
 		if (isLoupePinned) return;
-		const wrapRect = wrap.getBoundingClientRect();
-		const normX = Math.max(0, Math.min(1, (e.clientX - wrapRect.left) / wrapRect.width));
-		const normY = Math.max(0, Math.min(1, (e.clientY - wrapRect.top) / wrapRect.height));
+		const media = getMediaDimsForWrap(wrap);
+		const mediaRect = getContainedMediaRect(wrap, media.w, media.h);
+		const normX = mediaRect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - mediaRect.left) / mediaRect.width)) : 0.5;
+		const normY = mediaRect.height > 0 ? Math.max(0, Math.min(1, (e.clientY - mediaRect.top) / mediaRect.height)) : 0.5;
 		lastNormX = normX;
 		lastNormY = normY;
 		isPointerOver = true;
@@ -788,13 +1013,22 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	}
 
 	function handleFrameClick(e: MouseEvent, wrap: HTMLElement) {
+		if (suppressNextClickFromTouch) {
+			suppressNextClickFromTouch = false;
+			if (suppressClickResetTimer !== null) {
+				window.clearTimeout(suppressClickResetTimer);
+				suppressClickResetTimer = null;
+			}
+			return;
+		}
 		if (isLoupePinned) {
 			setLoupePinned(false);
 			return;
 		}
-		const wrapRect = wrap.getBoundingClientRect();
-		const normX = Math.max(0, Math.min(1, (e.clientX - wrapRect.left) / wrapRect.width));
-		const normY = Math.max(0, Math.min(1, (e.clientY - wrapRect.top) / wrapRect.height));
+		const media = getMediaDimsForWrap(wrap);
+		const mediaRect = getContainedMediaRect(wrap, media.w, media.h);
+		const normX = mediaRect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - mediaRect.left) / mediaRect.width)) : 0.5;
+		const normY = mediaRect.height > 0 ? Math.max(0, Math.min(1, (e.clientY - mediaRect.top) / mediaRect.height)) : 0.5;
 		setLoupePinned(true, normX, normY);
 	}
 
@@ -804,9 +1038,18 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			isPointerOver = true;
 			handleFramePointer(e, wrap);
 		});
-		wrap.addEventListener('pointermove', (e) => handleFramePointer(e, wrap));
+		wrap.addEventListener('pointermove', (e) => {
+			if (e.pointerType === 'touch' && touchStartPos) {
+				const dx = e.clientX - touchStartPos.x;
+				const dy = e.clientY - touchStartPos.y;
+				if (dx * dx + dy * dy > 36) touchDragMoved = true;
+			}
+			handleFramePointer(e, wrap);
+		});
 		wrap.addEventListener('pointerdown', (e) => {
 			if (e.pointerType === 'touch') {
+				touchStartPos = { x: e.clientX, y: e.clientY };
+				touchDragMoved = false;
 				try { wrap.setPointerCapture(e.pointerId); } catch {}
 				handleFramePointer(e, wrap);
 			}
@@ -814,6 +1057,24 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		wrap.addEventListener('pointerup', (e) => {
 			if (e.pointerType === 'touch') {
 				try { wrap.releasePointerCapture(e.pointerId); } catch {}
+				if (touchDragMoved) {
+					suppressNextClickFromTouch = true;
+					if (suppressClickResetTimer !== null) window.clearTimeout(suppressClickResetTimer);
+					suppressClickResetTimer = window.setTimeout(() => {
+						suppressNextClickFromTouch = false;
+						suppressClickResetTimer = null;
+					}, 400);
+				}
+				touchStartPos = null;
+				touchDragMoved = false;
+				if (!isLoupePinned) hideLoupe();
+			}
+		});
+		wrap.addEventListener('pointercancel', (e) => {
+			if (e.pointerType === 'touch') {
+				try { wrap.releasePointerCapture(e.pointerId); } catch {}
+				touchStartPos = null;
+				touchDragMoved = false;
 				if (!isLoupePinned) hideLoupe();
 			}
 		});
@@ -835,9 +1096,52 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	previewGrid?.addEventListener('wheel', handleLoupeWheel, { passive: false });
 
 	// --- Codec Capabilities Probe ---
-	async function probeCodecCapabilities() {
+	function getProbeDimensions(): { width: number; height: number } {
+		const isMobileDevice = isMobileOrTabletDevice();
+		if (selectedScene === 'custom' && srcVideo && srcVideo.videoWidth > 0 && srcVideo.videoHeight > 0) {
+			const maxW = isMobileDevice ? 1920 : 3840;
+			const maxH = isMobileDevice ? 1080 : 2160;
+			const scale = Math.min(1, maxW / srcVideo.videoWidth, maxH / srcVideo.videoHeight);
+			return {
+				width: Math.max(2, Math.round(srcVideo.videoWidth * scale) & ~1),
+				height: Math.max(2, Math.round(srcVideo.videoHeight * scale) & ~1),
+			};
+		}
+		if (selectedScene === '4k') {
+			return isMobileDevice ? { width: 1920, height: 1080 } : { width: 3840, height: 2160 };
+		}
+		return { width: 1920, height: 1080 };
+	}
+
+	function getQualityProfile(isHighRes: boolean): { bitrate: number; latencyMode: 'quality' | 'realtime'; bitrateMode: 'variable' | 'constant' } {
+		if (selectedQuality === 'low') {
+			return {
+				bitrate: isHighRes ? 3_500_000 : 750_000,
+				latencyMode: 'realtime',
+				bitrateMode: 'constant',
+			};
+		}
+		if (selectedQuality === 'high') {
+			return {
+				bitrate: isHighRes ? 50_000_000 : 18_000_000,
+				latencyMode: 'quality',
+				bitrateMode: 'variable',
+			};
+		}
+		return {
+			bitrate: isHighRes ? 20_000_000 : 5_000_000,
+			latencyMode: 'quality',
+			bitrateMode: 'variable',
+		};
+	}
+
+	function upgradeHwStatus(current: HwProbeStatus, next: HwProbeStatus): HwProbeStatus {
+		const rank: Record<HwProbeStatus, number> = { na: 0, sw: 1, unk: 2, hw: 3 };
+		return rank[next] > rank[current] ? next : current;
+	}
+
+	async function probeCodecCapabilities(force = false) {
 		if (
-			capabilityProbed ||
 			typeof VideoEncoder === 'undefined' ||
 			typeof VideoDecoder === 'undefined' ||
 			typeof VideoEncoder.isConfigSupported !== 'function' ||
@@ -846,107 +1150,170 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			return;
 		}
 
+		const { width, height } = getProbeDimensions();
+		const isHighRes = width > 1920 || height > 1080;
+		const { bitrate, latencyMode, bitrateMode } = getQualityProfile(isHighRes);
+		const probeKey = `${width}x${height}:${bitrate}:${latencyMode}:${bitrateMode}`;
+		if (!force && capabilityProbed && probeKey === lastProbeKey) return;
+
+		const myProbeId = ++activeProbeId;
+
 		const probeList: Record<string, { codecs: string[]; mime: string }> = {
-			avc: { codecs: ['avc1.640028', 'avc1.4d0028', 'avc1.420028'], mime: 'video/mp4' },
-			vp9: { codecs: ['vp09.00.40.08', 'vp09.00.41.08'], mime: 'video/webm' },
-			hevc: { codecs: ['hvc1.1.6.L120.B0', 'hev1.1.6.L120.B0'], mime: 'video/mp4' },
-			av1: { codecs: ['av01.0.08M.08', 'av01.0.05M.08'], mime: 'video/mp4' },
+			avc: {
+				codecs: isHighRes ? ['avc1.640033', 'avc1.4d0033', 'avc1.640034'] : ['avc1.640028', 'avc1.4d0028', 'avc1.420028'],
+				mime: 'video/mp4',
+			},
+			vp9: {
+				codecs: isHighRes ? ['vp09.00.51.08', 'vp09.00.50.08'] : ['vp09.00.40.08', 'vp09.00.41.08'],
+				mime: 'video/webm',
+			},
+			hevc: {
+				codecs: isHighRes
+					? ['hvc1.1.6.L150.B0', 'hev1.1.6.L150.B0', 'hvc1.1.6.L153.B0', 'hev1.1.6.L153.B0']
+					: ['hvc1.1.6.L120.B0', 'hev1.1.6.L120.B0', 'hvc1.1.6.L93.B0', 'hev1.1.6.L93.B0'],
+				mime: 'video/mp4',
+			},
+			av1: {
+				codecs: isHighRes ? ['av01.0.12M.08', 'av01.0.13M.08'] : ['av01.0.08M.08', 'av01.0.05M.08'],
+				mime: 'video/mp4',
+			},
 		};
 
-		for (const [codecKey, entry] of Object.entries(probeList)) {
-			const probeMcEnc = async (codec: string): Promise<boolean | null> => {
-				if (!navigator.mediaCapabilities?.encodingInfo) return null;
-				try {
-					const mcEnc = await navigator.mediaCapabilities.encodingInfo({
-						type: 'record',
-						video: { contentType: `${entry.mime}; codecs="${codec}"`, width: 1920, height: 1080, bitrate: 6_000_000, framerate: 24 },
-					} as any);
-					return mcEnc?.supported ? !!mcEnc.powerEfficient : null;
-				} catch {
-					return null;
-				}
-			};
-			const probeMcDec = async (codec: string): Promise<boolean | null> => {
-				if (!navigator.mediaCapabilities?.decodingInfo) return null;
-				try {
-					const mcDec = await navigator.mediaCapabilities.decodingInfo({
-						type: 'file',
-						video: { contentType: `${entry.mime}; codecs="${codec}"`, width: 1920, height: 1080, bitrate: 6_000_000, framerate: 24 },
-					} as any);
-					return mcDec?.supported ? !!mcDec.powerEfficient : null;
-				} catch {
-					return null;
-				}
-			};
+		const entries = await Promise.all(
+			Object.entries(probeList).map(async ([codecKey, entry]): Promise<[string, CodecCap]> => {
+				const cap: CodecCap = {
+					encSupported: false,
+					encHw: 'na',
+					encSw: false,
+					decSupported: false,
+					decHw: 'na',
+					decSw: false,
+				};
 
-			for (const c of entry.codecs) {
-				try {
-					const [res, mcPower] = await Promise.all([
-						VideoEncoder.isConfigSupported({
-							codec: c,
-							width: 1920,
-							height: 1080,
-							bitrate: 6_000_000,
-							framerate: 24,
-							hardwareAcceleration: 'prefer-hardware',
-						}),
-						probeMcEnc(c),
-					]);
-					if (res?.supported && mcPower !== false) {
-						codecCapabilities[codecKey].encHw = true;
-						break;
+				const probeMcEnc = async (codec: string): Promise<boolean | null> => {
+					if (!navigator.mediaCapabilities?.encodingInfo) return null;
+					try {
+						const mcEnc = await navigator.mediaCapabilities.encodingInfo({
+							type: 'record',
+							video: { contentType: `${entry.mime}; codecs="${codec}"`, width, height, bitrate, framerate: 24 },
+						} as any);
+						if (!mcEnc?.supported) return null;
+						return mcEnc.powerEfficient === true ? true : mcEnc.powerEfficient === false ? false : null;
+					} catch {
+						return null;
 					}
-				} catch {}
-			}
-			for (const c of entry.codecs) {
-				try {
-					const res = await VideoEncoder.isConfigSupported({
-						codec: c,
-						width: 1920,
-						height: 1080,
-						bitrate: 6_000_000,
-						framerate: 24,
-						hardwareAcceleration: 'prefer-software',
-					});
-					if (res?.supported) {
-						codecCapabilities[codecKey].encSw = true;
-						break;
+				};
+				const probeMcDec = async (codec: string): Promise<boolean | null> => {
+					if (!navigator.mediaCapabilities?.decodingInfo) return null;
+					try {
+						const mcDec = await navigator.mediaCapabilities.decodingInfo({
+							type: 'file',
+							video: { contentType: `${entry.mime}; codecs="${codec}"`, width, height, bitrate, framerate: 24 },
+						} as any);
+						if (!mcDec?.supported) return null;
+						return mcDec.powerEfficient === true ? true : mcDec.powerEfficient === false ? false : null;
+					} catch {
+						return null;
 					}
-				} catch {}
-			}
-			for (const c of entry.codecs) {
-				try {
-					const [res, mcPower] = await Promise.all([
-						VideoDecoder.isConfigSupported({
-							codec: c,
-							codedWidth: 1920,
-							codedHeight: 1080,
-							hardwareAcceleration: 'prefer-hardware',
-						}),
-						probeMcDec(c),
-					]);
-					if (res?.supported && mcPower !== false) {
-						codecCapabilities[codecKey].decHw = true;
-						break;
+				};
+
+				const checkEncHw = async () => {
+					for (const c of entry.codecs) {
+						try {
+							const [res, mcPower] = await Promise.all([
+								VideoEncoder.isConfigSupported({
+									codec: c,
+									width,
+									height,
+									bitrate,
+									framerate: 24,
+									latencyMode,
+									bitrateMode,
+									hardwareAcceleration: 'prefer-hardware',
+								}),
+								probeMcEnc(c),
+							]);
+							if (res?.supported) {
+								cap.encSupported = true;
+								const status: HwProbeStatus = mcPower === true ? 'hw' : mcPower === false ? 'sw' : 'unk';
+								cap.encHw = upgradeHwStatus(cap.encHw, status);
+								if (cap.encHw === 'hw') break;
+							}
+						} catch {}
 					}
-				} catch {}
-			}
-			for (const c of entry.codecs) {
-				try {
-					const res = await VideoDecoder.isConfigSupported({
-						codec: c,
-						codedWidth: 1920,
-						codedHeight: 1080,
-						hardwareAcceleration: 'prefer-software',
-					});
-					if (res?.supported) {
-						codecCapabilities[codecKey].decSw = true;
-						break;
+				};
+
+				const checkEncSw = async () => {
+					for (const c of entry.codecs) {
+						try {
+							const res = await VideoEncoder.isConfigSupported({
+								codec: c,
+								width,
+								height,
+								bitrate,
+								framerate: 24,
+								latencyMode,
+								bitrateMode,
+								hardwareAcceleration: 'prefer-software',
+							});
+							if (res?.supported) {
+								cap.encSw = true;
+								break;
+							}
+						} catch {}
 					}
-				} catch {}
-			}
+				};
+
+				const checkDecHw = async () => {
+					for (const c of entry.codecs) {
+						try {
+							const [res, mcPower] = await Promise.all([
+								VideoDecoder.isConfigSupported({
+									codec: c,
+									codedWidth: width,
+									codedHeight: height,
+									hardwareAcceleration: 'prefer-hardware',
+								}),
+								probeMcDec(c),
+							]);
+							if (res?.supported) {
+								cap.decSupported = true;
+								const status: HwProbeStatus = mcPower === true ? 'hw' : mcPower === false ? 'sw' : 'unk';
+								cap.decHw = upgradeHwStatus(cap.decHw, status);
+								if (cap.decHw === 'hw') break;
+							}
+						} catch {}
+					}
+				};
+
+				const checkDecSw = async () => {
+					for (const c of entry.codecs) {
+						try {
+							const res = await VideoDecoder.isConfigSupported({
+								codec: c,
+								codedWidth: width,
+								codedHeight: height,
+								hardwareAcceleration: 'prefer-software',
+							});
+							if (res?.supported) {
+								cap.decSw = true;
+								break;
+							}
+						} catch {}
+					}
+				};
+
+				await Promise.all([checkEncHw(), checkEncSw(), checkDecHw(), checkDecSw()]);
+				return [codecKey, cap];
+			})
+		);
+
+		if (myProbeId !== activeProbeId) return;
+		for (const [codecKey, cap] of entries) {
+			codecCapabilities[codecKey] = cap;
 		}
 
+		lastProbeKey = probeKey;
 		capabilityProbed = true;
 		renderCapabilityBadges();
 		updateStatusHint();
@@ -968,21 +1335,24 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			const dot = document.createElement('span');
 			dot.className = 'codec-badge-dot';
 			let statusDesc = '';
-			if (cap.encHw && cap.decHw) {
+			if (cap.encHw === 'hw' && cap.decHw === 'hw') {
 				dot.classList.add('hw');
-				statusDesc = 'Full HW: Hardware ASIC Encode + Decode supported';
-			} else if (cap.decHw) {
+				statusDesc = 'HW (req): MediaCapabilities reports power-efficient Encode + Decode (actual runtime engine undisclosed)';
+			} else if (cap.decHw === 'hw') {
 				dot.classList.add('hw-dec');
-				statusDesc = 'Partial HW (Decode-only): Hardware Decode (NVDEC/VDU); Encode via CPU/SW';
-			} else if (cap.encHw) {
+				statusDesc = 'Partial HW (Decode): Power-efficient Decode reported; Encode is non-HW or unknown';
+			} else if (cap.encHw === 'hw') {
 				dot.classList.add('hw-enc');
-				statusDesc = 'Partial HW (Encode-only): Hardware Encode; Decode via CPU/SW';
-			} else if (cap.encSw || cap.decSw) {
+				statusDesc = 'Partial HW (Encode): Power-efficient Encode reported; Decode is non-HW or unknown';
+			} else if (cap.encHw === 'unk' || cap.decHw === 'unk') {
+				dot.classList.add('unk');
+				statusDesc = 'Unknown HW: WebCodecs accepts prefer-hardware; MediaCapabilities power-efficiency unknown';
+			} else if (cap.encSw || cap.decSw || cap.encHw === 'sw' || cap.decHw === 'sw') {
 				dot.classList.add('sw');
-				statusDesc = 'Software Only: CPU/WASM fallback (No hardware ASIC detected)';
+				statusDesc = 'SW only: No power-efficient HW path reported; software fallback';
 			} else {
 				dot.classList.add('na');
-				statusDesc = 'Unsupported in this browser';
+				statusDesc = 'Unsupported in this browser for the selected resolution/quality profile';
 				btn.classList.add('unsupported');
 			}
 			dot.title = statusDesc;
@@ -1078,10 +1448,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		const ctx = sparklineCanvas.getContext('2d');
 		if (!ctx) return;
 
+		const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
 		const dpr = window.devicePixelRatio || 1;
-		const rect = sparklineCanvas.getBoundingClientRect();
-		const w = rect.width || 480;
-		const h = rect.height || 16;
+		const w = sparklineCssW || 480;
+		const h = sparklineCssH || 16;
 
 		if (sparklineCanvas.width !== Math.round(w * dpr) || sparklineCanvas.height !== Math.round(h * dpr)) {
 			sparklineCanvas.width = Math.round(w * dpr);
@@ -1092,9 +1462,9 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		ctx.clearRect(0, 0, w, h);
 
 		if (sparklineChunks.length === 0 || processedStartFrameLoaded < 0) {
-			ctx.fillStyle = 'rgba(148, 163, 184, 0.15)';
+			ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.15)' : 'rgba(15, 23, 42, 0.14)';
 			ctx.fillRect(0, h - 1, w, 1);
-			ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+			ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.55)' : 'rgba(15, 23, 42, 0.58)';
 			ctx.font = '9px ui-monospace, monospace';
 			ctx.textAlign = 'center';
 			ctx.textBaseline = 'middle';
@@ -1102,13 +1472,15 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			return;
 		}
 
-		ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
+		ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.12)';
 		ctx.fillRect(0, h - 1, w, 1);
 
 		const startX = (processedStartFrameLoaded / TOTAL_CLIP_FRAMES) * w;
 		const spanWidth = (TEST_WINDOW_FRAMES / TOTAL_CLIP_FRAMES) * w;
 		const isWindowAligned = rangeStartFrame === processedStartFrameLoaded;
-		ctx.fillStyle = isWindowAligned ? 'rgba(56, 189, 248, 0.45)' : 'rgba(56, 189, 248, 0.25)';
+		ctx.fillStyle = isDark
+			? (isWindowAligned ? 'rgba(56, 189, 248, 0.55)' : 'rgba(56, 189, 248, 0.3)')
+			: (isWindowAligned ? 'rgba(2, 132, 199, 0.65)' : 'rgba(2, 132, 199, 0.3)');
 		ctx.fillRect(startX, h - 1, spanWidth, 1);
 
 		const n = sparklineChunks.length;
@@ -1129,19 +1501,25 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			const isKey = chunk.type === 'key';
 
 			if (isKey) {
-				ctx.fillStyle = isUnderSlider ? '#ea580c' : isInsideActiveWindow ? '#f97316' : 'rgba(249, 115, 22, 0.45)';
+				ctx.fillStyle = isDark
+					? (isUnderSlider ? '#ea580c' : isInsideActiveWindow ? '#f97316' : 'rgba(249, 115, 22, 0.45)')
+					: (isUnderSlider ? '#c2410c' : isInsideActiveWindow ? '#d9480f' : 'rgba(217, 72, 15, 0.38)');
 			} else {
-				ctx.fillStyle = isUnderSlider ? '#ffffff' : isInsideActiveWindow ? 'rgba(148, 163, 184, 0.65)' : 'rgba(148, 163, 184, 0.35)';
+				ctx.fillStyle = isDark
+					? (isUnderSlider ? '#ffffff' : isInsideActiveWindow ? 'rgba(148, 163, 184, 0.68)' : 'rgba(148, 163, 184, 0.35)')
+					: (isUnderSlider ? '#0f172a' : isInsideActiveWindow ? 'rgba(51, 65, 85, 0.58)' : 'rgba(100, 116, 139, 0.3)');
 			}
 			ctx.fillRect(bx, by, barW, barH);
 
 			if (isUnderSlider) {
-				ctx.strokeStyle = '#ffffff';
+				ctx.strokeStyle = isDark ? '#ffffff' : '#0f172a';
 				ctx.lineWidth = 1.5;
 				ctx.strokeRect(bx - 0.5, by - 0.5, barW + 1, barH + 1);
 			}
 			if (isKey) {
-				ctx.fillStyle = isInsideActiveWindow ? '#38bdf8' : 'rgba(56, 189, 248, 0.45)';
+				ctx.fillStyle = isDark
+					? (isInsideActiveWindow ? '#38bdf8' : 'rgba(56, 189, 248, 0.45)')
+					: (isInsideActiveWindow ? '#0284c7' : 'rgba(2, 132, 199, 0.4)');
 				ctx.fillRect(bx, by - 1.5, barW, 1.5);
 			}
 		}
@@ -1160,7 +1538,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		let sumSsim = 0;
 		let validFrames = 0;
 
-		const sampleW = Math.min(width, 640);
+		const sampleW = Math.min(width, METRIC_PROXY_MAX_WIDTH);
 		const sampleH = Math.max(8, Math.round((sampleW * height) / Math.max(1, width)));
 		const sCanvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(sampleW, sampleH) : document.createElement('canvas');
 		sCanvas.width = sampleW;
@@ -1221,6 +1599,9 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 		// Cancel any in-flight verification/extraction run before freeing shared bitmaps
 		activeRunId++;
+		closeActiveCodecs();
+		abortBlobFetches();
+		revokeNonActiveSceneBlobs(undefined);
 		isRunning = false;
 		if (runBtn) runBtn.disabled = false;
 		const btnLabel = document.getElementById('codec-btn-label');
@@ -1233,15 +1614,16 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 		customVideoUrl = URL.createObjectURL(file);
 		customFileName = file.name;
+		customClipScaleNote = '';
 		selectedScene = 'custom';
 		updateFooterSourceInfo();
-		sceneSegBtns.forEach((b) => b.classList.toggle('active', b.getAttribute('data-scene') === 'custom'));
+		setSegmentedActive(sceneSegBtns, 'data-scene', 'custom');
 
-		sourceBitmaps.forEach((b) => { try { b?.close(); } catch {} });
+		closeBitmaps(sourceBitmaps);
 		sourceBitmaps = [];
 		sourceSceneLoaded = '';
 		sourceStartFrameLoaded = -1;
-		decodedBitmaps.forEach((b) => { try { b?.close(); } catch {} });
+		closeBitmaps(decodedBitmaps);
 		decodedBitmaps = [];
 		decodedSceneLoaded = '';
 		decodedStartFrameLoaded = -1;
@@ -1252,13 +1634,17 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		avgSsim = 0;
 		lastRunSummary = '';
 		lastRunSummaryTitle = '';
+		lastEncFpsHtml = '';
+		lastDecFpsHtml = '';
 		setRunSummary(`Window ${rangeStartFrame + 1}\u2013${rangeStartFrame + TEST_WINDOW_FRAMES}`, 'neutral', 'Active 24-frame benchmark window (Drag bracket to move)');
 		drawGopSparkline();
 
 		if (srcVideo) {
 			srcVideo.classList.remove('hidden');
-			srcVideo.src = customVideoUrl;
-			srcVideo.load();
+			setVideoDirectSrc(customVideoUrl);
+			srcVideo.addEventListener('loadedmetadata', () => {
+				if (selectedScene === 'custom') void probeCodecCapabilities();
+			}, { once: true });
 		}
 		srcCanvas?.classList.add('hidden');
 		if (decCanvas) {
@@ -1306,7 +1692,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		btn.onclick = () => {
 			const mode = (btn.getAttribute('data-view') as 'normal' | 'diff' | 'heatmap') || 'normal';
 			currentViewMode = mode;
-			viewModeBtns.forEach((b) => b.classList.toggle('active', b.getAttribute('data-view') === mode));
+			setSegmentedActive(viewModeBtns, 'data-view', mode);
 			updateLoupePills();
 			syncTimelineUI(currentFrameIdx);
 		};
@@ -1360,6 +1746,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	function closeCodecModal() {
 		if (!codecModal || codecModal.classList.contains('hidden')) return;
 		activeRunId++;
+		closeActiveCodecs();
 		isRunning = false;
 		if (runBtn) runBtn.disabled = false;
 		const labelEl = document.getElementById('codec-btn-label');
@@ -1369,6 +1756,13 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			window.clearTimeout(wheelDecayTimer);
 			wheelDecayTimer = null;
 		}
+		if (suppressClickResetTimer !== null) {
+			window.clearTimeout(suppressClickResetTimer);
+			suppressClickResetTimer = null;
+		}
+		suppressNextClickFromTouch = false;
+		touchStartPos = null;
+		touchDragMoved = false;
 		wheelAccumulator = 0;
 		isScrubbingPlayhead = false;
 		isDraggingRange = false;
@@ -1377,23 +1771,25 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		trackBar?.classList.remove('is-dragging');
 		srcVideo?.pause();
 
-		sourceBitmaps.forEach((b) => { try { b?.close(); } catch {} });
+		closeBitmaps(sourceBitmaps);
 		sourceBitmaps = [];
 		sourceSceneLoaded = '';
 		sourceStartFrameLoaded = -1;
-		decodedBitmaps.forEach((b) => { try { b?.close(); } catch {} });
+		closeBitmaps(decodedBitmaps);
 		decodedBitmaps = [];
 		decodedSceneLoaded = '';
 		decodedStartFrameLoaded = -1;
 		processedStartFrameLoaded = -1;
 
+		if (customFileInput) customFileInput.value = '';
+		customClipScaleNote = '';
 		if (customVideoUrl) {
 			try { URL.revokeObjectURL(customVideoUrl); } catch {}
 			customVideoUrl = null;
 			customFileName = '';
 			if (selectedScene === 'custom') {
 				selectedScene = '1080p';
-				sceneSegBtns.forEach((b) => b.classList.toggle('active', b.getAttribute('data-scene') === '1080p'));
+				setSegmentedActive(sceneSegBtns, 'data-scene', '1080p');
 			}
 		}
 		clearVideoBlobCache();
@@ -1406,9 +1802,11 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		frameQualityMetrics = [];
 		avgPsnr = 0;
 		avgSsim = 0;
+		lastEncFpsHtml = '';
+		lastDecFpsHtml = '';
 		sparklineTooltip?.classList.add('hidden');
 		codecNativeFsActive = false;
-		if (document.fullscreenElement) {
+		if (getFullscreenElement()) {
 			void exitAnyFullscreen();
 		}
 
@@ -1417,6 +1815,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		codecModal.classList.add('hidden');
 		updateMaximizeUi(false);
 		document.documentElement.style.overflow = '';
+		document.body.style.overflow = '';
 		setCapPopoverOpen(false);
 		forceHideLoupe();
 		popModalHistory('codec-modal');
@@ -1425,11 +1824,13 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	function setRangeStartFrame(newStart: number, targetRelFrame?: number) {
 		stopPlayback();
 		rangeStartFrame = Math.max(0, Math.min(MAX_START_FRAME, newStart));
-		if (rangeWindow) {
-			rangeWindow.style.left = `${(rangeStartFrame / TOTAL_CLIP_FRAMES) * 100}%`;
-		}
 		const sFrame = rangeStartFrame + 1;
 		const eFrame = rangeStartFrame + TEST_WINDOW_FRAMES;
+		if (rangeWindow) {
+			rangeWindow.style.left = `${(rangeStartFrame / TOTAL_CLIP_FRAMES) * 100}%`;
+			rangeWindow.setAttribute('aria-valuenow', String(sFrame));
+			rangeWindow.setAttribute('aria-valuetext', `Frames ${sFrame} to ${eFrame}`);
+		}
 
 		const nextRel = targetRelFrame !== undefined ? targetRelFrame : currentFrameIdx;
 		const targetFrame = Number.isNaN(nextRel) ? 0 : Math.max(0, Math.min(TEST_WINDOW_FRAMES - 1, nextRel));
@@ -1459,13 +1860,16 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		if (frameReadout) {
 			frameReadout.textContent = `Frame ${currentFrameIdx + 1} / ${TEST_WINDOW_FRAMES}`;
 			frameReadout.title = curQ
-				? `Frame ${currentFrameIdx + 1}: ${curQ.psnr.toFixed(1)} dB PSNR · ${curQ.ssim.toFixed(3)} SSIM`
+				? `Frame ${currentFrameIdx + 1}: ${curQ.psnr.toFixed(1)} dB PSNR · ${curQ.ssim.toFixed(3)} SSIM (${METRIC_PROXY_MAX_WIDTH} px proxy)`
 				: '';
 		}
 
 		if (isPendingRange) {
 			if (metricEncFps) metricEncFps.innerHTML = '-- <span class="webgpu-tile-sub">FPS (Pending)</span>';
 			if (metricDecFps) metricDecFps.innerHTML = '-- <span class="webgpu-tile-sub">FPS (Pending)</span>';
+		} else {
+			if (metricEncFps && lastEncFpsHtml) metricEncFps.innerHTML = lastEncFpsHtml;
+			if (metricDecFps && lastDecFpsHtml) metricDecFps.innerHTML = lastDecFpsHtml;
 		}
 
 		if (metricQuality) {
@@ -1479,7 +1883,11 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			}
 		}
 
-		if (playhead) playhead.style.left = `${(globalFrame / TOTAL_CLIP_FRAMES) * 100}%`;
+		if (playhead) {
+			playhead.style.left = `${(globalFrame / TOTAL_CLIP_FRAMES) * 100}%`;
+			playhead.setAttribute('aria-valuenow', String(currentFrameIdx + 1));
+			playhead.setAttribute('aria-valuetext', `Frame ${currentFrameIdx + 1} of ${TEST_WINDOW_FRAMES}`);
+		}
 		drawGopSparkline();
 
 		const cachedSrcIdx =
@@ -1566,6 +1974,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		const myPlaybackToken = ++playbackToken;
 		iconPlay?.classList.add('hidden');
 		iconPause?.classList.remove('hidden');
+		playBtn?.setAttribute('aria-pressed', 'true');
+		playBtn?.setAttribute('aria-label', 'Pause');
 
 		const isCanvasReady =
 			selectedScene === 'smpte' ||
@@ -1651,6 +2061,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		if (srcVideo && !srcVideo.paused) srcVideo.pause();
 		iconPlay?.classList.remove('hidden');
 		iconPause?.classList.add('hidden');
+		playBtn?.setAttribute('aria-pressed', 'false');
+		playBtn?.setAttribute('aria-label', 'Play / Pause');
 	}
 
 	function togglePlayback() {
@@ -1696,6 +2108,19 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			try { playhead.setPointerCapture(e.pointerId); } catch {}
 			seekToFrame(getFrameFromClientX(e.clientX).relFrame);
 		});
+		playhead.addEventListener('keydown', (e: KeyboardEvent) => {
+			let nextFrame: number | null = null;
+			if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') nextFrame = currentFrameIdx - 1;
+			else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') nextFrame = currentFrameIdx + 1;
+			else if (e.key === 'Home') nextFrame = 0;
+			else if (e.key === 'End') nextFrame = TEST_WINDOW_FRAMES - 1;
+			if (nextFrame !== null) {
+				e.preventDefault();
+				e.stopPropagation();
+				stopPlayback();
+				seekToFrame(nextFrame);
+			}
+		});
 	}
 
 	if (rangeWindow && trackBar) {
@@ -1711,6 +2136,19 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			rangeWindow.classList.add('is-dragging');
 			activeDragTarget = rangeWindow;
 			try { rangeWindow.setPointerCapture(e.pointerId); } catch {}
+		});
+		rangeWindow.addEventListener('keydown', (e: KeyboardEvent) => {
+			let nextStart: number | null = null;
+			const step = e.shiftKey ? 6 : 1;
+			if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') nextStart = rangeStartFrame - step;
+			else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') nextStart = rangeStartFrame + step;
+			else if (e.key === 'Home') nextStart = 0;
+			else if (e.key === 'End') nextStart = MAX_START_FRAME;
+			if (nextStart !== null) {
+				e.preventDefault();
+				e.stopPropagation();
+				setRangeStartFrame(nextStart);
+			}
 		});
 
 		trackBar.addEventListener('pointerdown', (e) => {
@@ -1774,7 +2212,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			if (isFirefox) {
 				setStatusBanner('warn', '⚠️ <strong>WebCodecs API</strong> is disabled by default in Firefox. Use Chrome or Edge.', true);
 			} else if (isSafari) {
-				setStatusBanner('warn', '⚠️ <strong>WebCodecs API</strong> is limited in Safari. Recommended: Chrome or Edge for full ASIC testing.', true);
+				setStatusBanner('warn', '⚠️ <strong>WebCodecs API</strong> is limited in Safari. Recommended: Chrome or Edge for full testing.', true);
 			} else {
 				setStatusBanner('warn', '⚠️ <strong>WebCodecs API</strong> not available in this browser. Use Chrome or Edge.', true);
 			}
@@ -1786,8 +2224,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			const cap = codecCapabilities[selectedCodec];
 			const needsEnc = selectedPipeline !== 'decode';
 			const needsDec = selectedPipeline !== 'encode';
-			const canEnc = !!cap && (selectedMode === 'prefer-hardware' ? cap.encHw : cap.encHw || cap.encSw);
-			const canDec = !!cap && (selectedMode === 'prefer-hardware' ? cap.decHw : cap.decHw || cap.decSw);
+			const canEnc = !!cap && (selectedMode === 'prefer-hardware' ? cap.encSupported : cap.encSupported || cap.encSw);
+			const canDec = !!cap && (selectedMode === 'prefer-hardware' ? cap.decSupported : cap.decSupported || cap.decSw);
 			if ((needsEnc && !canEnc) || (needsDec && !canDec)) {
 				setStatusBanner('warn', `⚠️ <strong>${selectedCodec.toUpperCase()}</strong> is not supported for this pipeline in this Safari environment. Select <strong>H.264</strong> or <strong>HEVC</strong>.`, true);
 				if (runBtn) runBtn.disabled = true;
@@ -1795,10 +2233,15 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			}
 		}
 
-		if (selectedCodec === 'hevc' && selectedMode === 'prefer-software') {
-			setStatusBanner('warn', '⚠️ <strong>HEVC Software CPU</strong> is unsupported in browser; select <strong>Hardware ASIC</strong>.', true);
-			if (runBtn) runBtn.disabled = true;
-			return;
+		if (selectedCodec === 'hevc' && selectedMode === 'prefer-software' && capabilityProbed) {
+			const hevcCap = codecCapabilities.hevc;
+			const needsEnc = selectedPipeline !== 'decode';
+			const needsDec = selectedPipeline !== 'encode';
+			if ((needsEnc && !hevcCap.encSw) || (needsDec && !hevcCap.decSw)) {
+				setStatusBanner('warn', '⚠️ <strong>HEVC Software CPU</strong> is not supported in this browser for the selected pipeline. Switch to <strong>Hardware</strong>.', true);
+				if (runBtn) runBtn.disabled = true;
+				return;
+			}
 		}
 
 		if (runBtn) runBtn.disabled = false;
@@ -1807,24 +2250,40 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		if (capabilityProbed) {
 			const cap = codecCapabilities[selectedCodec];
 			if (cap) {
-				if (selectedPipeline !== 'decode' && selectedMode === 'prefer-hardware' && !cap.encHw) {
-					setStatusBanner('warn', `⚠️ <strong>${codecName} HW Encode</strong> not detected on this GPU. Switch to <strong>Decode</strong> or <strong>Software</strong>.`, true);
-					return;
+				if (selectedPipeline !== 'decode' && selectedMode === 'prefer-hardware') {
+					if (!cap.encSupported) {
+						setStatusBanner('warn', `⚠️ <strong>${codecName} HW-preferred Encode</strong> unsupported at this profile. Switch to <strong>Decode</strong> or <strong>Software</strong>.`, true);
+						return;
+					}
+					if (cap.encHw === 'sw') {
+						setStatusBanner('warn', `⚠️ <strong>${codecName} Encode</strong>: MediaCapabilities reports no power-efficient HW path (likely software fallback).`, true);
+						return;
+					}
 				}
-				if (selectedPipeline !== 'encode' && selectedMode === 'prefer-hardware' && !cap.decHw) {
-					setStatusBanner('warn', `⚠️ <strong>${codecName} HW Decode</strong> not detected on this GPU. Switch Engine to <strong>Software</strong>.`, true);
-					return;
+				if (selectedPipeline !== 'encode' && selectedMode === 'prefer-hardware') {
+					if (!cap.decSupported) {
+						setStatusBanner('warn', `⚠️ <strong>${codecName} HW-preferred Decode</strong> unsupported at this profile. Switch Engine to <strong>Software</strong>.`, true);
+						return;
+					}
+					if (cap.decHw === 'sw') {
+						setStatusBanner('warn', `⚠️ <strong>${codecName} Decode</strong>: MediaCapabilities reports no power-efficient HW path (likely software fallback).`, true);
+						return;
+					}
 				}
 			}
 		}
 
+		if (customClipScaleNote && selectedScene === 'custom') {
+			setStatusBanner('warn', customClipScaleNote);
+			return;
+		}
 		setStatusBanner('hidden', '');
 	}
 
 	function setPipeline(mode: 'loopback' | 'encode' | 'decode') {
 		stopPlayback();
 		selectedPipeline = mode;
-		pipelineSegBtns.forEach((b) => b.classList.toggle('active', b.getAttribute('data-pipeline') === mode));
+		setSegmentedActive(pipelineSegBtns, 'data-pipeline', mode);
 		if (decPlaceholder && !decCanvas?.getAttribute('data-has-frame')) {
 			decPlaceholder.style.display = 'flex';
 			decPlaceholder.innerHTML = '<span>Awaiting verification run... Click &ldquo;Start&rdquo; to test.</span>';
@@ -1854,15 +2313,20 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 	function setScene(scene: '4k' | '1080p' | 'smpte' | 'custom') {
 		stopPlayback();
-		selectedScene = scene;
-		updateFooterSourceInfo();
-		sceneSegBtns.forEach((b) => b.classList.toggle('active', b.getAttribute('data-scene') === scene));
+		const activeBlobKey = scene === '4k' || scene === '1080p' ? scene : undefined;
+		abortBlobFetches(activeBlobKey);
+		revokeNonActiveSceneBlobs(activeBlobKey);
 
-		sourceBitmaps.forEach((b) => { try { b?.close(); } catch {} });
+		selectedScene = scene;
+		if (scene !== 'custom') customClipScaleNote = '';
+		updateFooterSourceInfo();
+		setSegmentedActive(sceneSegBtns, 'data-scene', scene);
+
+		closeBitmaps(sourceBitmaps);
 		sourceBitmaps = [];
 		sourceSceneLoaded = '';
 		sourceStartFrameLoaded = -1;
-		decodedBitmaps.forEach((b) => { try { b?.close(); } catch {} });
+		closeBitmaps(decodedBitmaps);
 		decodedBitmaps = [];
 		decodedSceneLoaded = '';
 		decodedStartFrameLoaded = -1;
@@ -1873,6 +2337,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		avgSsim = 0;
 		lastRunSummary = '';
 		lastRunSummaryTitle = '';
+		lastEncFpsHtml = '';
+		lastDecFpsHtml = '';
 		setRunSummary(`Window ${rangeStartFrame + 1}\u2013${rangeStartFrame + TEST_WINDOW_FRAMES}`, 'neutral', 'Active 24-frame benchmark window (Drag bracket to move)');
 		drawGopSparkline();
 		if (metricQuality) metricQuality.innerHTML = '-- <span class="webgpu-tile-sub">dB</span>';
@@ -1893,9 +2359,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			metricRatio.title = '';
 		}
 
-		const isMobileDevice = isMobileOrTabletDevice();
-		const targetW = isMobileDevice && scene === '4k' ? 1920 : scene === '4k' ? 3840 : 1920;
-		const targetH = isMobileDevice && scene === '4k' ? 1080 : scene === '4k' ? 2160 : 1080;
+		const { width: targetW, height: targetH } = getProbeDimensions();
 		if (decCanvas) {
 			decCanvas.width = targetW;
 			decCanvas.height = targetH;
@@ -1921,8 +2385,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			srcCanvas?.classList.add('hidden');
 			if (srcVideo && customVideoUrl) {
 				srcVideo.classList.remove('hidden');
-				srcVideo.src = customVideoUrl;
-				srcVideo.load();
+				if (srcVideo.src !== customVideoUrl) setVideoDirectSrc(customVideoUrl);
 				if (srcVideo.readyState >= 1) srcVideo.currentTime = (rangeStartFrame + 0.5) / 24;
 			}
 			syncTimelineUI(0);
@@ -1935,6 +2398,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			}
 			syncTimelineUI(0);
 		}
+		void probeCodecCapabilities();
 		updateStatusHint();
 	}
 
@@ -1942,14 +2406,14 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		options.onBeforeOpen?.();
 		if (srcVideo) {
 			srcVideo.preload = 'auto';
-			if (srcVideo.readyState === 0) srcVideo.load();
 		}
 		if (defaultPipeline) setPipeline(defaultPipeline);
 		codecModal?.classList.remove('hidden');
 		openModalFocus(codecModal, runBtn || codecCloseBtn);
 		document.documentElement.style.overflow = 'hidden';
+		document.body.style.overflow = 'hidden';
+		syncSparklineSize();
 		setScene(selectedScene);
-		probeCodecCapabilities();
 		updateStatusHint();
 		updateLoupePills();
 		pushModalHistory('codec-modal', closeCodecModal, () => {
@@ -1957,7 +2421,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				setCapPopoverOpen(false);
 				return true;
 			}
-			if (document.fullscreenElement) {
+			if (getFullscreenElement()) {
 				void exitAnyFullscreen();
 				return true;
 			}
@@ -1988,9 +2452,9 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	codecSegBtns.forEach((btn) => {
 		btn.onclick = () => {
 			if (isRunning) return;
-			codecSegBtns.forEach((b) => b.classList.remove('active'));
-			btn.classList.add('active');
-			selectedCodec = (btn.getAttribute('data-codec') as 'avc' | 'vp9' | 'av1' | 'hevc') || 'avc';
+			const c = (btn.getAttribute('data-codec') as 'avc' | 'vp9' | 'av1' | 'hevc') || 'avc';
+			selectedCodec = c;
+			setSegmentedActive(codecSegBtns, 'data-codec', c);
 			updateStatusHint();
 		};
 	});
@@ -1998,9 +2462,9 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	engineSegBtns.forEach((btn) => {
 		btn.onclick = () => {
 			if (isRunning) return;
-			engineSegBtns.forEach((b) => b.classList.remove('active'));
-			btn.classList.add('active');
-			selectedMode = (btn.getAttribute('data-mode') as 'prefer-hardware' | 'prefer-software') || 'prefer-hardware';
+			const m = (btn.getAttribute('data-mode') as 'prefer-hardware' | 'prefer-software') || 'prefer-hardware';
+			selectedMode = m;
+			setSegmentedActive(engineSegBtns, 'data-mode', m);
 			updateStatusHint();
 			updateLoupePills();
 		};
@@ -2009,9 +2473,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	qualitySegBtns.forEach((btn) => {
 		btn.onclick = () => {
 			if (isRunning) return;
-			qualitySegBtns.forEach((b) => b.classList.remove('active'));
-			btn.classList.add('active');
-			selectedQuality = (btn.getAttribute('data-quality') as 'high' | 'med' | 'low') || 'med';
+			const q = (btn.getAttribute('data-quality') as 'high' | 'med' | 'low') || 'med';
+			selectedQuality = q;
+			setSegmentedActive(qualitySegBtns, 'data-quality', q);
+			void probeCodecCapabilities();
 			updateStatusHint();
 		};
 	});
@@ -2045,18 +2510,22 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		bitrateMode: 'variable' | 'constant',
 		hwMode: 'prefer-hardware' | 'prefer-software',
 		frames: ImageBitmap[],
+		scene: '4k' | '1080p' | 'smpte' | 'custom',
+		startFrame: number,
 		runId: number
 	) {
 		const encodedChunks: EncodedVideoChunk[] = [];
+		const localSparklineChunks: Array<{ type: 'key' | 'delta'; size: number; timestamp: number }> = [];
 		let decoderConfig: VideoDecoderConfig | null = null;
 		let totalChunkBytes = 0;
 		let encError: Error | null = null;
 
 		const encoder = new VideoEncoder({
 			output: (chunk, metadata) => {
+				if (runId !== activeRunId) return;
 				totalChunkBytes += chunk.byteLength;
 				encodedChunks.push(chunk);
-				sparklineChunks.push({
+				localSparklineChunks.push({
 					type: chunk.type,
 					size: chunk.byteLength,
 					timestamp: chunk.timestamp,
@@ -2069,6 +2538,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				encError = err instanceof Error ? err : new Error(String(err));
 			},
 		});
+		activeEncoder = encoder;
 
 		let encDuration = 1;
 		try {
@@ -2083,20 +2553,34 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				hardwareAcceleration: hwMode,
 			});
 
+			const waitForQueue = async () => {
+				const waitStart = performance.now();
+				while (
+					encoder.encodeQueueSize >= 6 &&
+					encoder.state === 'configured' &&
+					!encError &&
+					runId === activeRunId
+				) {
+					if (performance.now() - waitStart > QUEUE_STALL_TIMEOUT_MS) {
+						encError = new Error('Encoder queue stalled waiting for frame output');
+						break;
+					}
+					await new Promise((r) => setTimeout(r, 2));
+				}
+			};
+
 			const encStartTime = performance.now();
-			if (selectedScene === 'smpte') {
+			if (scene === 'smpte') {
 				const offCanvas =
 					typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : document.createElement('canvas');
 				offCanvas.width = width;
 				offCanvas.height = height;
 				const offCtx = offCanvas.getContext('2d')!;
 				for (let i = 0; i < totalFrames; i++) {
-					if (encError || runId !== activeRunId) break;
-					while (encoder.encodeQueueSize >= 6 && !encError && runId === activeRunId) {
-						await new Promise((r) => setTimeout(r, 2));
-					}
-					if (encError || runId !== activeRunId) break;
-					drawSmpteScene(offCtx, width, height, rangeStartFrame + i, 60);
+					if (encError || runId !== activeRunId || encoder.state !== 'configured') break;
+					await waitForQueue();
+					if (encError || runId !== activeRunId || encoder.state !== 'configured') break;
+					drawSmpteScene(offCtx, width, height, startFrame + i, 60);
 					const frame = new VideoFrame(offCanvas, {
 						timestamp: i * frameIntervalUs,
 						duration: frameIntervalUs,
@@ -2109,11 +2593,9 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				}
 			} else {
 				for (let i = 0; i < totalFrames; i++) {
-					if (encError || runId !== activeRunId) break;
-					while (encoder.encodeQueueSize >= 6 && !encError && runId === activeRunId) {
-						await new Promise((r) => setTimeout(r, 2));
-					}
-					if (encError || runId !== activeRunId) break;
+					if (encError || runId !== activeRunId || encoder.state !== 'configured') break;
+					await waitForQueue();
+					if (encError || runId !== activeRunId || encoder.state !== 'configured') break;
 					const frame = new VideoFrame(frames[i], {
 						timestamp: i * frameIntervalUs,
 						duration: frameIntervalUs,
@@ -2126,18 +2608,20 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				}
 			}
 
-			if (runId === activeRunId && !encError) {
+			if (runId === activeRunId && !encError && encoder.state === 'configured') {
 				await encoder.flush();
 			}
 			const encEndTime = performance.now();
 			encDuration = Math.max(1, encEndTime - encStartTime);
 		} finally {
-			try { encoder.close(); } catch {}
+			if (activeEncoder === encoder) activeEncoder = null;
+			try { if (encoder.state !== 'closed') encoder.close(); } catch {}
 		}
-		if (encError) throw encError;
+		if (encError && runId === activeRunId) throw encError;
 
 		return {
 			encodedChunks,
+			sparklineChunks: localSparklineChunks,
 			decoderConfig,
 			totalChunkBytes,
 			encDuration,
@@ -2154,9 +2638,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		encodedChunks: EncodedVideoChunk[],
 		decoderConfig: VideoDecoderConfig | null,
 		runId: number
-	) {
-		decodedBitmaps.forEach((b) => { try { b?.close(); } catch {} });
-		decodedBitmaps = new Array(totalFrames);
+	): Promise<{ decDuration: number; decodedBitmaps: ImageBitmap[] }> {
+		const localDecoded: ImageBitmap[] = new Array(totalFrames);
 
 		const decOffCanvas =
 			typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : document.createElement('canvas');
@@ -2168,21 +2651,34 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 		const decoder = new VideoDecoder({
 			output: (videoFrame) => {
+				if (runId !== activeRunId) {
+					try { videoFrame.close(); } catch {}
+					return;
+				}
 				const fIdx = Math.min(totalFrames - 1, Math.max(0, Math.round(videoFrame.timestamp / frameIntervalUs)));
 				if ('transferToImageBitmap' in decOffCanvas && decOffCtx) {
 					try {
 						decOffCtx.drawImage(videoFrame, 0, 0, width, height);
-						decodedBitmaps[fIdx]?.close();
-						decodedBitmaps[fIdx] = (decOffCanvas as any).transferToImageBitmap();
+						const bmp = (decOffCanvas as any).transferToImageBitmap() as ImageBitmap;
+						if (runId !== activeRunId) {
+							try { bmp.close(); } catch {}
+							return;
+						}
+						try { localDecoded[fIdx]?.close(); } catch {}
+						localDecoded[fIdx] = bmp;
 					} finally {
-						videoFrame.close();
+						try { videoFrame.close(); } catch {}
 					}
 				} else {
 					// Keep VideoFrame owned by async createImageBitmap to avoid shared-canvas overwrite race on Safari
 					const p = createImageBitmap(videoFrame, { resizeWidth: width, resizeHeight: height })
 						.then((bmp) => {
-							decodedBitmaps[fIdx]?.close();
-							decodedBitmaps[fIdx] = bmp;
+							if (runId !== activeRunId) {
+								try { bmp.close(); } catch {}
+								return;
+							}
+							try { localDecoded[fIdx]?.close(); } catch {}
+							localDecoded[fIdx] = bmp;
 						})
 						.catch(() => {})
 						.finally(() => {
@@ -2195,6 +2691,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				decError = err instanceof Error ? err : new Error(String(err));
 			},
 		});
+		activeDecoder = decoder;
 
 		const decConfig: VideoDecoderConfig = decoderConfig
 			? { ...decoderConfig, hardwareAcceleration: hwMode }
@@ -2203,36 +2700,69 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		let decDuration = 1;
 		try {
 			decoder.configure(decConfig);
-			const decStartTime = performance.now();
-			for (const chunk of encodedChunks) {
-				if (decError || runId !== activeRunId) break;
-				while (decoder.decodeQueueSize >= 6 && !decError && runId === activeRunId) {
+			const waitForQueue = async () => {
+				const waitStart = performance.now();
+				while (
+					decoder.decodeQueueSize >= 6 &&
+					decoder.state === 'configured' &&
+					!decError &&
+					runId === activeRunId
+				) {
+					if (performance.now() - waitStart > QUEUE_STALL_TIMEOUT_MS) {
+						decError = new Error('Decoder queue stalled waiting for frame output');
+						break;
+					}
 					await new Promise((r) => setTimeout(r, 2));
 				}
-				if (decError || runId !== activeRunId) break;
+			};
+
+			const decStartTime = performance.now();
+			for (const chunk of encodedChunks) {
+				if (decError || runId !== activeRunId || decoder.state !== 'configured') break;
+				await waitForQueue();
+				if (decError || runId !== activeRunId || decoder.state !== 'configured') break;
 				decoder.decode(chunk);
 			}
-			if (runId === activeRunId && !decError) {
+			if (runId === activeRunId && !decError && decoder.state === 'configured') {
 				await decoder.flush();
 			}
 			if (decBmpPromises.length > 0) await Promise.all(decBmpPromises);
 			const decEndTime = performance.now();
 			decDuration = Math.max(1, decEndTime - decStartTime);
 		} finally {
-			try { decoder.close(); } catch {}
+			if (activeDecoder === decoder) activeDecoder = null;
+			try { if (decoder.state !== 'closed') decoder.close(); } catch {}
 		}
-		if (decError) throw decError;
+
+		if (runId !== activeRunId) {
+			closeBitmaps(localDecoded);
+			return { decDuration: 0, decodedBitmaps: [] };
+		}
+		if (decError) {
+			closeBitmaps(localDecoded);
+			throw decError;
+		}
 
 		// Safely duplicate missing trailing/B-frame gaps via fresh ImageBitmap clone so close() never double-frees
 		for (let i = 0; i < totalFrames; i++) {
-			if (!decodedBitmaps[i] && i > 0 && decodedBitmaps[i - 1]) {
+			if (runId !== activeRunId) {
+				closeBitmaps(localDecoded);
+				return { decDuration: 0, decodedBitmaps: [] };
+			}
+			if (!localDecoded[i] && i > 0 && localDecoded[i - 1]) {
 				try {
-					decodedBitmaps[i] = await createImageBitmap(decodedBitmaps[i - 1]);
+					const clone = await createImageBitmap(localDecoded[i - 1]);
+					if (runId !== activeRunId) {
+						try { clone.close(); } catch {}
+						closeBitmaps(localDecoded);
+						return { decDuration: 0, decodedBitmaps: [] };
+					}
+					localDecoded[i] = clone;
 				} catch {}
 			}
 		}
 
-		return decDuration;
+		return { decDuration, decodedBitmaps: localDecoded };
 	}
 
 	async function runVerification() {
@@ -2249,26 +2779,37 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		const btnLabel = document.getElementById('codec-btn-label');
 		if (btnLabel) btnLabel.textContent = 'Testing...';
 
-		decodedBitmaps.forEach((b) => { try { b?.close(); } catch {} });
+		closeBitmaps(decodedBitmaps);
 		decodedBitmaps = [];
 		decodedStartFrameLoaded = -1;
 		decodedSceneLoaded = '';
+		lastEncFpsHtml = '';
+		lastDecFpsHtml = '';
 		decCanvas?.removeAttribute('data-has-frame');
+
+		const runScene = selectedScene;
+		const runStartFrame = rangeStartFrame;
 
 		try {
 			const isMobileDevice = isMobileOrTabletDevice();
 			let width = 1920;
 			let height = 1080;
+			customClipScaleNote = '';
 
-			if (selectedScene === 'custom' && srcVideo) {
+			if (runScene === 'custom' && srcVideo) {
 				await ensureVideoReady();
+				if (runId !== activeRunId) return;
 				const rawW = srcVideo.videoWidth || 1920;
 				const rawH = srcVideo.videoHeight || 1080;
-				const capW = isMobileDevice ? Math.min(rawW, 1920) : rawW;
-				const capH = Math.round((capW * rawH) / Math.max(1, rawW));
-				width = Math.max(2, capW & ~1);
-				height = Math.max(2, capH & ~1);
-			} else if (selectedScene === '4k') {
+				const maxW = isMobileDevice ? 1920 : 3840;
+				const maxH = isMobileDevice ? 1080 : 2160;
+				const scale = Math.min(1, maxW / Math.max(1, rawW), maxH / Math.max(1, rawH));
+				width = Math.max(2, Math.round(rawW * scale) & ~1);
+				height = Math.max(2, Math.round(rawH * scale) & ~1);
+				if (scale < 1) {
+					customClipScaleNote = `Scaled ${rawW}×${rawH} clip to ${width}×${height} (${isMobileDevice ? 'mobile' : '4K UHD'} cap).`;
+				}
+			} else if (runScene === '4k') {
 				width = isMobileDevice ? 1920 : 3840;
 				height = isMobileDevice ? 1080 : 2160;
 			}
@@ -2291,18 +2832,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 					: ['hvc1.1.6.L120.B0', 'hev1.1.6.L120.B0', 'hvc1.1.6.L93.B0', 'hev1.1.6.L93.B0'];
 			}
 
-			let bitrate = isHighRes ? 20_000_000 : 5_000_000;
-			let latencyMode: 'quality' | 'realtime' = 'quality';
-			let bitrateMode: 'variable' | 'constant' = 'variable';
-			if (selectedQuality === 'low') {
-				bitrate = isHighRes ? 3_500_000 : 750_000;
-				latencyMode = 'realtime';
-				bitrateMode = 'constant';
-			} else if (selectedQuality === 'high') {
-				bitrate = isHighRes ? 50_000_000 : 18_000_000;
-				latencyMode = 'quality';
-				bitrateMode = 'variable';
-			}
+			const { bitrate, latencyMode, bitrateMode } = getQualityProfile(isHighRes);
 
 			if (!decCanvas) throw new Error('Decoded canvas not found');
 			decCanvas.width = width;
@@ -2325,6 +2855,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 							bitrateMode,
 							hardwareAcceleration: selectedMode,
 						});
+						if (runId !== activeRunId) return;
 						if (res?.supported) {
 							chosenCodec = c;
 							encSupported = true;
@@ -2334,11 +2865,11 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				}
 				if (!encSupported) {
 					if (selectedCodec === 'hevc' && selectedMode === 'prefer-software') {
-						throw new Error('HEVC Software Fallback is not supported by Chromium due to MPEG licensing (requires Hardware ASIC)');
+						throw new Error('HEVC software fallback is not supported in this browser for the requested profile (try Hardware).');
 					}
 					const codecLabel = selectedCodec === 'avc' ? 'H.264' : selectedCodec.toUpperCase();
 					if (selectedMode === 'prefer-hardware') {
-						throw new Error(`${codecLabel} HW Encode is not available on this GPU. Switch to "Decode" or "Software".`);
+						throw new Error(`${codecLabel} HW-preferred Encode is not available on this GPU. Switch to "Decode" or "Software".`);
 					}
 					throw new Error(`${codecLabel} Encoder not supported with Software Fallback`);
 				}
@@ -2354,6 +2885,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 							codedHeight: height,
 							hardwareAcceleration: selectedMode,
 						});
+						if (runId !== activeRunId) return;
 						if (res?.supported) {
 							chosenCodec = c;
 							decSupported = true;
@@ -2362,7 +2894,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 					} catch {}
 				}
 				if (!decSupported) {
-					throw new Error(`${selectedCodec.toUpperCase()} Decoder not supported with ${selectedMode === 'prefer-hardware' ? 'Hardware Acceleration' : 'Software Fallback'}`);
+					throw new Error(`${selectedCodec.toUpperCase()} Decoder not supported with ${selectedMode === 'prefer-hardware' ? 'Preferred HW' : 'Software Fallback'}`);
 				}
 
 				// In decode-only mode, verify encoder can actually generate the bitstream (falling back to SW prep if HW encode unavailable)
@@ -2380,6 +2912,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 								bitrateMode,
 								hardwareAcceleration: 'prefer-hardware',
 							});
+							if (runId !== activeRunId) return;
 							canPrepHw = !!res?.supported;
 						} catch {}
 					}
@@ -2395,6 +2928,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 							bitrateMode,
 							hardwareAcceleration: 'prefer-software',
 						}).catch(() => null);
+						if (runId !== activeRunId) return;
 						if (!swRes?.supported) {
 							throw new Error(`Browser cannot synthesize ${selectedCodec.toUpperCase()} bitstream locally for Decode test.`);
 						}
@@ -2402,9 +2936,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				}
 			}
 
-			setStatusBanner('hidden', '');
-			setRunSummary(`Extracting ${selectedScene.toUpperCase()}…`, 'neutral', `Extracting ${selectedScene.toUpperCase()} reference frames...`);
-			const frames = await ensureSourceFrames(isHighRes, width, height, runId);
+			if (customClipScaleNote) setStatusBanner('warn', customClipScaleNote);
+			else setStatusBanner('hidden', '');
+			setRunSummary(`Extracting ${runScene.toUpperCase()}…`, 'neutral', `Extracting ${runScene.toUpperCase()} reference frames...`);
+			const frames = await ensureSourceFrames(isHighRes, width, height, runId, runScene, runStartFrame);
 			if (!isRunning || runId !== activeRunId) return;
 
 			srcVideo?.classList.add('hidden');
@@ -2414,18 +2949,14 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				srcCanvas.height = height;
 				const ctx = srcCanvas.getContext('2d');
 				if (ctx) {
-					if (selectedScene === 'smpte') drawSmpteScene(ctx, width, height, rangeStartFrame, 60);
+					if (runScene === 'smpte') drawSmpteScene(ctx, width, height, runStartFrame, 60);
 					else if (frames[0]) ctx.drawImage(frames[0], 0, 0, width, height);
 				}
 			}
 
-			sparklineChunks = [];
 			const pipeVerb = selectedPipeline === 'encode' ? 'encoder' : selectedPipeline === 'decode' ? 'decoder' : 'encode & decode';
-			setRunSummary(`Benchmarking ${selectedCodec.toUpperCase()}…`, 'neutral', `Benchmarking ${selectedCodec.toUpperCase()} ${selectedMode === 'prefer-hardware' ? 'hardware ASIC' : 'software CPU'} ${pipeVerb}...`);
+			setRunSummary(`Benchmarking ${selectedCodec.toUpperCase()}…`, 'neutral', `Benchmarking ${selectedCodec.toUpperCase()} ${selectedMode === 'prefer-hardware' ? 'preferred HW' : 'software CPU'} ${pipeVerb}...`);
 			if (selectedPipeline !== 'encode' && decPlaceholder) decPlaceholder.style.display = 'none';
-
-			const runScene = selectedScene;
-			const runStartFrame = rangeStartFrame;
 
 			const encResult = await encodeFrames(
 				width,
@@ -2439,13 +2970,16 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				bitrateMode,
 				selectedPipeline === 'decode' ? encPrepMode : selectedMode,
 				frames,
+				runScene,
+				runStartFrame,
 				runId
 			);
 			if (runId !== activeRunId) return;
 
 			let decDuration = 0;
+			let nextDecodedBitmaps: ImageBitmap[] = [];
 			if (selectedPipeline !== 'encode') {
-				decDuration = await decodeChunks(
+				const decResult = await decodeChunks(
 					width,
 					height,
 					totalFrames,
@@ -2456,13 +2990,21 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 					encResult.decoderConfig,
 					runId
 				);
-				if (runId !== activeRunId) return;
+				if (runId !== activeRunId) {
+					closeBitmaps(decResult.decodedBitmaps);
+					return;
+				}
+				decDuration = decResult.decDuration;
+				nextDecodedBitmaps = decResult.decodedBitmaps;
+				decodedBitmaps = nextDecodedBitmaps;
 				decCanvas.setAttribute('data-has-frame', 'true');
 				if (decPlaceholder) decPlaceholder.style.display = 'none';
 			} else if (decPlaceholder) {
 				decPlaceholder.style.display = 'flex';
 				decPlaceholder.innerHTML = '<span>Encoding benchmark complete. Select &ldquo;Both&rdquo; or &ldquo;Decode&rdquo; to view reconstructed frames.</span>';
 			}
+
+			sparklineChunks = encResult.sparklineChunks;
 
 			const encFps = Math.round(totalFrames / (encResult.encDuration / 1000));
 			const encLatency = (encResult.encDuration / totalFrames).toFixed(1);
@@ -2476,20 +3018,19 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			const bitrateMbps = ((encResult.totalChunkBytes * 8) / ((totalFrames / fps) * 1_000_000)).toFixed(1);
 			const rawMb = Math.round(rawBytes / (1024 * 1024));
 			const ratioX = Math.round(rawBytes / Math.max(1, encResult.totalChunkBytes));
-			const engineTag = selectedMode === 'prefer-hardware' ? 'ASIC' : 'CPU';
+			const engineTag = selectedMode === 'prefer-hardware' ? 'HW (req)' : 'CPU';
 
-			if (metricEncFps) {
-				metricEncFps.innerHTML =
-					selectedPipeline === 'decode'
-						? `Bypassed <span class="webgpu-tile-sub">(${encPrepMode === 'prefer-hardware' ? 'HW Prep' : 'SW Prep'})</span>`
-						: `${encFps.toLocaleString()} <span class="webgpu-tile-sub">FPS (${encLatency} ms · ${engineTag})</span>`;
-			}
-			if (metricDecFps) {
-				metricDecFps.innerHTML =
-					selectedPipeline === 'encode'
-						? 'Bypassed <span class="webgpu-tile-sub">(Encode Only)</span>'
-						: `${decFps.toLocaleString()} <span class="webgpu-tile-sub">FPS (${decLatency} ms · ${engineTag})</span>`;
-			}
+			lastEncFpsHtml =
+				selectedPipeline === 'decode'
+					? `Bypassed <span class="webgpu-tile-sub">(${encPrepMode === 'prefer-hardware' ? 'HW Prep' : 'SW Prep'})</span>`
+					: `${encFps.toLocaleString()} <span class="webgpu-tile-sub">FPS (${encLatency} ms · ${engineTag})</span>`;
+			lastDecFpsHtml =
+				selectedPipeline === 'encode'
+					? 'Bypassed <span class="webgpu-tile-sub">(Encode Only)</span>'
+					: `${decFps.toLocaleString()} <span class="webgpu-tile-sub">FPS (${decLatency} ms · ${engineTag})</span>`;
+
+			if (metricEncFps) metricEncFps.innerHTML = lastEncFpsHtml;
+			if (metricDecFps) metricDecFps.innerHTML = lastDecFpsHtml;
 			if (selectedPipeline === 'encode' && metricQuality) {
 				metricQuality.innerHTML = 'Bypassed <span class="webgpu-tile-sub">(Encode Only)</span>';
 			}
@@ -2497,7 +3038,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				const inSize = getInputFileSize();
 				metricRatio.innerHTML = `${inSize} &rarr; ${displaySize}`;
 				metricRatio.title =
-					selectedScene === 'smpte'
+					runScene === 'smpte'
 						? `Input: Procedural vector canvas (24-frame window, 0 KB network download) → Transcoded output: ${displaySize} (${bitrateMbps} Mbps bitstream at 24 fps). Uncompressed 24-frame YUV 4:2:0 raster in RAM: ${rawMb} MB.`
 						: `Input clip size: ${inSize} (testing 24-frame window) → Transcoded output: ${displaySize} (${bitrateMbps} Mbps average bitstream at 24 fps). Uncompressed 24-frame YUV 4:2:0 raster: ${rawMb} MB (${ratioX}:1 reduction).`;
 			}
@@ -2515,7 +3056,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 					: selectedPipeline === 'decode'
 						? `Decoded ${totalFrames} frames in ${decDuration.toFixed(0)} ms · ${decFps.toLocaleString()} FPS (${engineTag}) · ${bitrateMbps} Mbps`
 						: `Verified ${totalFrames} frames in ${totalMs} ms · ${encFps.toLocaleString()} FPS enc / ${decFps.toLocaleString()} FPS dec · ${bitrateMbps} Mbps`;
-			setStatusBanner('hidden', '');
+			if (customClipScaleNote) setStatusBanner('warn', customClipScaleNote);
+			else setStatusBanner('hidden', '');
 			setRunSummary(lastRunSummary, 'success', lastRunSummaryTitle);
 
 			processedStartFrameLoaded = runStartFrame;
@@ -2529,6 +3071,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			syncTimelineUI(0);
 			startPlayback(false);
 		} catch (err: any) {
+			if (runId !== activeRunId) return;
 			setStatusBanner('warn', `Verification Notice: ${err?.message || 'Codec profile unsupported'}.`);
 			setRunSummary(`Window ${rangeStartFrame + 1}\u2013${rangeStartFrame + TEST_WINDOW_FRAMES}`, 'neutral', 'Active 24-frame benchmark window (Drag bracket to move)');
 			if (decodedBitmaps.length < TEST_WINDOW_FRAMES && selectedScene !== 'smpte') {
@@ -2550,10 +3093,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	if (!codecGlobalListenersBound) {
 		codecGlobalListenersBound = true;
 
-		document.addEventListener('fullscreenchange', () => {
+		const onCodecFullscreenChange = () => {
 			const modal = document.getElementById('codec-applet-modal');
 			if (!modal || modal.classList.contains('hidden')) return;
-			const fsEl = document.fullscreenElement;
+			const fsEl = getFullscreenElement();
 			if (fsEl === modal) {
 				codecNativeFsActive = true;
 				updateMaximizeUi(true);
@@ -2561,7 +3104,9 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				codecNativeFsActive = false;
 				updateMaximizeUi(false);
 			}
-		});
+		};
+		document.addEventListener('fullscreenchange', onCodecFullscreenChange);
+		document.addEventListener('webkitfullscreenchange', onCodecFullscreenChange);
 
 		window.addEventListener('keydown', (e) => {
 			const modal = document.getElementById('codec-applet-modal');

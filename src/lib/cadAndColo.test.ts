@@ -9,9 +9,19 @@ import * as threeCad from './threeCad';
 import manifest from '../../public/models/manifest.json';
 
 describe('colo & CAD invariants', () => {
-	it('provides friendly city names in COLO_NAMES for every PoP in COLO_COORDS', () => {
-		const missing = Object.keys(COLO_COORDS).filter((code) => !COLO_NAMES[code]);
-		expect(missing).toEqual([]);
+	it('maintains bidirectional 1:1 parity and valid coordinates between COLO_NAMES and COLO_COORDS', () => {
+		const nameKeys = Object.keys(COLO_NAMES).sort();
+		const coordKeys = Object.keys(COLO_COORDS).sort();
+		expect(coordKeys).toEqual(nameKeys);
+		for (const code of coordKeys) {
+			const [lat, lon] = COLO_COORDS[code];
+			expect(Number.isFinite(lat)).toBe(true);
+			expect(Number.isFinite(lon)).toBe(true);
+			expect(lat).toBeGreaterThanOrEqual(-90);
+			expect(lat).toBeLessThanOrEqual(90);
+			expect(lon).toBeGreaterThanOrEqual(-180);
+			expect(lon).toBeLessThanOrEqual(180);
+		}
 	});
 
 	it('computes accurate great-circle distance in km', () => {
@@ -110,6 +120,7 @@ describe('getVisitorInfoCached', () => {
 	const originalFetch = globalThis.fetch;
 
 	afterEach(() => {
+		vi.useRealTimers();
 		if (originalWindow === undefined) delete (globalThis as any).window;
 		else (globalThis as any).window = originalWindow;
 		globalThis.fetch = originalFetch;
@@ -134,5 +145,32 @@ describe('getVisitorInfoCached', () => {
 		expect(second).toEqual({ coloCode: 'IAD' });
 		expect(cached).toEqual({ coloCode: 'IAD' });
 		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+
+	it('retries after a network throw, abort timeout, or forceRefresh', async () => {
+		vi.useFakeTimers();
+		const mockWin: Record<string, unknown> = {};
+		(globalThis as any).window = mockWin;
+		const fetchMock = vi
+			.fn()
+			.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+			.mockImplementationOnce(
+				(_url: string, init?: RequestInit) =>
+					new Promise((_resolve, reject) => {
+						init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+					})
+			)
+			.mockResolvedValueOnce({ ok: true, json: async () => ({ coloCode: 'FRA' }) })
+			.mockResolvedValueOnce({ ok: true, json: async () => ({ coloCode: 'AMS' }) });
+		globalThis.fetch = fetchMock as any;
+
+		expect(await getVisitorInfoCached()).toBeNull();
+		const timeoutReq = getVisitorInfoCached();
+		await vi.advanceTimersByTimeAsync(4100);
+		expect(await timeoutReq).toBeNull();
+
+		expect(await getVisitorInfoCached()).toEqual({ coloCode: 'FRA' });
+		expect(await getVisitorInfoCached({ forceRefresh: true })).toEqual({ coloCode: 'AMS' });
+		expect(fetchMock).toHaveBeenCalledTimes(4);
 	});
 });

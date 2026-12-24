@@ -54,11 +54,12 @@ function ensureNormals(positions, normals, indices) {
 		return normals;
 	}
 	const out = new Float32Array(positions.length);
-	const triCount = indices ? indices.length / 3 : positions.length / 9;
+	const triCount = indices ? Math.floor(indices.length / 3) : Math.floor(positions.length / 9);
 	for (let t = 0; t < triCount; t++) {
 		const i0 = (indices ? indices[t * 3] : t * 3) * 3;
 		const i1 = (indices ? indices[t * 3 + 1] : t * 3 + 1) * 3;
 		const i2 = (indices ? indices[t * 3 + 2] : t * 3 + 2) * 3;
+		if (i0 + 2 >= positions.length || i1 + 2 >= positions.length || i2 + 2 >= positions.length) continue;
 
 		const ax = positions[i0], ay = positions[i0 + 1], az = positions[i0 + 2];
 		const ux = positions[i1] - ax, uy = positions[i1 + 1] - ay, uz = positions[i1 + 2] - az;
@@ -103,10 +104,11 @@ export function computeMeshVolumeMetrics(positions, indices, scaleToMm, fallback
 	}
 	let signedVol = 0;
 	let surfArea = 0;
-	for (let i = 0; i < indices.length; i += 3) {
+	for (let i = 0; i + 2 < indices.length; i += 3) {
 		const a = indices[i] * 3;
 		const b = indices[i + 1] * 3;
 		const c = indices[i + 2] * 3;
+		if (a + 2 >= positions.length || b + 2 >= positions.length || c + 2 >= positions.length) continue;
 		const ax = positions[a], ay = positions[a + 1], az = positions[a + 2];
 		const bx = positions[b], by = positions[b + 1], bz = positions[b + 2];
 		const cx = positions[c], cy = positions[c + 1], cz = positions[c + 2];
@@ -152,16 +154,21 @@ export function mergeMeshesToTypedCad(meshInputs, meta = {}) {
 	for (const item of meshInputs) {
 		const pos = item.positions;
 		if (!pos || pos.length < 9) continue;
-		const vertCount = pos.length / 3;
+		const vertCount = Math.floor(pos.length / 3);
 		let idx = item.indices;
 		if (!idx || !idx.length) {
 			idx = new Uint32Array(vertCount);
 			for (let i = 0; i < vertCount; i++) idx[i] = i;
 		}
+		const validIdxLen = Math.floor(idx.length / 3) * 3;
+		if (validIdxLen < 3) continue;
+		if (validIdxLen !== idx.length) {
+			idx = idx.slice ? idx.slice(0, validIdxLen) : Array.prototype.slice.call(idx, 0, validIdxLen);
+		}
 		const norm = ensureNormals(pos, item.normals, idx);
 		prepared.push({ pos, norm, idx, vertCount });
 		totalPosFloats += pos.length;
-		totalIndices += idx.length;
+		totalIndices += validIdxLen;
 	}
 
 	if (!prepared.length || totalIndices < 3) {
@@ -222,13 +229,21 @@ export function mergeMeshesToTypedCad(meshInputs, meta = {}) {
 		vertOffset += vertCount;
 	}
 
+	const isSubTwoExtent = maxSpan < 2;
+	const roundDim = (span) =>
+		isSubTwoExtent
+			? Math.max(0.001, Math.round(span * 1000) / 1000)
+			: Math.max(1, Math.round(span));
 	const bbox = {
-		width: Math.max(1, Math.round(spanX)),
-		height: Math.max(1, Math.round(spanY)),
-		depth: Math.max(1, Math.round(spanZ)),
+		width: roundDim(spanX),
+		height: roundDim(spanY),
+		depth: roundDim(spanZ),
 	};
-	const maxDimMm = Math.max(bbox.width, bbox.height, bbox.depth, 1);
-	const fallbackBboxCm3 = Math.max(1, (bbox.width * bbox.height * bbox.depth) / 1000);
+	const maxDimMm = Math.max(bbox.width, bbox.height, bbox.depth, isSubTwoExtent ? 0.001 : 1);
+	const fallbackBboxCm3 = Math.max(
+		isSubTwoExtent ? 0.001 : 1,
+		(bbox.width * bbox.height * bbox.depth) / 1000
+	);
 	const { meshVolCm3, plasticVolCm3 } = computeMeshVolumeMetrics(
 		positions,
 		indices,
@@ -236,14 +251,17 @@ export function mergeMeshesToTypedCad(meshInputs, meta = {}) {
 		fallbackBboxCm3
 	);
 
+	const scaleNote = isSubTwoExtent
+		? ` (raw extent ${bbox.width} x ${bbox.height} x ${bbox.depth} — check unit scale if authored in meters)`
+		: '';
 	return {
 		id: meta.id || 'uploaded-model',
 		name: meta.name || 'Uploaded CAD Model',
 		file: meta.file || 'model.stp',
 		category: meta.category || 'Uploaded (Session)',
-		desc: meta.desc || `Client-converted ${meta.file || 'CAD'} mesh (${bbox.width} x ${bbox.height} x ${bbox.depth} mm).`,
+		desc: `${meta.desc || `Client-converted ${meta.file || 'CAD'} mesh (${bbox.width} x ${bbox.height} x ${bbox.depth} mm).`}${scaleNote}`,
 		bbox,
-		triangles: totalIndices / 3,
+		triangles: Math.floor(totalIndices / 3),
 		vertices: vertexCount,
 		meshVolCm3: Math.round(meshVolCm3 * 100) / 100,
 		plasticVolCm3: Math.round(plasticVolCm3 * 100) / 100,
@@ -306,18 +324,22 @@ export function decodeBcadBinary(buffer) {
 	}
 	const vertexCount = view.getUint32(8, true);
 	const indexCount = view.getUint32(12, true);
+	if (vertexCount === 0 || indexCount === 0 || indexCount % 3 !== 0) {
+		throw new Error('Invalid BCAD buffer: invalid vertex or triangle index count.');
+	}
 	const flags = view.getUint32(16, true);
 	const useUint32 = (flags & 1) === 1;
+	const roundBboxDim = (v) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : 0);
 	const bbox = {
-		width: Math.round(view.getFloat32(20, true)),
-		height: Math.round(view.getFloat32(24, true)),
-		depth: Math.round(view.getFloat32(28, true)),
+		width: roundBboxDim(view.getFloat32(20, true)),
+		height: roundBboxDim(view.getFloat32(24, true)),
+		depth: roundBboxDim(view.getFloat32(28, true)),
 	};
 
 	const posBytes = vertexCount * 3 * 4;
 	const idxBytes = indexCount * (useUint32 ? 4 : 2);
 	const expectedBytes = BCAD_HEADER_BYTES + posBytes * 2 + idxBytes;
-	if (buffer.byteLength < expectedBytes) {
+	if (!Number.isSafeInteger(expectedBytes) || buffer.byteLength < expectedBytes) {
 		throw new Error('Invalid BCAD buffer: truncated geometry payload.');
 	}
 
@@ -329,6 +351,12 @@ export function decodeBcadBinary(buffer) {
 	const indices = useUint32
 		? new Uint32Array(buffer, offset, indexCount)
 		: new Uint16Array(buffer, offset, indexCount);
+
+	for (let i = 0; i < indices.length; i++) {
+		if (indices[i] >= vertexCount) {
+			throw new Error('Invalid BCAD buffer: triangle index out of bounds.');
+		}
+	}
 
 	return {
 		vertices: vertexCount,

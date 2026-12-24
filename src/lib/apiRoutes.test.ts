@@ -1,3 +1,4 @@
+import type { APIContext } from 'astro';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockEnv: Record<string, unknown> = {};
@@ -10,6 +11,10 @@ interface MockD1Handlers {
 	onBatch?: (stmts: unknown[]) => unknown[] | Promise<unknown[]>;
 	onFirst?: (sql: string, bindings: unknown[]) => unknown;
 	onRun?: (sql: string, bindings: unknown[]) => { meta?: { changes?: number } } | Promise<{ meta?: { changes?: number } }>;
+}
+
+function asContext(partial: { request?: Request; locals?: Record<string, unknown> }): APIContext {
+	return partial as unknown as APIContext;
 }
 
 function createMockD1(handlers: MockD1Handlers = {}): D1Database {
@@ -53,22 +58,29 @@ function createMockD1(handlers: MockD1Handlers = {}): D1Database {
 describe('API routes', () => {
 	beforeEach(() => {
 		vi.resetModules();
+		vi.restoreAllMocks();
 		for (const key of Object.keys(mockEnv)) {
 			delete mockEnv[key];
 		}
 	});
 
-	it('GET /api/ping returns 204 with no-store & hardening headers', async () => {
-		const { GET } = await import('../pages/api/ping');
-		const res = await GET({} as any);
-		expect(res.status).toBe(204);
-		expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
-		expect(res.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
-		expect(res.headers.get('Cache-Control')).toContain('no-store');
-		expect(res.headers.get('Timing-Allow-Origin')).toBe('*');
+	it('GET & HEAD /api/ping return 204 with security headers and no wildcard CORS', async () => {
+		const { GET, HEAD } = await import('../pages/api/ping');
+		const getRes = await GET(asContext({}));
+		const headRes = await HEAD(asContext({}));
+		for (const res of [getRes, headRes]) {
+			expect(res.status).toBe(204);
+			expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+			expect(res.headers.get('X-Frame-Options')).toBe('DENY');
+			expect(res.headers.get('Strict-Transport-Security')).toContain('max-age=31536000');
+			expect(res.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+			expect(res.headers.get('Cache-Control')).toContain('no-store');
+			expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
+			expect(res.headers.get('Timing-Allow-Origin')).toBe('*');
+		}
 	});
 
-	it('GET /api/visitor-info maps Cloudflare metadata and normalizes loopback IPs', async () => {
+	it('GET /api/visitor-info maps Cloudflare metadata, security headers, and loopback IPs', async () => {
 		const { GET } = await import('../pages/api/visitor-info');
 		const req = new Request('https://brob.uk/api/visitor-info', {
 			headers: {
@@ -87,10 +99,12 @@ describe('API routes', () => {
 			httpProtocol: 'HTTP/3',
 		};
 
-		const res = await GET({ request: req } as any);
+		const res = await GET(asContext({ request: req }));
 		expect(res.status).toBe(200);
 		expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
 		expect(res.headers.get('X-Frame-Options')).toBe('DENY');
+		expect(res.headers.get('Strict-Transport-Security')).toContain('max-age=31536000');
+		expect(res.headers.get('Content-Security-Policy')).toBe("default-src 'none'; frame-ancestors 'none'");
 		expect(res.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
 
 		const body = (await res.json()) as Record<string, unknown>;
@@ -100,10 +114,12 @@ describe('API routes', () => {
 		expect(body.protocol).toBe('HTTP/3');
 	});
 
-	it('GET /api/visitor-counter falls back cleanly without D1 and creates missing tables with D1', async () => {
+	it('GET /api/visitor-counter falls back locally, self-heals missing tables, and returns 503 on D1 errors', async () => {
 		const mod = await import('../pages/api/visitor-counter');
-		const localRes = await mod.GET({} as any);
+		const localRes = await mod.GET(asContext({}));
 		expect(localRes.status).toBe(200);
+		expect(localRes.headers.get('Strict-Transport-Security')).toContain('max-age=31536000');
+		expect(localRes.headers.get('Content-Security-Policy')).toBe("default-src 'none'; frame-ancestors 'none'");
 		expect(await localRes.json()).toEqual({ count: 100, mode: 'local' });
 
 		vi.resetModules();
@@ -124,83 +140,108 @@ describe('API routes', () => {
 		});
 
 		const modWithDb = await import('../pages/api/visitor-counter');
-		const dbRes = await modWithDb.GET({} as any);
+		const dbRes = await modWithDb.GET(asContext({}));
 		expect(dbRes.status).toBe(200);
 		expect(dbRes.headers.get('X-Frame-Options')).toBe('DENY');
 		expect(await dbRes.json()).toEqual({ count: 256 });
 		expect(batchCalls).toBe(1);
 		expect(selectCalls).toBe(2);
+
+		vi.resetModules();
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		mockEnv.DB = createMockD1({
+			onFirst() {
+				throw new Error('D1 offline');
+			},
+		});
+		const errMod = await import('../pages/api/visitor-counter');
+		const errRes = await errMod.GET(asContext({}));
+		expect(errRes.status).toBe(503);
+		expect(await errRes.json()).toEqual({ error: 'Database read error' });
+		expect(errSpy).toHaveBeenCalledTimes(1);
 	});
 
-	it('POST /api/visitor-counter rejects bots and cross-origin requests before querying D1', async () => {
+	it('POST /api/visitor-counter rejects bots, cross-origin, and invalid origin before querying D1', async () => {
 		const { POST } = await import('../pages/api/visitor-counter');
 
 		const botReq = new Request('https://brob.uk/api/visitor-counter', {
 			method: 'POST',
-			headers: {
-				'user-agent': 'curl/8.5.0',
-				origin: 'https://brob.uk',
-			},
+			headers: { 'user-agent': 'curl/8.5.0', origin: 'https://brob.uk' },
 		});
-		const botRes = await POST({ request: botReq, locals: {} } as any);
+		const botRes = await POST(asContext({ request: botReq, locals: {} }));
 		expect(botRes.status).toBe(200);
 		expect(await botRes.json()).toEqual({ status: 'ignored', reason: 'automated_agent' });
 
 		const xOriginReq = new Request('https://brob.uk/api/visitor-counter', {
 			method: 'POST',
-			headers: {
-				'user-agent': 'Mozilla/5.0 Chrome/130.0',
-				origin: 'https://evil.example',
-			},
+			headers: { 'user-agent': 'Mozilla/5.0 Chrome/130.0', origin: 'https://evil.example' },
 		});
-		const xOriginRes = await POST({ request: xOriginReq, locals: {} } as any);
+		const xOriginRes = await POST(asContext({ request: xOriginReq, locals: {} }));
 		expect(xOriginRes.status).toBe(403);
 		expect(await xOriginRes.json()).toEqual({ status: 'ignored', reason: 'cross_origin' });
 
 		const xSchemeReq = new Request('https://brob.uk/api/visitor-counter', {
 			method: 'POST',
-			headers: {
-				'user-agent': 'Mozilla/5.0 Chrome/130.0',
-				origin: 'http://brob.uk',
-			},
+			headers: { 'user-agent': 'Mozilla/5.0 Chrome/130.0', origin: 'http://brob.uk' },
 		});
-		const xSchemeRes = await POST({ request: xSchemeReq, locals: {} } as any);
+		const xSchemeRes = await POST(asContext({ request: xSchemeReq, locals: {} }));
 		expect(xSchemeRes.status).toBe(403);
 		expect(await xSchemeRes.json()).toEqual({ status: 'ignored', reason: 'cross_origin' });
 
+		const invalidOriginReq = new Request('https://brob.uk/api/visitor-counter', {
+			method: 'POST',
+			headers: { 'user-agent': 'Mozilla/5.0 Chrome/130.0', origin: 'not-a-valid-url' },
+		});
+		const invalidOriginRes = await POST(asContext({ request: invalidOriginReq, locals: {} }));
+		expect(invalidOriginRes.status).toBe(403);
+		expect(await invalidOriginRes.json()).toEqual({ status: 'ignored', reason: 'invalid_origin' });
+
 		const noOriginProdReq = new Request('https://brob.uk/api/visitor-counter', {
 			method: 'POST',
-			headers: {
-				'user-agent': 'Mozilla/5.0 Chrome/130.0',
-				'sec-fetch-site': 'cross-site',
-			},
+			headers: { 'user-agent': 'Mozilla/5.0 Chrome/130.0', 'sec-fetch-site': 'cross-site' },
 		});
-		const noOriginRes = await POST({ request: noOriginProdReq, locals: {} } as any);
+		const noOriginRes = await POST(asContext({ request: noOriginProdReq, locals: {} }));
 		expect(noOriginRes.status).toBe(403);
 		expect(await noOriginRes.json()).toEqual({ status: 'ignored', reason: 'missing_origin' });
 	});
 
-	it('POST /api/visitor-counter keeps preview hosts read-only and deduplicates production visits with waitUntil purge', async () => {
-		const previewDb = createMockD1({
-			onFirst: () => ({ count: 144 }),
+	it('POST /api/visitor-counter fails closed in production when VISITOR_SALT is missing', async () => {
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const batchSpy = vi.fn();
+		mockEnv.DB = createMockD1({ onBatch: batchSpy });
+		const { POST } = await import('../pages/api/visitor-counter');
+
+		const req = new Request('https://brob.uk/api/visitor-counter', {
+			method: 'POST',
+			headers: {
+				'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Firefox/135.0',
+				'cf-connecting-ip': '203.0.113.9',
+				origin: 'https://brob.uk',
+			},
 		});
-		mockEnv.DB = previewDb;
+		const res = await POST(asContext({ request: req, locals: {} }));
+		expect(res.status).toBe(503);
+		expect(await res.json()).toEqual({ error: 'Counter secret unavailable' });
+		expect(batchSpy).not.toHaveBeenCalled();
+		expect(errSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it('POST /api/visitor-counter keeps preview read-only, seeds empty DB, and logs purge errors', async () => {
+		mockEnv.DB = createMockD1({ onFirst: () => ({ count: 144 }) });
 		const { POST } = await import('../pages/api/visitor-counter');
 
 		const previewReq = new Request('https://preview.brob.uk/api/visitor-counter', {
 			method: 'POST',
-			headers: {
-				'user-agent': 'Mozilla/5.0 Chrome/130.0',
-				origin: 'https://preview.brob.uk',
-			},
+			headers: { 'user-agent': 'Mozilla/5.0 Chrome/130.0', origin: 'https://preview.brob.uk' },
 		});
-		const previewRes = await POST({ request: previewReq, locals: {} } as any);
+		const previewRes = await POST(asContext({ request: previewReq, locals: {} }));
 		expect(previewRes.status).toBe(200);
 		expect(await previewRes.json()).toEqual({ count: 144, mode: 'preview' });
 
 		vi.resetModules();
+		const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const seenHashes = new Set<string>();
-		let count = 144;
+		let count: number | null = null;
 		let purgeSqlCount = 0;
 		let batchCallCount = 0;
 
@@ -223,13 +264,13 @@ describe('API routes', () => {
 					}
 					if (s.sql.includes('WHERE changes() > 0')) {
 						if (lastChanges > 0) {
-							count++;
+							count = count === null ? Number(s.bindings[0]) : count + 1;
 							return { success: true, meta: { changes: 1 } };
 						}
 						return { success: true, meta: { changes: 0 } };
 					}
 					if (s.sql.startsWith('SELECT count FROM site_counter')) {
-						return { success: true, results: [{ count }] };
+						return { success: true, results: count === null ? [] : [{ count }] };
 					}
 					return { success: true };
 				});
@@ -237,7 +278,7 @@ describe('API routes', () => {
 			onRun(sql) {
 				if (sql.startsWith('DELETE FROM daily_visitors')) {
 					purgeSqlCount++;
-					return { meta: { changes: 0 } };
+					throw new Error('purge failed');
 				}
 				return { meta: { changes: 0 } };
 			},
@@ -255,21 +296,23 @@ describe('API routes', () => {
 				},
 			});
 
-		const firstVisit = await prodMod.POST({
+		// Empty counter seeds to BASELINE_COUNT + 1 = 101; purge error is logged instead of swallowed
+		const firstVisit = await prodMod.POST(asContext({
 			request: makeProdReq(),
 			locals: { cfContext: { waitUntil } },
-		} as any);
-		expect(await firstVisit.json()).toEqual({ count: 145 });
+		}));
+		expect(await firstVisit.json()).toEqual({ count: 101 });
 		expect(batchCallCount).toBe(1);
 		expect(waitUntil).toHaveBeenCalledTimes(1);
 		await Promise.all(waitUntil.mock.calls.map((c) => c[0]));
 		expect(purgeSqlCount).toBe(1);
+		expect(errSpy).toHaveBeenCalledTimes(1);
 
-		const repeatVisit = await prodMod.POST({
+		const repeatVisit = await prodMod.POST(asContext({
 			request: makeProdReq(),
 			locals: { cfContext: { waitUntil } },
-		} as any);
-		expect(await repeatVisit.json()).toEqual({ count: 145 });
+		}));
+		expect(await repeatVisit.json()).toEqual({ count: 101 });
 		expect(batchCallCount).toBe(2);
 		expect(waitUntil).toHaveBeenCalledTimes(1);
 	});
@@ -295,7 +338,7 @@ describe('API routes', () => {
 				'sec-fetch-site': 'same-origin',
 			},
 		});
-		const res = await POST({ request: req, locals: {} } as any);
+		const res = await POST(asContext({ request: req, locals: {} }));
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ count: 312 });
 		expect(runSpy).not.toHaveBeenCalled();

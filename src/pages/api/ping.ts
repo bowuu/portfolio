@@ -1,17 +1,18 @@
 import type { APIRoute } from 'astro';
+import { API_BASE_SECURITY_HEADERS } from '../../lib/apiSecurity';
 
 export const prerender = false;
 
-// High-speed, zero-allocation edge ping probe endpoint
-export const GET: APIRoute = async () => {
+function pingResponse(): Response {
 	return new Response(null, {
 		status: 204,
 		headers: {
-			'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
-			'X-Content-Type-Options': 'nosniff',
-			'Referrer-Policy': 'strict-origin-when-cross-origin',
+			...API_BASE_SECURITY_HEADERS,
 			'Timing-Allow-Origin': '*',
-			'Access-Control-Allow-Origin': '*',
 		},
 	});
-};
+}
+
+// High-speed, zero-allocation same-origin edge ping probe endpoint
+export const GET: APIRoute = async () => pingResponse();
+export const HEAD: APIRoute = async () => pingResponse();

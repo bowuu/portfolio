@@ -1,5 +1,5 @@
 /*
-  Bear Blog base styling with modern Dark Mode, CSS Custom Properties, and Design System
+  Global Design System, CSS Custom Properties, and Layout Base Styling
 */
 
 :root {
@@ -122,6 +122,8 @@ html {
 }
 
 body {
+  display: flex;
+  flex-direction: column;
   font-family: "Atkinson", sans-serif;
   margin: 0;
   padding: 0;
@@ -142,6 +144,7 @@ body {
 }
 
 main {
+  flex: 1 0 auto;
   width: 100%;
   max-width: 1100px;
   margin: 0 auto;
@@ -187,15 +190,15 @@ a {
   a:hover {
     color: var(--accent-dark);
   }
+  html[data-theme="dark"] a:hover {
+    color: var(--accent-text);
+  }
 }
 
 p {
   margin-bottom: 1em;
 }
 
-table {
-  width: 100%;
-}
 img {
   max-width: 100%;
   height: auto;
@@ -217,16 +220,6 @@ pre {
 }
 pre > code {
   all: unset;
-}
-blockquote {
-  border-left: 4px solid var(--accent);
-  padding: 0 0 0 20px;
-  margin: 0px;
-  font-size: 1.2em;
-}
-hr {
-  border: none;
-  border-top: 1px solid var(--border-color);
 }
 
 @media (max-width: 720px) {
@@ -353,7 +346,6 @@ html {
 
 .card.section-accordion > .card-header-summary {
   position: relative;
-  list-style: none;
   user-select: none;
   display: flex;
   align-items: center;
@@ -406,7 +398,7 @@ html[data-theme="dark"] .card.section-accordion > .card-header-summary {
 /* Section Card Hover Lighting Effect (calm when expanded so inner hover states stand out) */
 .card-summary-left:focus-visible .card-chevron-btn {
   color: #ffffff;
-  border-color: #ea580c;
+  border-color: var(--accent);
   background: var(--accent);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
@@ -416,7 +408,7 @@ html[data-theme="dark"] .card.section-accordion > .card-header-summary {
 
 html[data-theme="dark"] .card-summary-left:focus-visible .card-chevron-btn {
   color: #ffffff;
-  border-color: #fb923c;
+  border-color: var(--accent-text);
   background: var(--accent);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
@@ -442,7 +434,7 @@ html[data-theme="dark"] .card-summary-left:focus-visible .card-chevron-btn {
   .card-summary-left:hover .card-chevron-btn,
   .card-chevron-btn:hover {
     color: #ffffff;
-    border-color: #ea580c;
+    border-color: var(--accent);
     background: var(--accent);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.24),
@@ -455,7 +447,7 @@ html[data-theme="dark"] .card-summary-left:focus-visible .card-chevron-btn {
   html[data-theme="dark"] .card-summary-left:hover .card-chevron-btn,
   html[data-theme="dark"] .card-chevron-btn:hover {
     color: #ffffff;
-    border-color: #fb923c;
+    border-color: var(--accent-text);
     background: var(--accent);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.24),
@@ -599,7 +591,7 @@ html[data-theme="dark"] .telemetry-btn {
 
 @media (hover: hover) {
   .benchmark-btn:hover:not(:disabled) {
-    background: #ff6b18;
+    background: var(--accent-fill);
     border-color: rgba(255, 255, 255, 0.4);
     transform: translateY(-1.5px);
     box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.75), 0 2px 8px rgba(0, 0, 0, 0.35);
@@ -901,17 +893,20 @@ html[data-theme="dark"] .map-applet-title {
 }
 .map-applet-header .wm-btn {
   width: 24px;
-  height: 22px;
+  height: 24px;
   border: none;
   border-radius: 4px;
   background: transparent;
-  color: #94a3b8;
+  color: #64748b;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   transition: background 0.12s ease, color 0.12s ease;
+}
+html[data-theme="dark"] .map-applet-header .wm-btn {
+  color: #94a3b8;
 }
 @media (hover: hover) {
   .map-applet-header .wm-btn:hover {
@@ -1102,7 +1097,6 @@ html[data-theme="dark"] .webgpu-tile-val {
   .section-summary-badge,
   .theme-toggle,
   .model-select-wrapper,
-  .title-arrow,
   .cad-drag-hint,
   .no-print {
     display: none !important;
@@ -1226,11 +1220,6 @@ html[data-theme="dark"] .webgpu-tile-val {
     font-size: 12pt !important;
     font-weight: 700 !important;
     color: #111827 !important;
-  }
-
-  .sub-link {
-    font-size: 9pt !important;
-    color: #2563eb !important;
   }
 
   .proj-badge {

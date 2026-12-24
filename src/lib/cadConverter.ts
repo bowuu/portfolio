@@ -1,12 +1,30 @@
 import type * as ThreeTypes from 'three';
 import {
-	mergeMeshesToCadJson,
+	mergeMeshesToTypedCad,
 	occtResultToMeshInputs,
 	OCCT_TESSELLATION_PARAMS,
 	SUPPORTED_CAD_EXTENSIONS,
 } from './cadMeshCore.mjs';
 
 export { SUPPORTED_CAD_EXTENSIONS };
+
+export const MAX_CAD_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+export interface CadTypedModel {
+	id: string;
+	name: string;
+	file: string;
+	category: string;
+	desc: string;
+	bbox: { width: number; height: number; depth: number };
+	triangles: number;
+	vertices: number;
+	meshVolCm3: number;
+	plasticVolCm3: number;
+	positions: Float32Array;
+	normals: Float32Array;
+	indices: Uint16Array | Uint32Array;
+}
 
 export interface CadJsonModel {
 	id: string;
@@ -22,6 +40,22 @@ export interface CadJsonModel {
 	indices: number[];
 }
 
+export function cadTypedToJson(model: CadTypedModel): CadJsonModel {
+	return {
+		id: model.id,
+		name: model.name,
+		file: model.file,
+		category: model.category,
+		desc: model.desc,
+		bbox: model.bbox,
+		triangles: model.triangles,
+		vertices: model.vertices,
+		positions: Array.from(model.positions),
+		normals: Array.from(model.normals),
+		indices: Array.from(model.indices),
+	};
+}
+
 let occtInstancePromise: Promise<any> | null = null;
 
 async function getOcctInstance() {
@@ -34,7 +68,10 @@ async function getOcctInstance() {
 			return occtimportjs({
 				locateFile: (file: string) => (file.endsWith('.wasm') ? wasmUrl : file),
 			});
-		})();
+		})().catch((err) => {
+			occtInstancePromise = null;
+			throw err;
+		});
 	}
 	return occtInstancePromise;
 }
@@ -70,6 +107,29 @@ function collectThreeObjectMeshes(root: ThreeTypes.Object3D) {
 	return inputs;
 }
 
+const MATERIAL_TEXTURE_PROPS = [
+	'map',
+	'normalMap',
+	'roughnessMap',
+	'metalnessMap',
+	'emissiveMap',
+	'aoMap',
+	'bumpMap',
+] as const;
+
+function disposeMaterial(mat: any) {
+	if (!mat) return;
+	for (const prop of MATERIAL_TEXTURE_PROPS) {
+		const tex = mat[prop];
+		if (tex && typeof tex.dispose === 'function') {
+			tex.dispose();
+		}
+	}
+	if (typeof mat.dispose === 'function') {
+		mat.dispose();
+	}
+}
+
 function disposeThreeObject(root: ThreeTypes.Object3D | null | undefined) {
 	if (!root) return;
 	root.traverse((obj: any) => {
@@ -77,9 +137,9 @@ function disposeThreeObject(root: ThreeTypes.Object3D | null | undefined) {
 			obj.geometry.dispose();
 		}
 		if (Array.isArray(obj.material)) {
-			obj.material.forEach((m: any) => m?.dispose?.());
-		} else if (obj.material && typeof obj.material.dispose === 'function') {
-			obj.material.dispose();
+			obj.material.forEach(disposeMaterial);
+		} else if (obj.material) {
+			disposeMaterial(obj.material);
 		}
 	});
 }
@@ -95,12 +155,15 @@ export function isSupportedCadFile(filename: string): boolean {
 
 /**
  * Converts a user-uploaded CAD file (STEP, IGES, STL, OBJ, 3MF, GLB/GLTF)
- * into the viewer's high-quality JSON mesh format entirely client-side.
+ * into compact typed arrays entirely client-side without boxed JS number overhead.
  */
-export async function convertCadFileToJson(file: File): Promise<CadJsonModel> {
+export async function convertCadFileToTyped(file: File): Promise<CadTypedModel> {
 	if (!isSupportedCadFile(file.name)) {
 		const ext = getFileExtension(file.name);
 		throw new Error(`Unsupported file format "${ext || 'unknown'}". Supported: ${SUPPORTED_CAD_EXTENSIONS.join(', ')}`);
+	}
+	if (file.size > MAX_CAD_UPLOAD_BYTES) {
+		throw new Error(`File exceeds the ${Math.round(MAX_CAD_UPLOAD_BYTES / (1024 * 1024))} MB client-side conversion limit.`);
 	}
 	const ext = getFileExtension(file.name);
 
@@ -123,26 +186,32 @@ export async function convertCadFileToJson(file: File): Promise<CadJsonModel> {
 				? occt.ReadIgesFile(bytes, OCCT_TESSELLATION_PARAMS)
 				: occt.ReadStepFile(bytes, OCCT_TESSELLATION_PARAMS);
 		const meshInputs = occtResultToMeshInputs(result);
-		return mergeMeshesToCadJson(meshInputs, meta);
+		return mergeMeshesToTypedCad(meshInputs, meta) as CadTypedModel;
 	}
 
-	const THREE = await import('./threeCad');
+	await import('./threeCad');
 
 	if (ext === '.stl') {
 		const { STLLoader } = await import('three/examples/jsm/loaders/STLLoader.js');
 		const geom = new STLLoader().parse(buffer);
-		const pos = geom.getAttribute('position');
-		const norm = geom.getAttribute('normal');
-		const idx = geom.getIndex();
-		const inputs = [
-			{
-				positions: new Float32Array(pos.array as ArrayLike<number>),
-				normals: norm ? new Float32Array(norm.array as ArrayLike<number>) : null,
-				indices: idx ? idx.array : null,
-			},
-		];
-		geom.dispose();
-		return mergeMeshesToCadJson(inputs, meta);
+		try {
+			const pos = geom.getAttribute('position');
+			if (!pos || pos.count < 3) {
+				throw new Error('No mesh geometry found in STL file.');
+			}
+			const norm = geom.getAttribute('normal');
+			const idx = geom.getIndex();
+			const inputs = [
+				{
+					positions: new Float32Array(pos.array as ArrayLike<number>),
+					normals: norm ? new Float32Array(norm.array as ArrayLike<number>) : null,
+					indices: idx ? idx.array : null,
+				},
+			];
+			return mergeMeshesToTypedCad(inputs, meta) as CadTypedModel;
+		} finally {
+			geom.dispose();
+		}
 	}
 
 	if (ext === '.obj') {
@@ -150,7 +219,7 @@ export async function convertCadFileToJson(file: File): Promise<CadJsonModel> {
 		const text = new TextDecoder().decode(buffer);
 		const group = new OBJLoader().parse(text);
 		try {
-			return mergeMeshesToCadJson(collectThreeObjectMeshes(group), meta);
+			return mergeMeshesToTypedCad(collectThreeObjectMeshes(group), meta) as CadTypedModel;
 		} finally {
 			disposeThreeObject(group);
 		}
@@ -160,7 +229,7 @@ export async function convertCadFileToJson(file: File): Promise<CadJsonModel> {
 		const { ThreeMFLoader } = await import('three/examples/jsm/loaders/3MFLoader.js');
 		const group = new ThreeMFLoader().parse(buffer);
 		try {
-			return mergeMeshesToCadJson(collectThreeObjectMeshes(group), meta);
+			return mergeMeshesToTypedCad(collectThreeObjectMeshes(group), meta) as CadTypedModel;
 		} finally {
 			disposeThreeObject(group);
 		}
@@ -172,11 +241,22 @@ export async function convertCadFileToJson(file: File): Promise<CadJsonModel> {
 			new GLTFLoader().parse(buffer, '', resolve, reject);
 		});
 		try {
-			return mergeMeshesToCadJson(collectThreeObjectMeshes(gltf.scene), meta);
+			if (!gltf?.scene) {
+				throw new Error('GLTF/GLB file contains no scene.');
+			}
+			return mergeMeshesToTypedCad(collectThreeObjectMeshes(gltf.scene), meta) as CadTypedModel;
 		} finally {
 			disposeThreeObject(gltf?.scene);
 		}
 	}
 
 	throw new Error(`Unsupported file format "${ext}".`);
+}
+
+/**
+ * Converts a user-uploaded CAD file (STEP, IGES, STL, OBJ, 3MF, GLB/GLTF)
+ * into the viewer's high-quality JSON mesh format entirely client-side.
+ */
+export async function convertCadFileToJson(file: File): Promise<CadJsonModel> {
+	return cadTypedToJson(await convertCadFileToTyped(file));
 }

@@ -12,20 +12,27 @@ export interface VFSNode {
 	children?: Map<string, VFSNode>;
 }
 
-// Vite snapshots frontend source files as raw strings at build time (excludes API/deploy configs)
+// Vite snapshots frontend source files as raw strings at build time (excludes API/configs/private docs)
 const rawSourceFiles = import.meta.glob([
 	'/src/**/*.astro',
 	'/src/**/*.ts',
 	'/src/**/*.css',
-	'!/src/pages/api/**',
-	'!/src/**/*.test.ts',
-	'!/src/env.d.ts',
 	'/package.json',
 	'/astro.config.mjs',
 	'/tsconfig.json',
 	'/README.md',
 	'/LICENSE',
-	'/public/models/manifest.json'
+	'/public/models/manifest.json',
+	'!/src/pages/api/**',
+	'!/src/**/*.test.ts',
+	'!/src/env.d.ts',
+	'!**/*[aA][gG][eE][nN][tT]*',
+	'!**/*[rR][uU][lL][eE]*',
+	'!**/.env*',
+	'!**/*.env*',
+	'!**/wrangler.*',
+	'!**/worker-configuration*',
+	'!**/package-lock*'
 ], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 
 // Root node of in-memory virtual filesystem
@@ -186,6 +193,11 @@ export function getCwd(): string {
 	return currentWorkingDir;
 }
 
+export function resetCwd(): void {
+	currentWorkingDir = HOME_DIR;
+	oldWorkingDir = HOME_DIR;
+}
+
 export function getDisplayPath(path: string = currentWorkingDir): string {
 	if (path === HOME_DIR) return '~/portfolio';
 	if (path.startsWith(HOME_DIR + '/')) {
@@ -318,7 +330,7 @@ export function readFile(pathInput: string): { success: boolean; output: string 
 	}
 	let hint = '';
 	if (totalLines > 80) {
-		hint = `\n<span class="term-dim">Tip: File has ${totalLines} lines. Try 'head -n 25 ${escapeHtml(pathInput)}' or 'grep <pattern> ${escapeHtml(pathInput)}'.</span>`;
+		hint = `\n<span class="term-dim">Tip: File has ${totalLines} lines. Try 'head -n 25 ${escapeHtml(pathInput)}' or 'grep &lt;pattern&gt; ${escapeHtml(pathInput)}'.</span>`;
 	}
 
 	return { success: true, output: escapeHtml(content) + hint };
@@ -339,7 +351,9 @@ export function headFile(pathInput: string, numLines = 10): { success: boolean; 
 	}
 
 	const lines = (node.content ?? '').split('\n');
-	const slice = lines.slice(0, Math.max(1, numLines));
+	const count = Math.max(0, Math.floor(numLines));
+	if (count === 0) return { success: true, output: '' };
+	const slice = lines.slice(0, count);
 	return { success: true, output: escapeHtml(slice.join('\n')) };
 }
 
@@ -358,7 +372,9 @@ export function tailFile(pathInput: string, numLines = 10): { success: boolean; 
 	}
 
 	const lines = (node.content ?? '').split('\n');
-	const slice = lines.slice(-Math.max(1, numLines));
+	const count = Math.max(0, Math.floor(numLines));
+	if (count === 0) return { success: true, output: '' };
+	const slice = lines.slice(-count);
 	return { success: true, output: escapeHtml(slice.join('\n')) };
 }
 
@@ -411,9 +427,10 @@ export function grepFile(pattern: string, pathInput: string): { success: boolean
 	return { success: true, output: matches.join('\n') };
 }
 
-export function tree(pathInput: string = '', maxDepth = 3): { success: boolean; output: string } {
+export function tree(pathInput: string = '', maxDepth = 3, options: { dirsOnly?: boolean } = {}): { success: boolean; output: string } {
 	const resolved = pathInput ? resolvePath(pathInput) : currentWorkingDir;
 	const node = getNode(resolved);
+	const dirsOnly = Boolean(options.dirsOnly);
 
 	if (!node) {
 		return { success: false, output: `<span class="term-err">tree: '${escapeHtml(pathInput)}': No such file or directory</span>` };
@@ -429,7 +446,7 @@ export function tree(pathInput: string = '', maxDepth = 3): { success: boolean; 
 	function walk(currNode: VFSNode, prefix: string, depth: number) {
 		if (depth > maxDepth || !currNode.children) return;
 		const entries = Array.from(currNode.children.values())
-			.filter(c => !c.name.startsWith('.'))
+			.filter(c => !c.name.startsWith('.') && (!dirsOnly || c.type === 'dir'))
 			.sort((a, b) => a.name.localeCompare(b.name));
 
 		entries.forEach((child, idx) => {
@@ -450,7 +467,11 @@ export function tree(pathInput: string = '', maxDepth = 3): { success: boolean; 
 	}
 
 	walk(node, '', 1);
-	lines.push(`\n<span class="term-dim">${dirCount} directories, ${fileCount} files</span>`);
+	lines.push(
+		dirsOnly
+			? `\n<span class="term-dim">${dirCount} directories</span>`
+			: `\n<span class="term-dim">${dirCount} directories, ${fileCount} files</span>`
+	);
 	return { success: true, output: lines.join('\n') };
 }
 

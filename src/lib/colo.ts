@@ -45,40 +45,52 @@ export const COLO_NAMES: Record<string, string> = {
 	ARN: 'Stockholm, SE',
 	BCN: 'Barcelona, ES',
 	BER: 'Berlin, DE',
+	BRU: 'Brussels, BE',
 	CDG: 'Paris, FR',
 	CPH: 'Copenhagen, DK',
 	DUB: 'Dublin, IE',
 	FRA: 'Frankfurt, DE',
 	HEL: 'Helsinki, FI',
 	LHR: 'London, UK',
+	LIS: 'Lisbon, PT',
 	MAD: 'Madrid, ES',
 	MAN: 'Manchester, UK',
 	MRS: 'Marseille, FR',
 	MUC: 'Munich, DE',
 	MXP: 'Milan, IT',
+	OSL: 'Oslo, NO',
+	PRG: 'Prague, CZ',
 	VIE: 'Vienna, AT',
 	WAW: 'Warsaw, PL',
 	ZRH: 'Zurich, CH',
 
 	// Asia-Pacific
 	AKL: 'Auckland, NZ',
+	BKK: 'Bangkok, TH',
+	BLR: 'Bengaluru, IN',
 	BOM: 'Mumbai, IN',
+	CGK: 'Jakarta, ID',
 	DEL: 'New Delhi, IN',
 	HKG: 'Hong Kong',
 	HND: 'Tokyo, JP',
 	ICN: 'Seoul, KR',
 	KIX: 'Osaka, JP',
+	KUL: 'Kuala Lumpur, MY',
 	MEL: 'Melbourne, AU',
+	MNL: 'Manila, PH',
 	NRT: 'Tokyo, JP',
 	SIN: 'Singapore',
 	SYD: 'Sydney, AU',
 	TPE: 'Taipei, TW',
 
-	// South America & Middle East
+	// South America, Africa & Middle East
 	BOG: 'Bogotá, CO',
 	DXB: 'Dubai, AE',
+	EZE: 'Buenos Aires, AR',
 	GRU: 'São Paulo, BR',
+	JNB: 'Johannesburg, ZA',
 	SCL: 'Santiago, CL',
+	TLV: 'Tel Aviv, IL',
 };
 
 /**
@@ -116,20 +128,33 @@ export interface VisitorInfoResponse {
 	userAgent?: string;
 }
 
+const VISITOR_INFO_TIMEOUT_MS = 4000;
+
 /**
  * Reuse a single in-flight/resolved /api/visitor-info promise across NetworkTest and Debug telemetry.
  */
-export function getVisitorInfoCached(): Promise<VisitorInfoResponse | null> {
+export function getVisitorInfoCached(options?: { forceRefresh?: boolean }): Promise<VisitorInfoResponse | null> {
 	if (typeof window === 'undefined') return Promise.resolve(null);
 	const win = window as Window & { __visitorInfoPromise?: Promise<VisitorInfoResponse | null> };
+	if (options?.forceRefresh) {
+		win.__visitorInfoPromise = undefined;
+	}
 	if (!win.__visitorInfoPromise) {
-		win.__visitorInfoPromise = fetch('/api/visitor-info', { cache: 'no-store' })
+		const controller = new AbortController();
+		const timer = globalThis.setTimeout(() => controller.abort(), VISITOR_INFO_TIMEOUT_MS);
+		const reqPromise = fetch('/api/visitor-info', { cache: 'no-store', signal: controller.signal })
 			.then((res) => (res.ok ? (res.json() as Promise<VisitorInfoResponse>) : null))
 			.catch(() => null)
+			.finally(() => {
+				globalThis.clearTimeout(timer);
+			})
 			.then((data) => {
-				if (!data) win.__visitorInfoPromise = undefined;
+				if (!data && win.__visitorInfoPromise === reqPromise) {
+					win.__visitorInfoPromise = undefined;
+				}
 				return data;
 			});
+		win.__visitorInfoPromise = reqPromise;
 	}
 	return win.__visitorInfoPromise;
 }

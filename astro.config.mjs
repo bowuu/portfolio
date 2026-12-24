@@ -10,11 +10,12 @@ let gitCommitHash = process.env.PUBLIC_GIT_COMMIT_HASH || process.env.CF_PAGES_C
 let gitCommitShortHash = process.env.PUBLIC_GIT_COMMIT_SHORT_HASH || (gitCommitHash ? gitCommitHash.slice(0, 7) : "");
 
 try {
-  if (!gitCommitHash) {
-    gitCommitHash = execSync("git log -1 --format=%H", { encoding: "utf-8" }).trim();
-    gitCommitShortHash = execSync("git log -1 --format=%h", { encoding: "utf-8" }).trim();
+  const out = execSync("git log -1 --format=%H%n%h%n%cI", { encoding: "utf-8" }).trim().split(/\r?\n/);
+  if (!gitCommitHash && out[0]) {
+    gitCommitHash = out[0];
+    gitCommitShortHash = out[1] || out[0].slice(0, 7);
   }
-  gitCommitDate = execSync("git log -1 --format=%cI", { encoding: "utf-8" }).trim();
+  gitCommitDate = out[2] || new Date().toISOString();
 } catch {
   gitCommitDate = new Date().toISOString();
 }
@@ -64,8 +65,8 @@ export default defineConfig({
     plugins: [occtBrowserNodeShims()],
     build: {
       cssMinify: "esbuild",
-      // Lazy-loaded Terminal VFS source bundle (~1 MB) intentionally exceeds 500 kB; not in landing critical path
-      chunkSizeWarningLimit: 1100,
+      // Lazy-loaded Terminal VFS source bundle (~1.25 MB) loads only on VFS commands/tab completion; not in landing critical path
+      chunkSizeWarningLimit: 1350,
     },
     define: {
       "import.meta.env.PUBLIC_GIT_COMMIT_DATE": JSON.stringify(gitCommitDate),

@@ -82,7 +82,7 @@
 	<div class="kb-workbench">
 		<div class="kb-toolbar">
 			<div class="kb-toolbar-left">
-				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" class="kb-toolbar-icon">
+				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" class="kb-toolbar-icon" aria-hidden="true">
 					<rect x="2" y="4" width="20" height="16" rx="2.5"/>
 					<path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01"/>
 					<path d="M6 12h.01M10 12h.01M14 12h.01M18 12h.01"/>
@@ -93,7 +93,7 @@
 			</div>
 			<div class="kb-toolbar-right">
 				<button id="kb-sound-btn" class="telemetry-btn kb-sound-btn" type="button" aria-pressed="false" title="Toggle switch sound (On / Off)">
-					<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+					<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
 						<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
 						<path id="kb-sound-waves" d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14" class="hidden"></path>
 						<line id="kb-sound-mute-1" x1="23" y1="9" x2="17" y2="15"></line>
@@ -104,7 +104,7 @@
 			</div>
 		</div>
 
-		<div class="kb-chassis" id="kb-container" tabindex="0" role="region" aria-label="Virtual Keyboard">
+		<div class="kb-chassis" id="kb-container" tabindex="0" role="group" aria-label="Virtual keyboard focus target">
 			<div class="kb-focus-hint mono">
 				<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
 					<circle cx="12" cy="12" r="10"/>
@@ -114,13 +114,14 @@
 				<span>Click inside or press any key to test switches (104 ANSI layout) <span class="kb-scroll-cue">&bull; Swipe horizontally for nav/numpad</span></span>
 			</div>
 
+			<div class="kb-board-wrap" id="kb-board-wrap">
 			<div class="keyboard-board" id="kb-board" role="region" aria-label="Interactive 104-key ANSI switch matrix">
 				<!-- ================= SECTION 1: MAIN ALPHANUMERIC & FUNCTION BLOCK ================= -->
 				<div class="kb-section kb-main">
 					<!-- F-ROW (Row 0) -->
 					<div class="kb-row kb-row-fn">
 						<div class="key key-esc" data-code="Escape"><span class="k-label">Esc</span></div>
-						<div class="kb-spacer-sm"></div>
+						<div class="kb-spacer-esc"></div>
 						<div class="key key-fn" data-code="F1"><span class="k-label">F1</span></div>
 						<div class="key key-fn" data-code="F2"><span class="k-label">F2</span></div>
 						<div class="key key-fn" data-code="F3"><span class="k-label">F3</span></div>
@@ -309,6 +310,7 @@
 					</div>
 				</div>
 			</div>
+			</div>
 
 			<!-- MOBILE SOFTWARE KEYBOARD INPUT FALLBACK -->
 			<div class="mobile-input-bar">
@@ -423,8 +425,27 @@
 			this.isEnabled = enabled;
 			if (enabled) {
 				this.init();
-			} else if (this.ctx && this.ctx.state === 'running') {
+			} else {
+				this.suspend();
+			}
+		}
+
+		public suspend() {
+			if (this.ctx && this.ctx.state === 'running') {
 				this.ctx.suspend().catch(() => {});
+			}
+		}
+
+		public dispose() {
+			if (this.ctx) {
+				const ctxToClose = this.ctx;
+				this.ctx = null;
+				this.masterFilter = null;
+				this.masterCompressor = null;
+				this.masterGain = null;
+				this.clackBuffer = null;
+				this.thumpBuffer = null;
+				ctxToClose.close().catch(() => {});
 			}
 		}
 
@@ -527,7 +548,7 @@
 		const ledCapsEl = document.getElementById('led-caps');
 		const ledScrollEl = document.getElementById('led-scroll');
 
-		const allKeyElements = document.querySelectorAll<HTMLElement>('.keyboard-board .key');
+		const allKeyElements = kbCard.querySelectorAll<HTMLElement>('.keyboard-board .key');
 		const totalKeys = allKeyElements.length; // 104 keys
 		const keyElementMap = new Map<string, HTMLElement>();
 		allKeyElements.forEach((el) => {
@@ -541,16 +562,40 @@
 		const testedKeys = new Set<string>();
 		let peakRollover = 0;
 		let chatterCount = 0;
+		let coarsenedTsCount = 0;
 		const keyReleaseTimes = new Map<string, number>();
+
+		// Scroll overflow fade indicator for narrow desktop/tablet viewports
+		const kbBoard = kbCard.querySelector<HTMLElement>('#kb-board');
+		const kbBoardWrap = kbCard.querySelector<HTMLElement>('#kb-board-wrap');
+		const updateScrollFade = () => {
+			if (!kbBoard || !kbBoardWrap) return;
+			const hasOverflow = kbBoard.scrollWidth > kbBoard.clientWidth + 2;
+			const atEnd = kbBoard.scrollLeft + kbBoard.clientWidth >= kbBoard.scrollWidth - 2;
+			kbBoardWrap.classList.toggle('has-scroll-right', hasOverflow && !atEnd);
+			kbBoardWrap.classList.toggle('has-scroll-left', hasOverflow && kbBoard.scrollLeft > 2);
+		};
+		kbBoard?.addEventListener('scroll', updateScrollFade, { passive: true });
+		window.addEventListener('resize', updateScrollFade, { passive: true });
+		kbCard.addEventListener('section-toggle', (e: Event) => {
+			const open = (e as CustomEvent<{ open?: boolean }>)?.detail?.open;
+			if (!open) {
+				soundEngine.suspend();
+			} else {
+				requestAnimationFrame(updateScrollFade);
+			}
+		});
+		window.addEventListener('pagehide', () => soundEngine.dispose());
+		requestAnimationFrame(updateScrollFade);
 
 		// Dynamic Platform Keycap Localization (macOS: Cmd ⌘ & Opt ⌥)
 		const isMac = typeof navigator !== 'undefined' && /Macintosh|Mac OS|iPhone|iPad/i.test(navigator.userAgent);
 		if (isMac) {
-			document.querySelectorAll<HTMLElement>('.keyboard-board [data-code="MetaLeft"] .k-label, .keyboard-board [data-code="MetaRight"] .k-label').forEach((el) => {
+			kbCard.querySelectorAll<HTMLElement>('.keyboard-board [data-code="MetaLeft"] .k-label, .keyboard-board [data-code="MetaRight"] .k-label').forEach((el) => {
 				el.textContent = 'Cmd ⌘';
 				el.parentElement?.setAttribute('title', 'Command (⌘)');
 			});
-			document.querySelectorAll<HTMLElement>('.keyboard-board [data-code="AltLeft"] .k-label, .keyboard-board [data-code="AltRight"] .k-label').forEach((el) => {
+			kbCard.querySelectorAll<HTMLElement>('.keyboard-board [data-code="AltLeft"] .k-label, .keyboard-board [data-code="AltRight"] .k-label').forEach((el) => {
 				el.textContent = 'Opt ⌥';
 				el.parentElement?.setAttribute('title', 'Option (⌥)');
 			});
@@ -623,12 +668,27 @@
 			return key;
 		}
 
+		function resolveMappedCode(rawCode: string): string {
+			if (!rawCode) return '';
+			if (keyElementMap.has(rawCode)) return rawCode;
+			if (rawCode === 'OSLeft' && keyElementMap.has('MetaLeft')) return 'MetaLeft';
+			if (rawCode === 'OSRight' && keyElementMap.has('MetaRight')) return 'MetaRight';
+			return '';
+		}
+
 		function findKeyElement(code: string): HTMLElement | null {
-			if (!code) return null;
-			return keyElementMap.get(code) ?? null;
+			const mapped = resolveMappedCode(code);
+			if (!mapped) return null;
+			return keyElementMap.get(mapped) ?? null;
+		}
+
+		function clearVirtualPulseTimers() {
+			virtualPulseTimers.forEach((timer) => clearTimeout(timer));
+			virtualPulseTimers.clear();
 		}
 
 		let lastHardwareKeyDownAt = 0;
+		let lastHardwareKey: { code: string; at: number } | null = null;
 		let isKbInViewport = true;
 		if ('IntersectionObserver' in window) {
 			const kbViewportObserver = new IntersectionObserver(
@@ -646,40 +706,37 @@
 			if (!isSectionOpen(kbCard)) return true;
 			if (hasActiveModal()) return true;
 			const el = (eTarget instanceof HTMLElement ? eTarget : document.activeElement) as HTMLElement | null;
-			if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable || el.closest('[contenteditable="true"]')) && el !== mobileInput) {
+			if (el && el !== mobileInput && el.closest('input, textarea, select, [contenteditable="true"]')) {
 				return true;
 			}
-			// Do not hijack Space/Arrows/letters when user is actively focused on an external control or canvas
-			const focusedElsewhere =
-				el !== null &&
-				el !== document.body &&
-				el !== document.documentElement &&
-				!kbCard!.contains(el) &&
-				el.matches('a, button, input, textarea, select, summary, canvas, [contenteditable="true"], [role="button"], [role="slider"]');
-			if (focusedElsewhere) return true;
+			// Do not hijack Space/Enter/Arrows on toolbar buttons, accordion toggle, links, or external controls
+			if (el && el.closest('a, button, summary, canvas, [role="button"], [role="slider"]') && !(kbBoard && kbBoard.contains(el))) {
+				return true;
+			}
 			if (!isKbInViewport && !(el && kbCard!.contains(el))) return true;
 			return false;
 		}
 
 		function pulseVirtualCode(code: string, label: string) {
-			if (!code) return;
-			soundEngine.play(code);
-			activeKeys.add(code);
-			testedKeys.add(code);
-			const keyEl = findKeyElement(code);
+			const mappedCode = resolveMappedCode(code);
+			if (!mappedCode) return;
+			soundEngine.play(mappedCode);
+			activeKeys.add(mappedCode);
+			testedKeys.add(mappedCode);
+			const keyEl = keyElementMap.get(mappedCode);
 			if (keyEl) {
 				keyEl.classList.add('key-pressed', 'key-tested');
-				const prevTimer = virtualPulseTimers.get(code);
+				const prevTimer = virtualPulseTimers.get(mappedCode);
 				if (prevTimer) clearTimeout(prevTimer);
 				const timer = setTimeout(() => {
-					virtualPulseTimers.delete(code);
-					activeKeys.delete(code);
+					virtualPulseTimers.delete(mappedCode);
+					activeKeys.delete(mappedCode);
 					keyEl.classList.remove('key-pressed');
 					updateRolloverUI();
 				}, 130);
-				virtualPulseTimers.set(code, timer);
+				virtualPulseTimers.set(mappedCode, timer);
 			}
-			if (evCodeEl) evCodeEl.textContent = code;
+			if (evCodeEl) evCodeEl.textContent = mappedCode;
 			if (evKeyEl) evKeyEl.textContent = label === ' ' ? 'Space' : label;
 			if (evWhichEl) evWhichEl.textContent = '--';
 			if (evModsEl) evModsEl.textContent = 'IME / Virtual';
@@ -691,9 +748,15 @@
 		function handleKeyDown(e: KeyboardEvent) {
 			if (shouldIgnoreGlobalKeys(e.target)) return;
 			const now = performance.now();
-			const eventTs = e.timeStamp && e.timeStamp > 0 ? e.timeStamp : now;
-			const code = e.code || resolveCodeFromKey(e.key);
-			if (!code) return;
+			const hasValidTs = Number.isFinite(e.timeStamp) && e.timeStamp > 0 && e.timeStamp <= now && e.timeStamp > now - 10_000;
+			const eventTs = hasValidTs ? e.timeStamp : now;
+			const rawCode = e.code || resolveCodeFromKey(e.key);
+			if (!rawCode) return;
+			const mappedCode = resolveMappedCode(rawCode);
+			if (hasValidTs && Math.abs(e.timeStamp - Math.round(e.timeStamp / 100) * 100) < 0.001) {
+				coarsenedTsCount++;
+			}
+
 			if (
 				e.target === mobileInput &&
 				e.code &&
@@ -702,10 +765,11 @@
 				e.key !== 'Process'
 			) {
 				lastHardwareKeyDownAt = now;
+				lastHardwareKey = { code: mappedCode || rawCode, at: now };
 			}
 
 			if (!e.repeat) {
-				soundEngine.play(code);
+				soundEngine.play(mappedCode || rawCode);
 			}
 
 			const inMobileInput = document.activeElement === mobileInput;
@@ -718,12 +782,12 @@
 				? ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'F1', 'F3', 'F7', 'ContextMenu']
 				: ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', 'F1', 'F3', 'F7', 'ContextMenu'];
 
-			if (isFocused && keysToPrevent.includes(code)) {
+			if (isFocused && (keysToPrevent.includes(rawCode) || (mappedCode && keysToPrevent.includes(mappedCode)))) {
 				e.preventDefault();
 			}
 
-			// 1. Hardware Dispatch Latency (authentic delta; never synthesize fake numbers)
-			if (e.timeStamp && dispatchLatEl) {
+			// 1. Hardware Dispatch Latency (authentic delta; only on non-repeat sane timestamps)
+			if (!e.repeat && hasValidTs && dispatchLatEl) {
 				const lat = now - e.timeStamp;
 				if (lat >= 0 && lat <= 500) {
 					dispatchLatEl.textContent = lat.toFixed(2);
@@ -732,29 +796,38 @@
 				}
 			}
 
-			// 2. Switch Chatter / Rebound Bounce Monitor (<15ms repeat on same key using event timestamp)
-			const lastRelease = keyReleaseTimes.get(code);
-			const bounceDelta = lastRelease !== undefined ? eventTs - lastRelease : -1;
-			if (bounceDelta >= 0 && bounceDelta < 15 && !e.repeat) {
-				chatterCount++;
-				if (chatterStatusEl) {
-					chatterStatusEl.textContent = 'Warning';
-					chatterStatusEl.style.color = 'var(--danger-text)';
-				}
-				if (chatterSubEl) {
-					chatterSubEl.textContent = `${chatterCount} bounce(s) on ${code} (${bounceDelta.toFixed(1)}ms)`;
-					chatterSubEl.style.color = 'var(--danger-text)';
+			// 2. Switch Chatter / Rebound Bounce Monitor (<15ms repeat on same mapped key; ignore 0ms/coarsened timestamps)
+			const trackCode = mappedCode;
+			if (trackCode) {
+				const lastRelease = keyReleaseTimes.get(trackCode);
+				const bounceDelta = lastRelease !== undefined ? eventTs - lastRelease : -1;
+				if (bounceDelta > 0 && bounceDelta < 15 && !e.repeat) {
+					chatterCount++;
+					const msg = `${chatterCount} bounce(s) on ${trackCode} (${bounceDelta.toFixed(1)}ms)`;
+					if (chatterStatusEl) {
+						chatterStatusEl.textContent = 'Warning';
+						chatterStatusEl.style.color = 'var(--danger-text)';
+					}
+					if (chatterSubEl) {
+						chatterSubEl.textContent = msg;
+						chatterSubEl.title = msg;
+						chatterSubEl.style.color = 'var(--danger-text)';
+					}
+				} else if (chatterCount === 0 && coarsenedTsCount >= 2 && chatterSubEl) {
+					const msg = 'Timer coarsened (approx.)';
+					chatterSubEl.textContent = msg;
+					chatterSubEl.title = 'Browser reduces event.timeStamp precision (~100 ms buckets), limiting sub-15 ms chatter detection.';
 				}
 			}
 
-			// 3. Update Active & Tested Sets
-			if (!e.repeat) {
-				activeKeys.add(code);
-				testedKeys.add(code);
+			// 3. Update Active & Tested Sets (strictly limited to keys mapped in the 104-key matrix)
+			if (!e.repeat && mappedCode) {
+				activeKeys.add(mappedCode);
+				testedKeys.add(mappedCode);
 			}
 
 			// 4. Visual keycap activation
-			const keyEl = findKeyElement(code);
+			const keyEl = mappedCode ? keyElementMap.get(mappedCode) : null;
 			if (keyEl) {
 				keyEl.classList.add('key-pressed');
 				keyEl.classList.add('key-tested');
@@ -762,7 +835,13 @@
 
 			// 5. Update Inspector Readout & LEDs
 			updateLEDs(e);
-			if (evCodeEl) evCodeEl.textContent = code;
+			if (evCodeEl) {
+				evCodeEl.textContent = mappedCode
+					? mappedCode !== rawCode
+						? `${mappedCode} (${rawCode})`
+						: mappedCode
+					: `${rawCode} (unmapped)`;
+			}
 			if (evKeyEl) evKeyEl.textContent = e.key === ' ' ? 'Space' : e.key;
 			if (evWhichEl) evWhichEl.textContent = (e.keyCode || e.which || '--').toString();
 			if (evModsEl) {
@@ -780,36 +859,35 @@
 		}
 
 		function handleKeyUp(e: KeyboardEvent) {
-			const code = e.code || resolveCodeFromKey(e.key);
-			if (!code) return;
+			const rawCode = e.code || resolveCodeFromKey(e.key);
+			if (!rawCode) return;
+			const mappedCode = resolveMappedCode(rawCode);
 			// Always let already-active keys release cleanly so focus/scroll shifts cannot leave stuck highlights
-			if (shouldIgnoreGlobalKeys(e.target) && !activeKeys.has(code)) return;
+			if (shouldIgnoreGlobalKeys(e.target) && !(mappedCode && activeKeys.has(mappedCode))) return;
 
 			// PrintScreen often fires keyup-only on Windows/Linux
-			if (code === 'PrintScreen' && !testedKeys.has(code)) {
-				testedKeys.add(code);
-				const prtEl = findKeyElement(code);
-				prtEl?.classList.add('key-tested');
+			if (mappedCode === 'PrintScreen' && !testedKeys.has(mappedCode)) {
+				testedKeys.add(mappedCode);
+				keyElementMap.get(mappedCode)?.classList.add('key-tested');
 				updateMatrixCoverageUI();
 			}
 
-			activeKeys.delete(code);
-			const releaseTs = e.timeStamp && e.timeStamp > 0 ? e.timeStamp : performance.now();
-			keyReleaseTimes.set(code, releaseTs);
+			if (mappedCode) {
+				activeKeys.delete(mappedCode);
+				const now = performance.now();
+				const hasValidTs = Number.isFinite(e.timeStamp) && e.timeStamp > 0 && e.timeStamp <= now && e.timeStamp > now - 10_000;
+				keyReleaseTimes.set(mappedCode, hasValidTs ? e.timeStamp : now);
+				keyElementMap.get(mappedCode)?.classList.remove('key-pressed');
 
-			const keyEl = findKeyElement(code);
-			if (keyEl) {
-				keyEl.classList.remove('key-pressed');
-			}
-
-			// On macOS, Cmd+Key suppresses the character key's keyup; release non-modifier keys when Meta lifts
-			if (code === 'MetaLeft' || code === 'MetaRight') {
-				activeKeys.forEach((k) => {
-					if (!k.startsWith('Meta') && !k.startsWith('Shift') && !k.startsWith('Control') && !k.startsWith('Alt')) {
-						activeKeys.delete(k);
-						findKeyElement(k)?.classList.remove('key-pressed');
-					}
-				});
+				// On macOS, Cmd+Key suppresses the character key's keyup; release non-modifier keys when Meta lifts
+				if (isMac && (mappedCode === 'MetaLeft' || mappedCode === 'MetaRight')) {
+					activeKeys.forEach((k) => {
+						if (!k.startsWith('Meta') && !k.startsWith('Shift') && !k.startsWith('Control') && !k.startsWith('Alt')) {
+							activeKeys.delete(k);
+							findKeyElement(k)?.classList.remove('key-pressed');
+						}
+					});
+				}
 			}
 
 			updateLEDs(e);
@@ -819,15 +897,33 @@
 		// Mobile software keyboard IME input bridge (Android Chrome / iOS Safari often emit e.code === '')
 		if (mobileInput) {
 			mobileInput.addEventListener('beforeinput', (e: InputEvent) => {
-				if (performance.now() - lastHardwareKeyDownAt < 40) return;
+				const now = performance.now();
+				const matchAndConsume = (expectedCode: string) => {
+					if (lastHardwareKey && lastHardwareKey.code === expectedCode && now - lastHardwareKey.at < 200) {
+						lastHardwareKey = null;
+						return true;
+					}
+					return false;
+				};
 				if (e.inputType === 'deleteContentBackward') {
+					if (matchAndConsume('Backspace') || now - lastHardwareKeyDownAt < 80) return;
 					pulseVirtualCode('Backspace', 'Bksp');
 				} else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') {
+					if (matchAndConsume('Enter') || now - lastHardwareKeyDownAt < 80) return;
 					pulseVirtualCode('Enter', 'Enter');
 				} else if (e.data && e.data.length > 0) {
-					const ch = e.data.slice(-1);
-					const code = resolveCodeFromKey(ch);
-					if (code) pulseVirtualCode(code, ch);
+					if (e.data.length === 1) {
+						const rawCode = resolveCodeFromKey(e.data);
+						const mappedCode = resolveMappedCode(rawCode);
+						if (matchAndConsume(mappedCode || rawCode) || now - lastHardwareKeyDownAt < 80) return;
+					} else if (now - lastHardwareKeyDownAt < 80) {
+						return;
+					}
+					for (const ch of e.data) {
+						const rawCode = resolveCodeFromKey(ch);
+						const mappedCode = resolveMappedCode(rawCode);
+						if (mappedCode) pulseVirtualCode(mappedCode, ch);
+					}
 				}
 			});
 			mobileInput.addEventListener('input', () => {
@@ -840,11 +936,16 @@
 
 		// Reset Button
 		function resetMatrix() {
+			clearVirtualPulseTimers();
 			activeKeys.clear();
 			testedKeys.clear();
 			peakRollover = 0;
 			chatterCount = 0;
+			coarsenedTsCount = 0;
+			lastHardwareKey = null;
+			lastHardwareKeyDownAt = 0;
 			keyReleaseTimes.clear();
+			if (mobileInput) mobileInput.value = '';
 
 			allKeyElements.forEach(k => {
 				k.classList.remove('key-pressed', 'key-tested');
@@ -859,6 +960,7 @@
 			}
 			if (chatterSubEl) {
 				chatterSubEl.textContent = '0 bounces < 15ms';
+				chatterSubEl.title = '';
 				chatterSubEl.style.color = '';
 			}
 			if (testedCountEl) testedCountEl.textContent = '0';
@@ -906,23 +1008,15 @@
 			keyEl.addEventListener('pointerleave', releaseHandler);
 		});
 
-		// Clear pressed state on window blur (e.g. Alt-Tab or app switch)
+		// Clear pressed state and pending pulse timers on window blur (e.g. Alt-Tab or app switch)
 		window.addEventListener('blur', () => {
+			clearVirtualPulseTimers();
 			activeKeys.clear();
 			allKeyElements.forEach(k => k.classList.remove('key-pressed'));
 			updateRolloverUI();
 		});
 
 		window.addEventListener('keydown', handleKeyDown);
-		window.addEventListener('keypress', (e: KeyboardEvent) => {
-			if (shouldIgnoreGlobalKeys(e.target)) return;
-			const inMobileInput = document.activeElement === mobileInput;
-			const isFocused = document.activeElement === container ||
-				(container !== null && container.contains(document.activeElement) && !inMobileInput);
-			if (isFocused && (e.key === ' ' || e.code === 'Space')) {
-				e.preventDefault();
-			}
-		});
 		window.addEventListener('keyup', handleKeyUp);
 		if (resetBtn) resetBtn.addEventListener('click', resetMatrix);
 
@@ -1142,6 +1236,12 @@
 	.kb-chassis:focus-within {
 		border-color: rgba(var(--accent-rgb), 0.45);
 	}
+	.kb-chassis:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+		border-color: var(--accent);
+		box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.25);
+	}
 
 	.kb-focus-hint {
 		display: flex;
@@ -1163,6 +1263,41 @@
 	}
 
 	/* 104-KEY BOARD WRAPPER */
+	.kb-board-wrap {
+		position: relative;
+		width: 100%;
+		min-width: 0;
+	}
+	.kb-board-wrap::before,
+	.kb-board-wrap::after {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		width: 28px;
+		pointer-events: none;
+		opacity: 0;
+		transition: opacity 0.18s ease;
+		z-index: 2;
+	}
+	.kb-board-wrap::before {
+		left: 0;
+		background: linear-gradient(to right, rgba(203, 213, 225, 0.92), transparent);
+	}
+	.kb-board-wrap::after {
+		right: 0;
+		background: linear-gradient(to left, rgba(203, 213, 225, 0.92), transparent);
+	}
+	:global(html[data-theme="dark"]) .kb-board-wrap::before {
+		background: linear-gradient(to right, rgba(13, 15, 20, 0.92), transparent);
+	}
+	:global(html[data-theme="dark"]) .kb-board-wrap::after {
+		background: linear-gradient(to left, rgba(13, 15, 20, 0.92), transparent);
+	}
+	.kb-board-wrap.has-scroll-left::before,
+	.kb-board-wrap.has-scroll-right::after {
+		opacity: 1;
+	}
 	.keyboard-board {
 		display: flex;
 		gap: 1em;
@@ -1213,8 +1348,11 @@
 		margin-bottom: 0.35em;
 	}
 
+	.kb-spacer-esc {
+		flex: 1;
+	}
 	.kb-spacer-sm {
-		flex: 0.45;
+		flex: 0.5;
 	}
 	.kb-nav-spacer {
 		height: 38px;
@@ -1448,7 +1586,7 @@
 		color: var(--accent-text);
 		font-weight: 600;
 	}
-	@media (max-width: 960px) {
+	@media (max-width: 1040px) {
 		.kb-scroll-cue {
 			display: inline;
 		}

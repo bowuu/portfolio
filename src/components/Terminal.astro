@@ -58,7 +58,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 
 			<!-- Right: flat GTK-style window controls (−  □  ×) -->
 			<div class="terminal-wm-btns" aria-label="Window controls">
-				<button class="wm-btn wm-min" id="term-min-btn" type="button" title="Close (Esc)" aria-label="Minimize">
+				<button class="wm-btn wm-min" id="term-min-btn" type="button" title="Close (Esc)" aria-label="Close terminal">
 					<svg viewBox="0 0 10 10" width="10" height="10"><line x1="1" y1="5" x2="9" y2="5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
 				</button>
 				<button class="wm-btn wm-max" id="term-max-btn" type="button" title="Toggle fullscreen" aria-label="Maximize">
@@ -144,6 +144,99 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 
 		let history: string[] = [];
 		let historyIndex = -1;
+		const cadCount = modal.getAttribute('data-cad-count') || '0';
+		const focusTimers = new Set<number>();
+		const sudoTimers = new Set<number>();
+
+		function scheduleTrackedTimer(pool: Set<number>, fn: () => void, ms: number) {
+			const id = window.setTimeout(() => {
+				pool.delete(id);
+				fn();
+			}, ms);
+			pool.add(id);
+		}
+
+		function clearTimerPool(pool: Set<number>) {
+			pool.forEach((id) => window.clearTimeout(id));
+			pool.clear();
+		}
+
+		async function loadVfsOrReport(): Promise<typeof import('../lib/vfs') | null> {
+			try {
+				return await ensureVfs();
+			} catch (err) {
+				const detail = err instanceof Error ? err.message : 'module failed to load';
+				appendOutput(`<span class="term-err">VFS unavailable: ${escapeHtml(detail)}</span>`);
+				return null;
+			}
+		}
+
+		async function loadEasterEggsOrReport(): Promise<boolean> {
+			try {
+				const ensure = (window as any).__ensureEasterEggs;
+				if (typeof ensure !== 'function') {
+					appendOutput('<span class="term-err">Lab Extras loader unavailable.</span>');
+					return false;
+				}
+				await ensure();
+				return true;
+			} catch (err) {
+				const detail = err instanceof Error ? err.message : 'module failed to load';
+				appendOutput(`<span class="term-err">Failed to load Lab Extras module: ${escapeHtml(detail)}</span>`);
+				return false;
+			}
+		}
+
+		function tokenizeArgs(raw: string): string[] {
+			const tokens: string[] = [];
+			let cur = '';
+			let quote: '"' | "'" | null = null;
+			let escaping = false;
+			let hasToken = false;
+			for (let i = 0; i < raw.length; i++) {
+				const ch = raw[i];
+				if (escaping) {
+					cur += ch;
+					hasToken = true;
+					escaping = false;
+					continue;
+				}
+				if (ch === '\\' && quote !== "'") {
+					escaping = true;
+					continue;
+				}
+				if (quote) {
+					if (ch === quote) {
+						quote = null;
+					} else {
+						cur += ch;
+						hasToken = true;
+					}
+					continue;
+				}
+				if (ch === '"' || ch === "'") {
+					quote = ch;
+					hasToken = true;
+					continue;
+				}
+				if (/\s/.test(ch)) {
+					if (hasToken) {
+						tokens.push(cur);
+						cur = '';
+						hasToken = false;
+					}
+					continue;
+				}
+				cur += ch;
+				hasToken = true;
+			}
+			if (escaping) {
+				cur += '\\';
+				hasToken = true;
+			}
+			if (hasToken) tokens.push(cur);
+			return tokens;
+		}
 
 		const COMMANDS = [
 			'help',
@@ -154,6 +247,8 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 			'skills',
 			'projects',
 			'tests',
+			'test',
+			'lab',
 			'network',
 			'ping',
 			'speed',
@@ -224,11 +319,12 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 		];
 
 		function openTerminal() {
-			ensureVfs(); // Preload VFS on demand when terminal opens
 			modal?.classList.add('open');
 			openModalFocus(modal, input);
 			pushModalHistory('terminal-modal', closeTerminal);
-			setTimeout(() => {
+			clearTimerPool(focusTimers);
+			scheduleTrackedTimer(focusTimers, () => {
+				if (!modal?.classList.contains('open')) return;
 				input?.focus();
 				if (screen) screen.scrollTop = screen.scrollHeight;
 			}, 60);
@@ -236,6 +332,8 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 
 		function closeTerminal() {
 			if (!modal?.classList.contains('open')) return;
+			clearTimerPool(focusTimers);
+			clearTimerPool(sudoTimers);
 			modal.classList.remove('open');
 			closeModalFocus(modal);
 			popModalHistory('terminal-modal');
@@ -251,7 +349,8 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 
 		function toggleMaximize() {
 			win?.classList.toggle('maximized');
-			setTimeout(() => {
+			scheduleTrackedTimer(focusTimers, () => {
+				if (!modal?.classList.contains('open')) return;
 				input?.focus();
 				if (screen) screen.scrollTop = screen.scrollHeight;
 			}, 50);
@@ -331,9 +430,6 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 			input?.focus();
 		});
 
-		(window as any).__toggleTerminalTransparency = toggleTransparency;
-		(window as any).__toggleTerminalBlur = toggleBlur;
-
 		// Window control listeners
 		headerToggle?.addEventListener('click', toggleTerminal);
 		closeBtn?.addEventListener('click', closeTerminal);
@@ -400,6 +496,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 		}
 
 		function clearOutput() {
+			clearTimerPool(sudoTimers);
 			if (historyEl) {
 				historyEl.innerHTML = '';
 				if (screen) screen.scrollTop = 0;
@@ -444,10 +541,14 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
     tree - list directory contents in a tree-like hierarchy
 
 <span class="term-head">SYNOPSIS</span>
-    <span class="term-hl">tree</span> [-L LEVEL] [DIRECTORY]
+    <span class="term-hl">tree</span> [-d] [-L LEVEL] [DIRECTORY]
 
 <span class="term-head">DESCRIPTION</span>
-    Produce a depth-indented visual listing of files and directories in the VFS.`,
+    Produce a depth-indented visual listing of files and directories in the VFS.
+
+<span class="term-head">OPTIONS</span>
+    <span class="term-cyan">-d</span>         list directories only
+    <span class="term-cyan">-L LEVEL</span>   descend only LEVEL directories deep (0 shows root only)`,
 
 			head: `
 <span class="term-head">NAME</span>
@@ -557,7 +658,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
     <span class="term-cyan">grid</span>
         toggle the XY reference floor grid on / off
     <span class="term-cyan">list</span>
-        list all 11 Autodesk Inventor CAD models in catalog`,
+        list all ${escapeHtml(cadCount)} Autodesk Inventor CAD models in catalog`,
 
 			theme: `
 <span class="term-head">NAME</span>
@@ -791,6 +892,24 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 <span class="term-head">DESCRIPTION</span>
     Navigate to the ephemeral, zero-logging client hardware and Anycast edge telemetry inspector (#debug).`,
 
+			diag: `
+<span class="term-head">NAME</span>
+    diag - export ephemeral client diagnostics snapshot as JSON
+
+<span class="term-head">SYNOPSIS</span>
+    <span class="term-hl">diag</span> [--copy | --download]
+    <span class="term-hl">export</span> [--copy | --download]
+
+<span class="term-head">DESCRIPTION</span>
+    Collect current client-side network, hardware, display, and media telemetry
+    into a JSON report. Zero data leaves your browser.
+
+<span class="term-head">OPTIONS</span>
+    <span class="term-cyan">-c, --copy</span>
+        copy the JSON diagnostics report to the clipboard
+    <span class="term-cyan">-d, --download</span>
+        download the JSON diagnostics report as a local file`,
+
 			visitor: `
 <span class="term-head">NAME</span>
     visitor - query anonymous Cloudflare D1 visitor counter
@@ -992,7 +1111,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 
 		function showManPage(page: string) {
 			const rawP = page.toLowerCase();
-			const aliasMap: Record<string, string> = { boot: 'uboot', zerog: 'gravity' };
+			const aliasMap: Record<string, string> = { boot: 'uboot', zerog: 'gravity', export: 'diag' };
 			const p = aliasMap[rawP] || rawP;
 			if (MAN_PAGES[p]) {
 				appendOutput(MAN_PAGES[p]);
@@ -1015,6 +1134,8 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 			history.push(trimmed);
 			historyIndex = history.length;
 
+			const firstSpaceIdx = trimmed.search(/\s/);
+			const rawArgsStr = firstSpaceIdx === -1 ? '' : trimmed.slice(firstSpaceIdx + 1);
 			const parts = trimmed.split(/\s+/);
 			const cmd = parts[0].toLowerCase();
 			const args = parts.slice(1);
@@ -1049,7 +1170,7 @@ These shell commands are defined internally. Type <span class="term-hl">'help'</
   <span class="term-hl">about</span>                    Hardware engineering background &amp; focus
   <span class="term-hl">audio</span>                    Audio DAC &amp; 20Hz-20kHz spectrum lab (#audio-lab)
   <span class="term-hl">blur</span> [on|off]            Toggle background blur filter
-  <span class="term-hl">cad</span> [spin|grid|slice]    3D CAD viewer controls &amp; slicer (#cad-viewer)
+  <span class="term-hl">cad</span> [spin|grid|slice|list] 3D CAD viewer controls &amp; slicer (#cad-viewer)
   <span class="term-hl">clear</span>                    Clear terminal screen output
   <span class="term-hl">codec</span> [studio]           Launch WebCodecs video studio (#video-codec-spotlight)
   <span class="term-hl">date</span>                     Display current UTC timestamp
@@ -1138,7 +1259,7 @@ Verified Profiles:
   <span class="term-cyan">[01] PlayKeys</span>
        Manifest V3 extension for global media keys, status badges, and self-hosted Plex servers.
   <span class="term-cyan">[02] 3D CAD Repository</span>
-       11 production Autodesk Inventor models with authentic .stp downloads.
+       ${escapeHtml(cadCount)} production Autodesk Inventor models with authentic .stp downloads.
   <span class="term-cyan">[03] Interactive Lab Suites</span>
        Network Anycast benchmark, Display/Audio analyzers, WebCodecs Studio, Mouse &amp; Keyboard testers.
   <span class="term-cyan">[04] D1 Visitor Counter</span>
@@ -1231,12 +1352,11 @@ Verified Profiles:
 						appendOutput('<span class="term-cyan">&rarr; Centrifuge Stress Test engaged on 3D CAD viewer (#cad-viewer)! (10,000 RPM)</span>');
 						break;
 					}
-					const cadCount = modal?.getAttribute('data-cad-count') || '11';
 					const cadList = modal?.getAttribute('data-cad-list') || '';
 					appendOutput(`
 <span class="term-head">Autodesk Inventor 3D CAD Catalog (${escapeHtml(cadCount)} Models):</span>
 ${escapeHtml(cadList)}
-<span class="term-dim">All models render in Three.js WebGL with authentic .stp downloads under /public/models/.</span>`);
+<span class="term-dim">All models render in Three.js WebGL with authentic .stp downloads under /models/.</span>`);
 					break;
 
 				case 'debug':
@@ -1642,7 +1762,7 @@ Hit any key to stop autoboot:  0
 				case 'wafer':
 					const isWaferGui = args.some(a => a === '-g' || a === '--gui' || a === '--map');
 					if (isWaferGui) {
-						await (window as any).__ensureEasterEggs?.();
+						if (!(await loadEasterEggsOrReport())) break;
 						if (typeof (window as any).__openWaferMap === 'function') {
 							closeTerminal();
 							(window as any).__openWaferMap();
@@ -1743,7 +1863,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 
 				case 'gravity':
 				case 'zerog':
-					await (window as any).__ensureEasterEggs?.();
+					if (!(await loadEasterEggsOrReport())) break;
 					if (typeof (window as any).__toggleZeroG === 'function') {
 						closeTerminal();
 						(window as any).__toggleZeroG();
@@ -1754,7 +1874,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'tilt':
-					await (window as any).__ensureEasterEggs?.();
+					if (!(await loadEasterEggsOrReport())) break;
 					if (typeof (window as any).__toggleTilt === 'function') {
 						closeTerminal();
 						(window as any).__toggleTilt();
@@ -1765,7 +1885,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'degauss':
-					await (window as any).__ensureEasterEggs?.();
+					if (!(await loadEasterEggsOrReport())) break;
 					if (typeof (window as any).__toggleDegauss === 'function') {
 						closeTerminal();
 						(window as any).__toggleDegauss();
@@ -1776,7 +1896,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'cyclone':
-					await (window as any).__ensureEasterEggs?.();
+					if (!(await loadEasterEggsOrReport())) break;
 					if (typeof (window as any).__toggleSphere === 'function') {
 						closeTerminal();
 						(window as any).__toggleSphere();
@@ -1787,7 +1907,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'dissolve':
-					await (window as any).__ensureEasterEggs?.();
+					if (!(await loadEasterEggsOrReport())) break;
 					if (typeof (window as any).__toggleQuantum === 'function') {
 						closeTerminal();
 						(window as any).__toggleQuantum();
@@ -1798,7 +1918,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'thermal':
-					await (window as any).__ensureEasterEggs?.();
+					if (!(await loadEasterEggsOrReport())) break;
 					if (typeof (window as any).__toggleThermal === 'function') {
 						closeTerminal();
 						(window as any).__toggleThermal();
@@ -1809,7 +1929,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'boop':
-					await (window as any).__ensureEasterEggs?.();
+					if (!(await loadEasterEggsOrReport())) break;
 					if (typeof (window as any).__boopDog === 'function') {
 						closeTerminal();
 						(window as any).__closeAllEasterEggs?.();
@@ -1821,7 +1941,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'multiplier':
-					await (window as any).__ensureEasterEggs?.();
+					if (!(await loadEasterEggsOrReport())) break;
 					if (typeof (window as any).__openMultiplier === 'function') {
 						closeTerminal();
 						(window as any).__openMultiplier();
@@ -1832,7 +1952,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'extras':
-					await (window as any).__ensureEasterEggs?.();
+					if (!(await loadEasterEggsOrReport())) break;
 					if (typeof (window as any).__toggleLabExtras === 'function') {
 						closeTerminal();
 						(window as any).__toggleLabExtras();
@@ -1852,7 +1972,8 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 <span class="term-err">Kernel panic - not syncing: Attempted to kill init! exitcode=0x0000000b</span>
 <span class="term-err">CPU: 0 PID: 1 Comm: swapper/0 Not tainted 6.12.0-ate-val #1</span>
 <span class="term-dim">[system halted in immutable squashfs]</span>`);
-						setTimeout(() => {
+						scheduleTrackedTimer(sudoTimers, () => {
+							if (!modal?.classList.contains('open')) return;
 							appendOutput('<span class="term-cyan">&rarr; System recovered. brobOS filesystem is protected by hardware write-protect jumper WP#1.</span>');
 						}, 1800);
 					} else {
@@ -1863,13 +1984,15 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					break;
 
 				case 'pwd': {
-					const vfs = await ensureVfs();
+					const vfs = await loadVfsOrReport();
+					if (!vfs) break;
 					appendOutput(escapeHtml(vfs.getCwd()));
 					break;
 				}
 
 				case 'cd': {
-					const vfs = await ensureVfs();
+					const vfs = await loadVfsOrReport();
+					if (!vfs) break;
 					const cdTarget = args[0] || '';
 					const cdRes = vfs.changeDirectory(cdTarget);
 					if (!cdRes.success) {
@@ -1883,7 +2006,8 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 
 				case 'ls':
 				case 'dir': {
-					const vfs = await ensureVfs();
+					const vfs = await loadVfsOrReport();
+					if (!vfs) break;
 					const lsIsAll = args.some(a => a.startsWith('-') && a.includes('a'));
 					const lsIsLong = args.some(a => a.startsWith('-') && a.includes('l'));
 					const lsIsHuman = args.some(a => a.startsWith('-') && a.includes('h'));
@@ -1894,7 +2018,8 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 				}
 
 				case 'cat': {
-					const vfs = await ensureVfs();
+					const vfs = await loadVfsOrReport();
+					if (!vfs) break;
 					if (args.length === 0) {
 						appendOutput('<span class="term-err">cat: missing file operand. Try "cat README.md" or "cat package.json"</span>');
 					} else {
@@ -1908,18 +2033,44 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 
 				case 'head':
 				case 'tail': {
-					const vfs = await ensureVfs();
+					const vfs = await loadVfsOrReport();
+					if (!vfs) break;
 					let lineCount = 10;
-					let skipIdx = -1;
-					const nIdx = args.indexOf('-n');
-					if (nIdx !== -1 && args[nIdx + 1] && /^\d+$/.test(args[nIdx + 1])) {
-						lineCount = Math.max(1, parseInt(args[nIdx + 1], 10));
-						skipIdx = nIdx + 1;
-					} else {
-						const shortFlag = args.find(a => /^-\d+$/.test(a));
-						if (shortFlag) lineCount = Math.max(1, parseInt(shortFlag.slice(1), 10));
+					let targetPath = '';
+					let parseErr = '';
+					for (let i = 0; i < args.length; i++) {
+						const a = args[i];
+						if (a === '--') {
+							if (i + 1 < args.length && !targetPath) targetPath = args[i + 1];
+							break;
+						}
+						if (a === '-n') {
+							const val = args[++i];
+							if (val === undefined || !/^\d+$/.test(val)) {
+								parseErr = `${cmd}: invalid number of lines: '${val ?? ''}'`;
+								break;
+							}
+							lineCount = parseInt(val, 10);
+						} else if (a.startsWith('-n') && a.length > 2) {
+							const val = a.slice(2);
+							if (!/^\d+$/.test(val)) {
+								parseErr = `${cmd}: invalid number of lines: '${val}'`;
+								break;
+							}
+							lineCount = parseInt(val, 10);
+						} else if (/^-\d+$/.test(a)) {
+							lineCount = parseInt(a.slice(1), 10);
+						} else if (a.startsWith('-')) {
+							parseErr = `${cmd}: invalid option: '${a}'`;
+							break;
+						} else if (!targetPath) {
+							targetPath = a;
+						}
 					}
-					const targetPath = args.find((a, i) => !a.startsWith('-') && i !== skipIdx) || '';
+					if (parseErr) {
+						appendOutput(`<span class="term-err">${escapeHtml(parseErr)}</span>`);
+						break;
+					}
 					const res = cmd === 'head'
 						? vfs.headFile(targetPath, lineCount)
 						: vfs.tailFile(targetPath, lineCount);
@@ -1928,20 +2079,55 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 				}
 
 				case 'grep': {
-					const vfs = await ensureVfs();
-					const grepPattern = args[0] || '';
-					const grepTarget = args[1] || '';
+					const vfs = await loadVfsOrReport();
+					if (!vfs) break;
+					const grepArgs = tokenizeArgs(rawArgsStr);
+					const grepPattern = grepArgs[0] || '';
+					const grepTarget = grepArgs[1] || '';
 					const grepRes = vfs.grepFile(grepPattern, grepTarget);
 					appendOutput(grepRes.output);
 					break;
 				}
 
 				case 'tree': {
-					const vfs = await ensureVfs();
-					const treeLIdx = args.findIndex(a => a === '-L' || a === '-d');
-					const treeDepth = treeLIdx !== -1 && args[treeLIdx + 1] ? parseInt(args[treeLIdx + 1], 10) || 3 : 3;
-					const treeTarget = args.find((a, i) => !a.startsWith('-') && (treeLIdx === -1 || i !== treeLIdx + 1)) || '';
-					const treeRes = vfs.tree(treeTarget, treeDepth);
+					const vfs = await loadVfsOrReport();
+					if (!vfs) break;
+					let treeDepth = 3;
+					let dirsOnly = false;
+					let treeTarget = '';
+					let treeErr = '';
+					for (let i = 0; i < args.length; i++) {
+						const a = args[i];
+						if (a === '-d') {
+							dirsOnly = true;
+						} else if (a === '-L') {
+							const val = args[++i];
+							const parsed = val !== undefined ? parseInt(val, 10) : NaN;
+							if (val === undefined || !/^\d+$/.test(val) || Number.isNaN(parsed)) {
+								treeErr = 'tree: invalid level, must be a non-negative integer.';
+								break;
+							}
+							treeDepth = parsed;
+						} else if (a.startsWith('-L') && a.length > 2) {
+							const val = a.slice(2);
+							const parsed = parseInt(val, 10);
+							if (!/^\d+$/.test(val) || Number.isNaN(parsed)) {
+								treeErr = 'tree: invalid level, must be a non-negative integer.';
+								break;
+							}
+							treeDepth = parsed;
+						} else if (a.startsWith('-')) {
+							treeErr = `tree: invalid option: '${a}'`;
+							break;
+						} else if (!treeTarget) {
+							treeTarget = a;
+						}
+					}
+					if (treeErr) {
+						appendOutput(`<span class="term-err">${escapeHtml(treeErr)}</span>`);
+						break;
+					}
+					const treeRes = vfs.tree(treeTarget, treeDepth, { dirsOnly });
 					appendOutput(treeRes.output);
 					break;
 				}
@@ -2010,7 +2196,8 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					openSection(parentAccordion);
 				}
 				(window as any).__lockScrollSpy?.(id);
-				el.scrollIntoView({ behavior: 'smooth' });
+				const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+				el.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth' });
 			}
 		}
 
@@ -2068,12 +2255,8 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 				} else {
 					const lastToken = tokens[tokens.length - 1];
 					const snapshot = input.value;
-					let vfs: typeof import('../lib/vfs');
-					try {
-						vfs = await ensureVfs();
-					} catch {
-						return;
-					}
+					const vfs = await loadVfsOrReport();
+					if (!vfs) return;
 					if (input.value !== snapshot) return;
 					const matches = vfs.autocompletePath(lastToken);
 					if (matches.length === 1) {
@@ -2114,7 +2297,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 	.terminal-modal {
 		position: fixed;
 		inset: 0;
-		z-index: 9999;
+		z-index: 1000002;
 		display: none;
 		align-items: center;
 		justify-content: center;
@@ -2599,6 +2782,20 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 		}
 		.term-input {
 			font-size: 16px;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.terminal-window,
+		.wm-btn,
+		.wm-fx,
+		.wm-fx svg,
+		.wm-fx.wm-toggle::after,
+		:global(.term-link) {
+			transition: none !important;
+		}
+		.wm-fx:hover svg {
+			transform: none !important;
 		}
 	}
 </style>

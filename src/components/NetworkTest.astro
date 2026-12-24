@@ -44,12 +44,12 @@
 				<div class="b-tile-value-wrap">
 					<span id="speed-ping" class="b-tile-num mono">--</span>
 					<span class="b-tile-unit">ms</span>
-					<span class="loss-badge mono" id="speed-loss-badge" title="Drop rate across 16 sequential Anycast edge ping requests.">
-						<span id="speed-loss">0</span>% loss
+					<span class="loss-badge mono" id="speed-loss-badge" tabindex="0" aria-label="Packet loss across 16 sequential Anycast edge ping requests" title="Drop rate across 16 sequential Anycast edge ping requests.">
+						<span id="speed-loss">--</span>% loss
 					</span>
 				</div>
 				<span class="b-tile-sub">
-					<span id="speed-jitter">Jitter: -- ms</span> ▪ <span id="speed-loss-sub">0/16 lost</span>
+					<span id="speed-jitter">Jitter: -- ms</span> ▪ <span id="speed-loss-sub">0/16 queued</span>
 				</span>
 			</div>
 
@@ -68,7 +68,7 @@
 					<span id="speed-up" class="b-tile-num mono">--</span>
 					<span id="speed-up-unit" class="b-tile-unit">Mbps</span>
 				</div>
-				<span id="speed-up-sub" class="b-tile-sub">Return Pipeline</span>
+				<span id="speed-up-sub" class="b-tile-sub" title="Steady-state throughput uses a burst-resilient [p50, p90) trimmed mean across 500 ms proportional buckets.">Return Pipeline</span>
 			</div>
 
 			<div class="b-tile">
@@ -77,7 +77,7 @@
 					<span id="speed-bloat" class="b-tile-num mono">--</span>
 					<span id="speed-bloat-unit" class="b-tile-unit">Grade</span>
 				</div>
-				<span id="speed-bloat-sub" class="b-tile-sub">Loaded Ping &Delta;</span>
+				<span id="speed-bloat-sub" class="b-tile-sub" title="Delta compares loaded p50 latency against idle p50 latency during download and upload phases.">Loaded Ping &Delta;</span>
 			</div>
 		</div>
 
@@ -106,6 +106,7 @@
 		UPLOAD_WARMUP_MS,
 		classifyUploadFailure,
 		computeBaselinePing,
+		computeMedianPing,
 		createUploadAccumulator,
 		formatTransferSize,
 		getNextUploadPlan,
@@ -114,11 +115,44 @@
 
 	let isBenchmarking = false;
 	let benchmarkAbortCtrl: AbortController | null = null;
+	let cachedUploadBlob: Blob | null = null;
 
 	let clientLat = 0;
 	let clientLon = 0;
+	let hasClientCoords = false;
 	let detectedColo = '';
-	let detectedCity = '';
+
+	function getUploadBlob(): Blob {
+		if (!cachedUploadBlob) {
+			const upMaxBuf = new Uint8Array(UPLOAD_MAX_CHUNK_BYTES);
+			// Populate every byte with fast non-zero xorshift PRNG to prevent proxy/tunnel compression skew
+			let rng = 0x6d2b79f5;
+			for (let i = 0; i < upMaxBuf.length; i++) {
+				rng ^= rng << 13;
+				rng ^= rng >>> 17;
+				rng ^= rng << 5;
+				upMaxBuf[i] = rng & 0xff;
+			}
+			// text/plain is CORS-safelisted and the fixed URL avoids busting preflight cache on HTTP/1.1
+			cachedUploadBlob = new Blob([upMaxBuf], { type: 'text/plain' });
+		}
+		return cachedUploadBlob;
+	}
+
+	function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+		if (signal.aborted) return Promise.resolve();
+		return new Promise((resolve) => {
+			const onAbort = () => {
+				clearTimeout(timer);
+				resolve();
+			};
+			const timer = setTimeout(() => {
+				signal.removeEventListener('abort', onAbort);
+				resolve();
+			}, ms);
+			signal.addEventListener('abort', onAbort, { once: true });
+		});
+	}
 
 	async function resolveEdgeDatacenter() {
 		try {
@@ -126,12 +160,13 @@
 			if (data) {
 				if (data.coloCode) {
 					detectedColo = data.coloCode.toUpperCase();
-					detectedCity = COLO_NAMES[detectedColo] || (data.city ? `${data.city}` : 'Edge Datacenter');
-					updateColoTargetUI();
 				}
-				if (data.latitude && data.longitude) {
-					clientLat = parseFloat(String(data.latitude));
-					clientLon = parseFloat(String(data.longitude));
+				const lat = parseFloat(String(data.latitude ?? ''));
+				const lon = parseFloat(String(data.longitude ?? ''));
+				if (Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0)) {
+					clientLat = lat;
+					clientLon = lon;
+					hasClientCoords = true;
 				}
 			}
 		} catch (_) {
@@ -139,11 +174,15 @@
 		}
 	}
 
-	function updateColoTargetUI(jitterVal?: string) {
+	function updateJitterUI(jitterVal: string) {
 		const jitterEl = document.getElementById('speed-jitter');
-		if (jitterEl && jitterVal !== undefined) {
+		if (jitterEl) {
 			jitterEl.textContent = `Jitter: ${jitterVal} ms`;
 		}
+	}
+
+	function clearBloatClasses(el: HTMLElement | null) {
+		el?.classList.remove('bloat-good', 'bloat-ok', 'bloat-warn', 'bloat-bad');
 	}
 
 	async function runBenchmark() {
@@ -154,7 +193,7 @@
 		isBenchmarking = true;
 		benchmarkAbortCtrl = new AbortController();
 		const runSignal = benchmarkAbortCtrl.signal;
-		const visitorPromise = clientLat && clientLon && detectedColo ? null : resolveEdgeDatacenter();
+		const visitorPromise = hasClientCoords && detectedColo ? null : resolveEdgeDatacenter();
 
 		const btn = document.getElementById('run-speedtest-btn') as HTMLButtonElement | null;
 		const btnText = document.getElementById('speedtest-btn-text');
@@ -187,7 +226,7 @@
 
 		// Reset values
 		if (pingEl) pingEl.textContent = '--';
-		updateColoTargetUI('--');
+		updateJitterUI('--');
 		if (downEl) downEl.textContent = '--';
 		if (downUnitEl) downUnitEl.style.display = '';
 		if (downSubEl) downSubEl.textContent = 'Measuring...';
@@ -199,10 +238,11 @@
 		if (lossBadge) {
 			lossBadge.classList.remove('loss-optimal', 'loss-warn');
 			lossBadge.title = 'Measuring drop rate across sequential Anycast edge ping requests...';
+			lossBadge.setAttribute('aria-label', lossBadge.title);
 		}
 		if (bloatEl) {
 			bloatEl.textContent = '--';
-			bloatEl.style.color = '';
+			clearBloatClasses(bloatEl);
 		}
 		if (bloatSubEl) bloatSubEl.textContent = 'Queued';
 
@@ -216,44 +256,65 @@
 			// and fall back to /api/ping on local dev or non-Cloudflare origins.
 			// Using 1 warmup probe also primes TCP/TLS/HTTP2 before measuring latency & jitter.
 			let pingEndpoint = '/api/ping';
-			try {
+			{
 				const warmCtrl = new AbortController();
+				const onWarmCancel = () => warmCtrl.abort();
+				runSignal.addEventListener('abort', onWarmCancel, { once: true });
 				const warmTimer = setTimeout(() => warmCtrl.abort(), 1200);
-				const traceRes = await fetch(`/cdn-cgi/trace?_w=${Date.now()}`, {
-					signal: warmCtrl.signal,
-					cache: 'no-store',
-				});
-				clearTimeout(warmTimer);
-				if (traceRes.ok) {
-					const traceText = await traceRes.text();
-					if (traceText.includes('colo=')) {
-						pingEndpoint = '/cdn-cgi/trace';
-						if (!detectedColo) {
-							const coloMatch = traceText.match(/colo=([A-Za-z0-9]+)/);
-							if (coloMatch) {
-								detectedColo = coloMatch[1].toUpperCase();
-								detectedCity = COLO_NAMES[detectedColo] || 'Edge Datacenter';
+				try {
+					const traceRes = await fetch(`/cdn-cgi/trace?_w=${Date.now()}`, {
+						signal: warmCtrl.signal,
+						cache: 'no-store',
+					});
+					if (traceRes.ok) {
+						const traceText = await traceRes.text();
+						if (traceText.includes('colo=')) {
+							pingEndpoint = '/cdn-cgi/trace';
+							if (!detectedColo) {
+								const coloMatch = traceText.match(/colo=([A-Za-z0-9]+)/);
+								if (coloMatch) {
+									detectedColo = coloMatch[1].toUpperCase();
+								}
 							}
 						}
+					} else {
+						void traceRes.body?.cancel?.().catch(() => {});
 					}
-				}
-			} catch (_) {
-				// Fall back to /api/ping warmup below
-			}
-			if (pingEndpoint === '/api/ping') {
-				try {
-					const warmCtrl = new AbortController();
-					const warmTimer = setTimeout(() => warmCtrl.abort(), 1200);
-					await fetch(`/api/ping?_w=${Date.now()}`, { signal: warmCtrl.signal, cache: 'no-store' });
+				} catch (_) {
+					// Fall back to /api/ping warmup below
+				} finally {
 					clearTimeout(warmTimer);
+					runSignal.removeEventListener('abort', onWarmCancel);
+				}
+			}
+			if (!runSignal.aborted && pingEndpoint === '/api/ping') {
+				const warmCtrl = new AbortController();
+				const onWarmCancel = () => warmCtrl.abort();
+				runSignal.addEventListener('abort', onWarmCancel, { once: true });
+				const warmTimer = setTimeout(() => warmCtrl.abort(), 1200);
+				try {
+					const res = await fetch(`/api/ping?_w=${Date.now()}`, { signal: warmCtrl.signal, cache: 'no-store' });
+					if (!res.ok) void res.body?.cancel?.().catch(() => {});
 				} catch (_) {
 					// Ignore warmup failure; probes will record actual reachability
+				} finally {
+					clearTimeout(warmTimer);
+					runSignal.removeEventListener('abort', onWarmCancel);
 				}
+			}
+
+			if (runSignal.aborted) {
+				if (statusText) statusText.textContent = 'Network benchmark cancelled.';
+				if (progressBar) progressBar.style.width = '0%';
+				return;
 			}
 
 			const totalProbes = 16;
 			let failed = 0;
 			const pings: number[] = [];
+			let prevSucceededPing: number | null = null;
+			let jitterDiffSum = 0;
+			let jitterPairs = 0;
 
 			for (let i = 0; i < totalProbes; i++) {
 				if (runSignal.aborted) break;
@@ -273,13 +334,21 @@
 						}
 						const rtt = performance.now() - t0;
 						pings.push(rtt);
+						if (prevSucceededPing !== null) {
+							jitterDiffSum += Math.abs(rtt - prevSucceededPing);
+							jitterPairs++;
+						}
+						prevSucceededPing = rtt;
 						if (pingEl) pingEl.textContent = Math.round(rtt).toString();
 					} else {
+						void res.body?.cancel?.().catch(() => {});
 						failed++;
+						prevSucceededPing = null;
 					}
 				} catch (_) {
 					if (runSignal.aborted) break;
 					failed++;
+					prevSucceededPing = null;
 				} finally {
 					clearTimeout(timeout);
 					runSignal.removeEventListener('abort', onCancel);
@@ -290,6 +359,7 @@
 				if (lossSubEl) lossSubEl.textContent = `${failed}/${i + 1} lost`;
 				if (lossBadge) {
 					lossBadge.title = `Drop rate across ${i + 1} sequential Anycast edge ping requests.`;
+					lossBadge.setAttribute('aria-label', lossBadge.title);
 					if (failed > 0) {
 						lossBadge.classList.add('loss-warn');
 						lossBadge.classList.remove('loss-optimal');
@@ -298,22 +368,26 @@
 				if (progressBar) progressBar.style.width = `${5 + Math.round(((i + 1) / totalProbes) * 25)}%`;
 			}
 
-			// Compute sequential jitter in arrival order BEFORE sorting for median
-			let diffSum = 0;
-			for (let i = 1; i < pings.length; i++) {
-				diffSum += Math.abs(pings[i] - pings[i - 1]);
+			if (runSignal.aborted) {
+				if (statusText) statusText.textContent = 'Network benchmark cancelled.';
+				if (progressBar) progressBar.style.width = '0%';
+				return;
 			}
+
+			// Compute sequential jitter only across adjacent succeeded probes
 			const hasPingBaseline = pings.length > 0;
-			const medianPing = hasPingBaseline ? computeBaselinePing(pings) : 0;
-			const jitter = pings.length > 1 ? (diffSum / (pings.length - 1)).toFixed(1) : (hasPingBaseline ? '0.0' : '--');
+			const baselinePing = hasPingBaseline ? computeBaselinePing(pings) : 0;
+			const idleP50Ping = hasPingBaseline ? computeMedianPing(pings) : 0;
+			const jitter = jitterPairs > 0 ? (jitterDiffSum / jitterPairs).toFixed(1) : (hasPingBaseline ? '0.0' : '--');
 			const finalLossRate = ((failed / totalProbes) * 100).toFixed(0);
 
-			if (pingEl) pingEl.textContent = hasPingBaseline ? medianPing.toString() : '--';
-			updateColoTargetUI(jitter);
+			if (pingEl) pingEl.textContent = hasPingBaseline ? baselinePing.toString() : '--';
+			updateJitterUI(jitter);
 			if (lossEl) lossEl.textContent = finalLossRate;
 			if (lossSubEl) lossSubEl.textContent = `${failed}/${totalProbes} lost`;
 			if (lossBadge) {
 				lossBadge.title = `Drop rate across ${totalProbes} sequential Anycast edge ping requests.`;
+				lossBadge.setAttribute('aria-label', lossBadge.title);
 				if (failed === 0) {
 					lossBadge.classList.add('loss-optimal');
 					lossBadge.classList.remove('loss-warn');
@@ -321,12 +395,6 @@
 					lossBadge.classList.add('loss-warn');
 					lossBadge.classList.remove('loss-optimal');
 				}
-			}
-
-			if (runSignal.aborted) {
-				if (statusText) statusText.textContent = 'Network benchmark cancelled.';
-				if (progressBar) progressBar.style.width = '0%';
-				return;
 			}
 
 			// ==========================================
@@ -347,16 +415,23 @@
 			let downTotalBytes = 0;
 			let downSteadyBytes = 0;
 			let downSteadyStartTime = 0;
+			let downSteadyChunks = 0;
+			let downLastChunkTime = 0;
 			const d0 = performance.now();
 			const downWarmupMs = 500;
 			let isDownDone = false;
+			const downAbortCtrl = new AbortController();
 
 			const downTicker = setInterval(() => {
 				const now = performance.now();
 				const elapsedTotal = (now - d0) / 1000;
-				if (downSteadyStartTime > 0 && now - downSteadyStartTime > 150) {
-					const steadyElapsed = (now - downSteadyStartTime) / 1000;
+				const lastRef = downLastChunkTime > d0 ? downLastChunkTime : now;
+				if (downSteadyChunks >= 2 && downSteadyStartTime > 0 && lastRef - downSteadyStartTime >= 500) {
+					const steadyElapsed = (lastRef - downSteadyStartTime) / 1000;
 					const curMbps = (downSteadyBytes * 8) / (steadyElapsed * 1_000_000);
+					if (downEl) downEl.textContent = curMbps.toFixed(1);
+				} else if (downTotalBytes > 0 && lastRef - d0 > 150) {
+					const curMbps = (downTotalBytes * 8) / (((lastRef - d0) / 1000) * 1_000_000);
 					if (downEl) downEl.textContent = curMbps.toFixed(1);
 				}
 				const progressPct = 30 + Math.min(35, (elapsedTotal / downDurationSec) * 35);
@@ -375,6 +450,8 @@
 					if (res.ok && !isDownDone) {
 						if (pingEndpoint === '/cdn-cgi/trace') await res.text();
 						downLoadedPings.push(performance.now() - t0);
+					} else if (!res.ok) {
+						void res.body?.cancel?.().catch(() => {});
 					}
 				} catch (_) {
 				} finally {
@@ -384,15 +461,18 @@
 			}, 350);
 
 			const runDownWorker = async (streamId: number) => {
+				let consecutiveErrors = 0;
 				while (!isDownDone && (performance.now() - d0) / 1000 < downDurationSec) {
 					const ctrl = new AbortController();
 					downControllers.add(ctrl);
+					let shouldBackoff = false;
 					try {
 						const res = await fetch(`https://speed.cloudflare.com/__down?bytes=${chunkSize}&_s=${streamId}_${Date.now()}`, {
 							signal: ctrl.signal,
 							cache: 'no-store',
 						});
 						if (res.ok && res.body) {
+							consecutiveErrors = 0;
 							const reader = res.body.getReader();
 							while (true) {
 								const { done, value } = await reader.read();
@@ -400,12 +480,15 @@
 								if (value) {
 									const now = performance.now();
 									downTotalBytes += value.length;
+									downLastChunkTime = now;
 									if (now - d0 > downWarmupMs) {
 										if (downSteadyStartTime === 0) downSteadyStartTime = now;
 										downSteadyBytes += value.length;
+										downSteadyChunks++;
 									}
 									if ((now - d0) / 1000 >= downDurationSec) {
 										isDownDone = true;
+										downAbortCtrl.abort();
 										downControllers.forEach(c => {
 											try { c.abort(); } catch (_) {}
 										});
@@ -413,17 +496,30 @@
 									}
 								}
 							}
+						} else {
+							void res.body?.cancel?.().catch(() => {});
+							const isTransient = res.status >= 500 || res.status === 429;
+							consecutiveErrors++;
+							if ((!isTransient && consecutiveErrors >= 2) || consecutiveErrors >= 3) break;
+							shouldBackoff = true;
 						}
 					} catch (_) {
-						// Expected on abort
+						if (isDownDone || runSignal.aborted || ctrl.signal.aborted) break;
+						consecutiveErrors++;
+						if (consecutiveErrors >= 3) break;
+						shouldBackoff = true;
 					} finally {
 						downControllers.delete(ctrl);
+					}
+					if (shouldBackoff && !isDownDone) {
+						await sleepAbortable(150, downAbortCtrl.signal);
 					}
 				}
 			};
 
 			const abortAllDown = () => {
 				isDownDone = true;
+				downAbortCtrl.abort();
 				downControllers.forEach(c => { try { c.abort(); } catch (_) {} });
 				downBloatControllers.forEach(c => { try { c.abort(); } catch (_) {} });
 			};
@@ -433,6 +529,7 @@
 
 			await Promise.allSettled(Array.from({ length: downStreams }, (_, i) => runDownWorker(i)));
 			isDownDone = true;
+			downAbortCtrl.abort();
 			runSignal.removeEventListener('abort', abortAllDown);
 			clearTimeout(downTimeout);
 			clearInterval(downTicker);
@@ -445,11 +542,13 @@
 				return;
 			}
 
-			const downBytesToCount = downSteadyBytes > 0 ? downSteadyBytes : downTotalBytes;
-			const finalDownElapsed =
-				downSteadyBytes > 0 && downSteadyStartTime > 0
-					? (performance.now() - downSteadyStartTime) / 1000
-					: (performance.now() - d0) / 1000;
+			const downRefTime = downLastChunkTime > d0 ? downLastChunkTime : performance.now();
+			const downSteadyElapsedSec = downSteadyStartTime > 0 ? (downRefTime - downSteadyStartTime) / 1000 : 0;
+			const useDownSteady = downSteadyBytes > 0 && downSteadyChunks >= 2 && downSteadyElapsedSec >= 0.5;
+			const downBytesToCount = useDownSteady ? downSteadyBytes : downTotalBytes;
+			const finalDownElapsed = useDownSteady
+				? downSteadyElapsedSec
+				: Math.max((downRefTime - d0) / 1000, 0.001);
 			const finalDownMbps = (downBytesToCount * 8) / (Math.max(finalDownElapsed, 0.001) * 1_000_000);
 			if (downTotalBytes === 0) {
 				if (downEl) downEl.textContent = 'Blocked';
@@ -458,8 +557,8 @@
 			} else {
 				if (downEl) downEl.textContent = finalDownMbps.toFixed(1);
 				if (downUnitEl) downUnitEl.style.display = '';
-				const downSecDisplay = Math.max(1, Math.round((performance.now() - d0) / 1000));
-				if (downSubEl) downSubEl.textContent = `Sustained (${(downTotalBytes / (1024 * 1024)).toFixed(1)} MB / ${downSecDisplay}s)`;
+				const downSecDisplay = Math.max(1, Math.round((downRefTime - d0) / 1000));
+				if (downSubEl) downSubEl.textContent = `Sustained (${formatTransferSize(downTotalBytes)} / ${downSecDisplay}s)`;
 			}
 			if (progressBar) progressBar.style.width = '65%';
 
@@ -469,24 +568,16 @@
 			if (statusText) statusText.textContent = 'Saturating return pipeline with multi-stream upstream channels...';
 			if (upSubEl) upSubEl.textContent = 'Measuring...';
 
-			const upMaxBuf = new Uint8Array(UPLOAD_MAX_CHUNK_BYTES);
-			// Populate every byte with fast non-zero xorshift PRNG to prevent proxy/tunnel compression skew
-			let rng = 0x6d2b79f5;
-			for (let i = 0; i < upMaxBuf.length; i++) {
-				rng ^= rng << 13;
-				rng ^= rng >>> 17;
-				rng ^= rng << 5;
-				upMaxBuf[i] = rng & 0xff;
-			}
-			// text/plain is CORS-safelisted and the fixed URL avoids busting preflight cache on HTTP/1.1
-			const upMaxBlob = new Blob([upMaxBuf], { type: 'text/plain' });
+			const upMaxBlob = getUploadBlob();
 			interface ActiveUploadEntry {
 				xhr: XMLHttpRequest;
 				reqStart: number;
+				lastProgressAt: number;
 				recycle: () => void;
 			}
 			const upXhrs = new Set<ActiveUploadEntry>();
 			const upBloatControllers = new Set<AbortController>();
+			const upAbortCtrl = new AbortController();
 			const u0 = performance.now();
 			const upAcc = createUploadAccumulator(u0, UPLOAD_WARMUP_MS);
 			let upInflightProgressBytes = 0;
@@ -502,8 +593,9 @@
 				const elapsedTotal = (now - u0) / 1000;
 				const stallTimeoutMs = upAcc.getStallTimeoutMs();
 				if (stallTimeoutMs !== null) {
+					const overallCapMs = Math.max(stallTimeoutMs * 4, UPLOAD_MAX_WAIT_SEC * 1000);
 					for (const entry of [...upXhrs]) {
-						if (now - entry.reqStart >= stallTimeoutMs) {
+						if (now - entry.lastProgressAt >= stallTimeoutMs || now - entry.reqStart >= overallCapMs) {
 							entry.recycle();
 						}
 					}
@@ -538,6 +630,8 @@
 					if (res.ok && !isUpDone) {
 						if (pingEndpoint === '/cdn-cgi/trace') await res.text();
 						upLoadedPings.push(performance.now() - t0);
+					} else if (!res.ok) {
+						void res.body?.cancel?.().catch(() => {});
 					}
 				} catch (_) {
 				} finally {
@@ -554,6 +648,7 @@
 			const finishUp = () => {
 				if (isUpDone) return;
 				isUpDone = true;
+				upAbortCtrl.abort();
 				upXhrs.forEach((entry) => {
 					try { entry.xhr.abort(); } catch (_) {}
 				});
@@ -575,6 +670,7 @@
 					const entry: ActiveUploadEntry = {
 						xhr,
 						reqStart,
+						lastProgressAt: reqStart,
 						recycle: () => {
 							if (settled) return;
 							stalled = true;
@@ -593,12 +689,13 @@
 						if (e.loaded > lastLoaded) {
 							upInflightProgressBytes += e.loaded - lastLoaded;
 							lastLoaded = e.loaded;
+							entry.lastProgressAt = performance.now();
 							upHadProgress = true;
 						}
 					};
 					xhr.onload = () => {
 						const ok = xhr.status >= 200 && xhr.status < 300;
-						settle(ok, !ok && xhr.status >= 500);
+						settle(ok, !ok && (xhr.status >= 500 || xhr.status === 429));
 					};
 					xhr.onerror = () => settle(false, false);
 					xhr.onabort = () => settle(false, false);
@@ -636,7 +733,7 @@
 								}
 								const plan = getNextUploadPlan(chunkSize, res.doneNow - res.reqStart, targetStreams);
 								chunkSize = plan.nextChunkBytes;
-								if (plan.nextChunkBytes > sharedChunkBytes) sharedChunkBytes = plan.nextChunkBytes;
+								sharedChunkBytes = plan.nextChunkBytes;
 								if (plan.nextTargetStreams > targetStreams) targetStreams = plan.nextTargetStreams;
 								while (activeWorkers < targetStreams && !isUpDone) {
 									spawnUpWorker(sharedChunkBytes);
@@ -649,7 +746,7 @@
 								consecutiveErrors++;
 								if (!res.transient && consecutiveErrors >= 3) break;
 								if (consecutiveErrors >= 5) break;
-								await new Promise((r) => setTimeout(r, 100));
+								await sleepAbortable(100, upAbortCtrl.signal);
 							}
 						}
 					} finally {
@@ -677,7 +774,7 @@
 				}, remainingMs);
 			}, UPLOAD_DURATION_SEC * 1000);
 
-			// Start with 1 x 64 KB probe so slow mobile completes quickly; fast links unlock 6 streams within ~1 RTT
+			// Start with 1 x 64 KiB probe so slow mobile completes quickly; fast links unlock 6 streams within ~1 RTT
 			spawnUpWorker(UPLOAD_MIN_CHUNK_BYTES);
 			await upFinished;
 
@@ -697,13 +794,22 @@
 			const finalUpMbps = upAcc.getThroughputMbps();
 			const upFailureKind = upTotalBytes === 0 ? classifyUploadFailure({ hadProgress: upHadProgress, timedOut: upTimedOut }) : null;
 			if (upTotalBytes === 0) {
-				if (upEl) upEl.textContent = upFailureKind === 'timed_out' ? 'Timed out' : 'Blocked';
+				if (upEl) {
+					upEl.textContent =
+						upFailureKind === 'timed_out'
+							? 'Timed out'
+							: upFailureKind === 'interrupted'
+								? 'Interrupted'
+								: 'Blocked';
+				}
 				if (upUnitEl) upUnitEl.style.display = 'none';
 				if (upSubEl) {
 					upSubEl.textContent =
 						upFailureKind === 'timed_out'
 							? `No chunk finished in ${UPLOAD_MAX_WAIT_SEC}s`
-							: 'speed.cloudflare.com unreachable';
+							: upFailureKind === 'interrupted'
+								? 'Upload reset before completing'
+								: 'speed.cloudflare.com unreachable';
 				}
 			} else {
 				if (upEl) upEl.textContent = finalUpMbps > 0 ? finalUpMbps.toFixed(1) : '--';
@@ -714,67 +820,96 @@
 			// ==========================================
 			// STAGE 4: BUFFERBLOAT & FIBER OPTIC METRICS
 			// ==========================================
-			const calcMedian = (arr: number[], fallback: number) => {
-				if (!arr.length) return fallback;
-				const sorted = [...arr].sort((a, b) => a - b);
-				return Math.round(sorted[Math.floor(sorted.length / 2)]);
-			};
-
+			clearBloatClasses(bloatEl);
 			if (!hasPingBaseline) {
-				if (bloatEl) {
-					bloatEl.textContent = '--';
-					bloatEl.style.color = '';
-				}
+				if (bloatEl) bloatEl.textContent = '--';
 				if (bloatSubEl) bloatSubEl.textContent = 'Offline / no ping baseline';
 			} else {
 				const allLoaded = [...downLoadedPings, ...upLoadedPings];
-				const medianLoaded = calcMedian(allLoaded, medianPing);
-				const downDelta = Math.max(0, calcMedian(downLoadedPings, medianPing) - medianPing);
-				const upDelta = Math.max(0, calcMedian(upLoadedPings, medianPing) - medianPing);
-				const bloatDelta = Math.max(0, medianLoaded - medianPing);
-				let grade = 'A+';
-				let gradeColor = 'rgb(34, 197, 94)';
-				if (bloatDelta > 75) { grade = 'D'; gradeColor = 'rgb(239, 68, 68)'; }
-				else if (bloatDelta > 40) { grade = 'C'; gradeColor = 'rgb(245, 158, 11)'; }
-				else if (bloatDelta > 20) { grade = 'B'; gradeColor = 'rgb(56, 189, 248)'; }
-				else if (bloatDelta > 6) { grade = 'A'; gradeColor = 'rgb(34, 197, 94)'; }
+				if (allLoaded.length === 0) {
+					if (bloatEl) bloatEl.textContent = 'N/A';
+					if (bloatSubEl) bloatSubEl.textContent = 'Timed out (no loaded probes)';
+				} else {
+					const loadedP50 = computeMedianPing(allLoaded);
+					const bloatDelta = Math.max(0, loadedP50 - idleP50Ping);
+					const downDeltaStr =
+						downLoadedPings.length > 0
+							? `+${Math.max(0, computeMedianPing(downLoadedPings) - idleP50Ping)} ms`
+							: '--';
+					const upDeltaStr =
+						upLoadedPings.length > 0
+							? `+${Math.max(0, computeMedianPing(upLoadedPings) - idleP50Ping)} ms`
+							: '--';
+					let grade = 'A+';
+					let gradeClass = 'bloat-good';
+					if (bloatDelta > 75) { grade = 'D'; gradeClass = 'bloat-bad'; }
+					else if (bloatDelta > 40) { grade = 'C'; gradeClass = 'bloat-warn'; }
+					else if (bloatDelta > 20) { grade = 'B'; gradeClass = 'bloat-ok'; }
+					else if (bloatDelta > 6) { grade = 'A'; gradeClass = 'bloat-good'; }
 
-				if (bloatEl) {
-					bloatEl.textContent = grade;
-					bloatEl.style.color = gradeColor;
-				}
-				if (bloatSubEl) {
-					bloatSubEl.textContent = `DL +${downDelta} ms ▪ UL +${upDelta} ms`;
+					if (bloatEl) {
+						bloatEl.textContent = grade;
+						bloatEl.classList.add(gradeClass);
+					}
+					if (bloatSubEl) {
+						bloatSubEl.textContent = `DL ${downDeltaStr} ▪ UL ${upDeltaStr}`;
+					}
 				}
 			}
 
 			// Physics: Great-circle distance & speed of light in optical glass (c_glass ~ 204 km/ms)
 			if (visitorPromise) {
-				await visitorPromise;
+				let visitorRaceTimer: ReturnType<typeof setTimeout> | null = null;
+				let onVisitorAbort: (() => void) | null = null;
+				const waitPromise = new Promise<void>((resolve) => {
+					if (runSignal.aborted) {
+						resolve();
+						return;
+					}
+					onVisitorAbort = () => resolve();
+					visitorRaceTimer = setTimeout(resolve, 2000);
+					runSignal.addEventListener('abort', onVisitorAbort, { once: true });
+				});
+				await Promise.race([visitorPromise, waitPromise]).finally(() => {
+					if (visitorRaceTimer !== null) clearTimeout(visitorRaceTimer);
+					if (onVisitorAbort) runSignal.removeEventListener('abort', onVisitorAbort);
+				});
 			}
+
+			if (runSignal.aborted) {
+				if (statusText) statusText.textContent = 'Network benchmark cancelled.';
+				if (progressBar) progressBar.style.width = '0%';
+				return;
+			}
+
 			let distanceKm = 0;
 			let fiberRttMs = '0';
 			const coloCoord = detectedColo ? COLO_COORDS[detectedColo] : undefined;
-			if (coloCoord && clientLat && clientLon) {
+			if (coloCoord && hasClientCoords) {
 				distanceKm = Math.round(haversineKm(clientLat, clientLon, coloCoord[0], coloCoord[1]));
 				fiberRttMs = Math.max(0.1, (2 * distanceKm) / 204).toFixed(1);
 			}
 
 			if (progressBar) progressBar.style.width = '100%';
 			if (!hasPingBaseline && downTotalBytes === 0 && upTotalBytes === 0) {
-				if (statusText) statusText.innerHTML = '<span style="color: rgb(239, 68, 68); font-weight: 600;">Offline:</span> Unable to reach Cloudflare edge endpoints.';
+				if (statusText) statusText.innerHTML = '<span class="status-bad">Offline:</span> Unable to reach Cloudflare edge endpoints.';
 			} else if (downTotalBytes === 0 && upTotalBytes === 0) {
-				if (statusText) statusText.innerHTML = '<span style="color: rgb(239, 68, 68); font-weight: 600;">Notice:</span> speed.cloudflare.com throughput test blocked by ad-blocker or firewall policy. Edge ping &amp; latency succeeded.';
+				if (statusText) statusText.innerHTML = '<span class="status-bad">Notice:</span> speed.cloudflare.com throughput test blocked by ad-blocker or firewall policy. Edge ping &amp; latency succeeded.';
 			} else if (upTotalBytes === 0) {
 				if (statusText) {
 					statusText.innerHTML =
 						upFailureKind === 'timed_out'
-							? '<span style="color: rgb(245, 158, 11); font-weight: 600;">Partial:</span> Download measured, but upload timed out on a slow or unstable connection.'
-							: '<span style="color: rgb(245, 158, 11); font-weight: 600;">Partial:</span> Download measured, but upload endpoint was blocked.';
+							? '<span class="status-warn">Partial:</span> Download measured, but upload timed out on a slow or unstable connection.'
+							: upFailureKind === 'interrupted'
+								? '<span class="status-warn">Partial:</span> Download measured, but upload connection was reset before a chunk finished.'
+								: '<span class="status-warn">Partial:</span> Download measured, but upload endpoint was blocked.';
 				}
 			} else {
+				const mappedCity = detectedColo ? COLO_NAMES[detectedColo] : undefined;
 				const targetSummary = detectedColo
-					? ` via Cloudflare ${escapeHtml(detectedColo)} Edge (${escapeHtml(detectedCity)})`
+					? mappedCity
+						? ` via Cloudflare ${escapeHtml(detectedColo)} Edge (${escapeHtml(mappedCity)})`
+						: ` via Cloudflare ${escapeHtml(detectedColo)} Edge Datacenter`
 					: ' via Cloudflare Anycast';
 				const physicsSummary = distanceKm > 0 ? ` ▪ ~${distanceKm} km (fiber limit: ~${fiberRttMs} ms RTT)` : '';
 				if (statusText) statusText.innerHTML = `Test complete${targetSummary}${physicsSummary}.`;
@@ -899,9 +1034,9 @@
 		border-color: var(--border-strong);
 	}
 	.loss-badge.loss-optimal {
-		background: rgba(34, 197, 94, 0.1);
-		color: #16a34a;
-		border-color: rgba(34, 197, 94, 0.3);
+		background: rgba(34, 197, 94, 0.12);
+		color: #166534;
+		border-color: rgba(22, 101, 52, 0.28);
 	}
 	:global(html[data-theme="dark"]) .loss-badge.loss-optimal {
 		background: rgba(34, 197, 94, 0.16);
@@ -929,6 +1064,30 @@
 		color: rgb(var(--black));
 		line-height: 1.2;
 	}
+	.b-tile-num.bloat-good {
+		color: #166534;
+	}
+	:global(html[data-theme="dark"]) .b-tile-num.bloat-good {
+		color: #4ade80;
+	}
+	.b-tile-num.bloat-ok {
+		color: #0369a1;
+	}
+	:global(html[data-theme="dark"]) .b-tile-num.bloat-ok {
+		color: #38bdf8;
+	}
+	.b-tile-num.bloat-warn {
+		color: #92400e;
+	}
+	:global(html[data-theme="dark"]) .b-tile-num.bloat-warn {
+		color: #fbbf24;
+	}
+	.b-tile-num.bloat-bad {
+		color: #b91c1c;
+	}
+	:global(html[data-theme="dark"]) .b-tile-num.bloat-bad {
+		color: #f87171;
+	}
 	.b-tile-unit {
 		font-size: 0.85em;
 		font-weight: 600;
@@ -938,6 +1097,20 @@
 		font-size: 0.74em;
 		color: rgb(var(--gray));
 		margin-top: 0.1em;
+	}
+	:global(.status-bad) {
+		color: #b91c1c;
+		font-weight: 600;
+	}
+	:global(html[data-theme="dark"] .status-bad) {
+		color: #f87171;
+	}
+	:global(.status-warn) {
+		color: #92400e;
+		font-weight: 600;
+	}
+	:global(html[data-theme="dark"] .status-warn) {
+		color: #fbbf24;
 	}
 
 	/* PROGRESS TRACK & STATUS */

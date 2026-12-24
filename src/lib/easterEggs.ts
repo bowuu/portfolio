@@ -40,6 +40,7 @@ class ExtrasAudioEngine {
 	private thermalSprayGain: GainNode | null = null;
 	private thermalNoiseBuffer: AudioBuffer | null = null;
 	private shortNoiseBuffer: AudioBuffer | null = null;
+	private activeDegaussStoppers: (() => void)[] = [];
 
 	private getShortNoiseBuffer(): AudioBuffer | null {
 		if (!this.ctx) return null;
@@ -217,6 +218,10 @@ class ExtrasAudioEngine {
 			gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
 			osc.connect(gain);
 			gain.connect(out);
+			osc.onended = () => {
+				try { osc.disconnect(); } catch {}
+				try { gain.disconnect(); } catch {}
+			};
 			osc.start(t);
 			osc.stop(t + 0.22);
 		} catch {}
@@ -227,6 +232,11 @@ class ExtrasAudioEngine {
 			this.init();
 			const out = this.getOutputNode();
 			if (!this.ctx || !out) return;
+			// Stop and disconnect any prior overlapping degauss pulse
+			if (this.activeDegaussStoppers.length > 0) {
+				const prior = this.activeDegaussStoppers.splice(0);
+				prior.forEach((stop) => stop());
+			}
 			const t = this.ctx.currentTime;
 
 			const kickOsc = this.ctx.createOscillator();
@@ -238,6 +248,10 @@ class ExtrasAudioEngine {
 			kickGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
 			kickOsc.connect(kickGain);
 			kickGain.connect(out);
+			kickOsc.onended = () => {
+				try { kickOsc.disconnect(); } catch {}
+				try { kickGain.disconnect(); } catch {}
+			};
 			kickOsc.start(t);
 			kickOsc.stop(t + 0.15);
 
@@ -268,6 +282,36 @@ class ExtrasAudioEngine {
 			coilOsc2.connect(coilFilter);
 			coilFilter.connect(coilGain);
 			coilGain.connect(out);
+
+			let stopper: (() => void) | null = null;
+			const cleanupCoil = () => {
+				try { coilOsc1.disconnect(); } catch {}
+				try { coilOsc2.disconnect(); } catch {}
+				try { coilFilter.disconnect(); } catch {}
+				try { coilGain.disconnect(); } catch {}
+				if (stopper) {
+					const idx = this.activeDegaussStoppers.indexOf(stopper);
+					if (idx !== -1) this.activeDegaussStoppers.splice(idx, 1);
+					stopper = null;
+				}
+			};
+			let endedCount = 0;
+			const onCoilEnded = () => {
+				endedCount++;
+				if (endedCount >= 2) cleanupCoil();
+			};
+			coilOsc1.onended = onCoilEnded;
+			coilOsc2.onended = onCoilEnded;
+
+			stopper = () => {
+				try { kickOsc.stop(); } catch {}
+				try { coilOsc1.stop(); } catch {}
+				try { coilOsc2.stop(); } catch {}
+				try { kickOsc.disconnect(); } catch {}
+				try { kickGain.disconnect(); } catch {}
+				cleanupCoil();
+			};
+			this.activeDegaussStoppers.push(stopper);
 
 			coilOsc1.start(t);
 			coilOsc2.start(t);
@@ -540,6 +584,7 @@ function initWaferInspector() {
 	if (!ctx) return;
 
 	const waferRadius = 175;
+	const LOGICAL_SIZE = 400;
 	const cx = 200;
 	const cy = 200;
 	const dieW = 30;
@@ -548,6 +593,19 @@ function initWaferInspector() {
 	const stepY = 26.5;
 	const cols = 12;
 	const rows = 14;
+
+	function syncWaferCanvasSize(): number {
+		if (!canvas || !ctx) return 1;
+		const dpr = Math.min(window.devicePixelRatio || 1, 2);
+		const targetW = Math.round(LOGICAL_SIZE * dpr);
+		const targetH = Math.round(LOGICAL_SIZE * dpr);
+		if (canvas.width !== targetW || canvas.height !== targetH) {
+			canvas.width = targetW;
+			canvas.height = targetH;
+		}
+		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		return dpr;
+	}
 
 	interface WaferDie {
 		col: number;
@@ -677,7 +735,8 @@ function initWaferInspector() {
 
 	function drawWafer() {
 		if (!ctx || !canvas) return;
-		ctx.clearRect(0, 0, canvas.width, canvas.height);
+		syncWaferCanvasSize();
+		ctx.clearRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
 
 		ctx.save();
 		ctx.beginPath();
@@ -820,21 +879,61 @@ function initWaferInspector() {
 		if (leakEl) leakEl.textContent = `${die.leakage} mA`;
 	}
 
-	function handleCanvasPointer(e: MouseEvent) {
+	function handleCanvasPointer(e: PointerEvent) {
 		if (!canvas) return;
 		const rect = canvas.getBoundingClientRect();
-		const px = (e.clientX - rect.left) * (canvas.width / rect.width);
-		const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+		const px = (e.clientX - rect.left) * (LOGICAL_SIZE / rect.width);
+		const py = (e.clientY - rect.top) * (LOGICAL_SIZE / rect.height);
 		const found = dies.find((d) => px >= d.x && px <= d.x + dieW && py >= d.y && py <= d.y + dieH);
-		if (found) {
+		if (found && found !== activeDie) {
 			activeDie = found;
 			updateTelemetry(found);
 			drawWafer();
 		}
 	}
 
-	canvas.addEventListener('mousemove', handleCanvasPointer);
-	canvas.addEventListener('click', handleCanvasPointer);
+	function handleCanvasKeydown(e: KeyboardEvent) {
+		if (!dies.length) return;
+		if (!activeDie) {
+			activeDie = dies[Math.floor(dies.length / 2)];
+		}
+		let nextDie: WaferDie | null = null;
+		if (e.key === 'Home') {
+			nextDie = dies[0];
+		} else if (e.key === 'End') {
+			nextDie = dies[dies.length - 1];
+		} else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+			const dx = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+			const dy = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+			let bestScore = Infinity;
+			for (const candidate of dies) {
+				if (candidate === activeDie) continue;
+				const dc = candidate.col - activeDie.col;
+				const dr = candidate.row - activeDie.row;
+				const primary = dx !== 0 ? dc * dx : dr * dy;
+				const ortho = dx !== 0 ? Math.abs(dr) : Math.abs(dc);
+				if (primary <= 0) continue;
+				const score = primary * 10 + ortho * 25;
+				if (score < bestScore) {
+					bestScore = score;
+					nextDie = candidate;
+				}
+			}
+		} else {
+			return;
+		}
+		e.preventDefault();
+		if (nextDie) {
+			activeDie = nextDie;
+			updateTelemetry(nextDie);
+			drawWafer();
+			audioEngine.playProbeTick();
+		}
+	}
+
+	canvas.addEventListener('pointermove', handleCanvasPointer);
+	canvas.addEventListener('pointerdown', handleCanvasPointer);
+	canvas.addEventListener('keydown', handleCanvasKeydown);
 
 	function openWaferModal() {
 		window.__closeAllEasterEggs?.();
@@ -944,6 +1043,7 @@ function initWaferInspector() {
 	window.__openWaferMap = openWaferModal;
 	window.__closeWaferMap = closeWaferModal;
 	window.__toggleWaferMap = () => (modal.classList.contains('hidden') ? openWaferModal() : closeWaferModal());
+	return drawWafer;
 }
 
 // -------------------------------------------------------------
@@ -952,12 +1052,18 @@ function initWaferInspector() {
 let easterEggsGlobalBound = false;
 let activeEscapeFallback: (() => boolean) | null = null;
 
+function isTerminalTargetOrOpen(target: EventTarget | null): boolean {
+	if (target instanceof Element && target.closest('#terminal-modal, .terminal-modal')) return true;
+	const termModal = document.getElementById('terminal-modal');
+	return Boolean(termModal?.classList.contains('open'));
+}
+
 export function initAllEasterEggs(): void {
 	const container = document.getElementById('easter-eggs-container');
 	if (!container || container.dataset.bound === '1') return;
 	container.dataset.bound = '1';
 
-	initWaferInspector();
+	const redrawWafer = initWaferInspector();
 	initDogBoop();
 
 	let isZeroG = false;
@@ -972,6 +1078,7 @@ export function initAllEasterEggs(): void {
 	let multY = 85;
 	let multSlowMode = false;
 	let multCascadeTimeouts: number[] = [];
+	let multReflashTimer = 0;
 
 	const multiplierModal = document.getElementById('multiplier-modal');
 	const multBackdrop = document.getElementById('multiplier-backdrop');
@@ -995,6 +1102,7 @@ export function initAllEasterEggs(): void {
 	const zerogHud = document.getElementById('zerog-hud');
 	const zerogResetBtn = document.getElementById('zerog-reset-btn');
 	const tiltHud = document.getElementById('tilt-hud');
+	const tiltHudTitle = document.getElementById('tilt-hud-title');
 	const tiltExitBtn = document.getElementById('tilt-exit-btn');
 
 	const degaussHud = document.getElementById('degauss-hud');
@@ -1081,6 +1189,10 @@ export function initAllEasterEggs(): void {
 	let draggedBody: PhysicsBody | null = null;
 	let dragOffsetX = 0;
 	let dragOffsetY = 0;
+	let dragStartX = 0;
+	let dragStartY = 0;
+	let zeroGDragMoved = false;
+	let suppressNextZeroGClick = false;
 	let lastPointerX = 0;
 	let lastPointerY = 0;
 	let zeroGAbortController: AbortController | null = null;
@@ -1094,6 +1206,8 @@ export function initAllEasterEggs(): void {
 			zeroGCleanupTimer = 0;
 		}
 		isZeroG = true;
+		zeroGDragMoved = false;
+		suppressNextZeroGClick = false;
 		zeroGAbortController?.abort();
 		zeroGAbortController = new AbortController();
 		const zSig = zeroGAbortController.signal;
@@ -1101,12 +1215,14 @@ export function initAllEasterEggs(): void {
 		window.addEventListener('pointermove', handleZeroGPointerMove, { signal: zSig });
 		window.addEventListener('pointerup', releaseZeroGDrag, { signal: zSig });
 		window.addEventListener('pointercancel', releaseZeroGDrag, { signal: zSig });
+		window.addEventListener('click', handleZeroGClickSuppress, { capture: true, signal: zSig });
 		if (zerogHud) {
 			zerogHud.style.display = 'flex';
 			zerogHud.classList.remove('hidden');
 		}
 		document.documentElement.style.overflow = 'hidden';
 		document.body.style.overflow = 'hidden';
+		document.body.style.touchAction = 'none';
 		window.dispatchEvent(new CustomEvent('pause-cad-render'));
 
 		const winH = window.innerHeight;
@@ -1145,6 +1261,8 @@ export function initAllEasterEggs(): void {
 		if (!isZeroG) return;
 		isZeroG = false;
 		draggedBody = null;
+		zeroGDragMoved = false;
+		suppressNextZeroGClick = false;
 		zeroGAbortController?.abort();
 		zeroGAbortController = null;
 		cancelAnimationFrame(animId);
@@ -1155,6 +1273,7 @@ export function initAllEasterEggs(): void {
 		}
 		document.documentElement.style.overflow = '';
 		document.body.style.overflow = '';
+		document.body.style.touchAction = '';
 		window.dispatchEvent(new CustomEvent('resume-cad-render'));
 
 		if (zeroGCleanupTimer) {
@@ -1220,8 +1339,13 @@ export function initAllEasterEggs(): void {
 					b.prevAngle = b.angle;
 					b.angle += vAngle;
 
-					// Clamp effective floor height so cards taller than viewport still settle cleanly at y = 8..16
+					// Clamp ceiling and effective floor so cards stay visible inside viewport
+					if (b.y < 8) {
+						b.y = 8;
+						b.prevY = b.y + vy * restitution;
+					}
 					const effectiveFloor = Math.max(8, winH - 12 - b.height);
+					let angularVel = vAngle;
 					if (b.y >= effectiveFloor) {
 						b.y = effectiveFloor;
 						if (Math.abs(vy) < 1.1 && Math.abs(vx) < 0.2) {
@@ -1229,6 +1353,13 @@ export function initAllEasterEggs(): void {
 							b.prevX = b.x;
 							vy = 0;
 							vx = 0;
+							angularVel *= 0.8;
+							if (Math.abs(angularVel) < 0.0005) {
+								angularVel = 0;
+								b.prevAngle = b.angle;
+							} else {
+								b.prevAngle = b.angle - angularVel;
+							}
 						} else {
 							b.prevY = b.y + vy * restitution;
 							b.prevAngle += vx * 0.002;
@@ -1244,7 +1375,7 @@ export function initAllEasterEggs(): void {
 						b.prevX = b.x + vx * restitution;
 					}
 
-					totalKinetic += Math.abs(vx) + Math.abs(vy);
+					totalKinetic += Math.abs(vx) + Math.abs(vy) + Math.abs(angularVel) * 50;
 				}
 
 				const dx = b.x - b.initialLeft;
@@ -1268,12 +1399,16 @@ export function initAllEasterEggs(): void {
 	}
 
 	function handleZeroGPointerDown(e: PointerEvent) {
-		if (!isZeroG) return;
-		const target = (e.target as HTMLElement).closest(PHYSICS_SELECTOR) as HTMLElement | null;
+		suppressNextZeroGClick = false;
+		if (!isZeroG || isTerminalTargetOrOpen(e.target)) return;
+		const target = (e.target as HTMLElement | null)?.closest(PHYSICS_SELECTOR) as HTMLElement | null;
 		if (!target) return;
 		const body = bodies.find((b) => b.el === target);
 		if (body) {
 			draggedBody = body;
+			zeroGDragMoved = false;
+			dragStartX = e.clientX;
+			dragStartY = e.clientY;
 			dragOffsetX = e.clientX - body.x;
 			dragOffsetY = e.clientY - body.y;
 			lastPointerX = e.clientX;
@@ -1283,32 +1418,61 @@ export function initAllEasterEggs(): void {
 		}
 	}
 	function handleZeroGPointerMove(e: PointerEvent) {
+		if (isTerminalTargetOrOpen(e.target)) return;
 		if (draggedBody) {
+			if (Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY) > 6) {
+				zeroGDragMoved = true;
+			}
 			lastPointerX = e.clientX;
 			lastPointerY = e.clientY;
 		}
 	}
 	const releaseZeroGDrag = () => {
 		if (draggedBody) {
+			if (zeroGDragMoved) suppressNextZeroGClick = true;
 			draggedBody.el.style.cursor = 'grab';
 			draggedBody = null;
+			zeroGDragMoved = false;
 		}
 	};
+	function handleZeroGClickSuppress(e: MouseEvent) {
+		if (!isZeroG || !suppressNextZeroGClick || isTerminalTargetOrOpen(e.target)) return;
+		suppressNextZeroGClick = false;
+		if ((e.target as Element | null)?.closest('.ee-hud, .wafer-modal, .lab-extras-modal')) return;
+		e.preventDefault();
+		e.stopPropagation();
+	}
 	zerogResetBtn?.addEventListener('click', () => resetZeroG(false));
 
 	// --- 2. 3D TILT VIEWPORT ---
 	const mainEl = document.querySelector('main') as HTMLElement | null;
+	let tiltRafId = 0;
+	let tiltPendingX = 0;
+	let tiltPendingY = 0;
+	let tiltExitTimer = 0;
+
+	function scheduleTiltTransform(nx: number, ny: number) {
+		if (!isTilt || !mainEl || prefersReducedMotion()) return;
+		tiltPendingX = nx;
+		tiltPendingY = ny;
+		if (tiltRafId) return;
+		tiltRafId = requestAnimationFrame(() => {
+			tiltRafId = 0;
+			if (!isTilt || !mainEl || prefersReducedMotion()) return;
+			mainEl.style.transform = `perspective(1200px) rotateY(${tiltPendingX.toFixed(2)}deg) rotateX(${tiltPendingY.toFixed(2)}deg) scale(0.985)`;
+		});
+	}
 	function handleTiltMove(e: MouseEvent) {
-		if (!isTilt || !mainEl) return;
+		if (!isTilt || !mainEl || isTerminalTargetOrOpen(e.target) || prefersReducedMotion()) return;
 		const nx = (e.clientX / window.innerWidth - 0.5) * 16;
 		const ny = (e.clientY / window.innerHeight - 0.5) * -16;
-		mainEl.style.transform = `perspective(1200px) rotateY(${nx.toFixed(2)}deg) rotateX(${ny.toFixed(2)}deg) scale(0.985)`;
+		scheduleTiltTransform(nx, ny);
 	}
 	function handleOrientation(e: DeviceOrientationEvent) {
-		if (!isTilt || !mainEl || e.gamma == null || e.beta == null) return;
+		if (!isTilt || !mainEl || e.gamma == null || e.beta == null || isTerminalTargetOrOpen(null) || prefersReducedMotion()) return;
 		const nx = Math.max(-15, Math.min(15, e.gamma));
 		const ny = Math.max(-15, Math.min(15, (e.beta - 45) * 0.7));
-		mainEl.style.transform = `perspective(1200px) rotateY(${nx.toFixed(2)}deg) rotateX(${-ny.toFixed(2)}deg) scale(0.985)`;
+		scheduleTiltTransform(nx, -ny);
 	}
 	function toggleTilt(force?: boolean) {
 		const next = typeof force === 'boolean' ? force : !isTilt;
@@ -1316,23 +1480,40 @@ export function initAllEasterEggs(): void {
 		if (next) closeAllActiveModes(true);
 		isTilt = next;
 
+		if (tiltExitTimer) {
+			window.clearTimeout(tiltExitTimer);
+			tiltExitTimer = 0;
+		}
+		if (tiltRafId) {
+			cancelAnimationFrame(tiltRafId);
+			tiltRafId = 0;
+		}
+
 		if (isTilt) {
 			if (tiltHud) {
 				tiltHud.style.display = 'flex';
 				tiltHud.classList.remove('hidden');
 			}
-			window.addEventListener('mousemove', handleTiltMove);
-			if (typeof (DeviceOrientationEvent as any)?.requestPermission === 'function') {
-				(DeviceOrientationEvent as any)
-					.requestPermission()
-					.then((state: string) => {
-						if (state === 'granted' && isTilt) window.addEventListener('deviceorientation', handleOrientation);
-					})
-					.catch(() => {});
-			} else {
-				window.addEventListener('deviceorientation', handleOrientation);
+			if (tiltHudTitle) {
+				tiltHudTitle.textContent = prefersReducedMotion()
+					? '📐 3D HOLOGRAM TILT PAUSED (REDUCED MOTION)'
+					: '📐 3D HOLOGRAM VIEWPORT TILT ACTIVE';
 			}
-			if (mainEl) mainEl.style.transition = 'transform 0.12s ease-out';
+			if (!prefersReducedMotion()) {
+				window.addEventListener('mousemove', handleTiltMove, { passive: true });
+				try {
+					if (typeof (DeviceOrientationEvent as any)?.requestPermission === 'function') {
+						Promise.resolve((DeviceOrientationEvent as any).requestPermission())
+							.then((state: string) => {
+								if (state === 'granted' && isTilt) window.addEventListener('deviceorientation', handleOrientation);
+							})
+							.catch(() => {});
+					} else {
+						window.addEventListener('deviceorientation', handleOrientation);
+					}
+				} catch {}
+				if (mainEl) mainEl.style.transition = 'transform 0.12s ease-out';
+			}
 		} else {
 			if (tiltHud) {
 				tiltHud.classList.add('hidden');
@@ -1343,7 +1524,8 @@ export function initAllEasterEggs(): void {
 			if (mainEl) {
 				mainEl.style.transition = 'transform 0.4s ease';
 				mainEl.style.transform = '';
-				window.setTimeout(() => {
+				tiltExitTimer = window.setTimeout(() => {
+					tiltExitTimer = 0;
 					if (mainEl && !isTilt) mainEl.style.transition = '';
 				}, 400);
 			}
@@ -1354,6 +1536,7 @@ export function initAllEasterEggs(): void {
 
 	// --- 3. CRT DEGAUSS ---
 	let degaussAnimId = 0;
+	let degaussStaticTimer = 0;
 	let degaussStartTime = 0;
 
 	function sizeFullscreenCanvas(canvasEl: HTMLCanvasElement): CanvasRenderingContext2D | null {
@@ -1370,12 +1553,36 @@ export function initAllEasterEggs(): void {
 		if (!degaussCanvas || !mainEl) return;
 
 		cancelAnimationFrame(degaussAnimId);
+		degaussAnimId = 0;
+		if (degaussStaticTimer) {
+			window.clearTimeout(degaussStaticTimer);
+			degaussStaticTimer = 0;
+		}
 		degaussCanvas.style.display = 'block';
 		degaussCanvas.classList.remove('hidden');
 		const ctx = sizeFullscreenCanvas(degaussCanvas);
 		if (!ctx) return;
 
-		document.body.classList.add('crt-active', 'crt-degaussing');
+		document.body.classList.add('crt-active');
+
+		if (prefersReducedMotion()) {
+			const w = window.innerWidth;
+			const h = window.innerHeight;
+			ctx.clearRect(0, 0, w, h);
+			ctx.fillStyle = 'rgba(16, 185, 129, 0.08)';
+			ctx.fillRect(0, 0, w, h);
+			degaussStaticTimer = window.setTimeout(() => {
+				degaussStaticTimer = 0;
+				ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+				if (degaussCanvas) {
+					degaussCanvas.classList.add('hidden');
+					degaussCanvas.style.display = 'none';
+				}
+			}, 1600);
+			return;
+		}
+
+		document.body.classList.add('crt-degaussing');
 		degaussStartTime = performance.now();
 		const duration = 1600;
 
@@ -1519,6 +1726,10 @@ export function initAllEasterEggs(): void {
 		isDegauss = false;
 		cancelAnimationFrame(degaussAnimId);
 		degaussAnimId = 0;
+		if (degaussStaticTimer) {
+			window.clearTimeout(degaussStaticTimer);
+			degaussStaticTimer = 0;
+		}
 		if (degaussHud) {
 			degaussHud.classList.add('hidden');
 			degaussHud.style.display = 'none';
@@ -1545,7 +1756,12 @@ export function initAllEasterEggs(): void {
 	let sphereRotY = 0;
 	let sphereVelX = 0;
 	let sphereVelY = 0.005;
+	let sphereRadius = 260;
 	let isSphereDragging = false;
+	let sphereDragMoved = false;
+	let suppressNextSphereClick = false;
+	let sphereDragStartX = 0;
+	let sphereDragStartY = 0;
 	let lastSphereX = 0;
 	let lastSphereY = 0;
 	let hoveredSphereEl: HTMLElement | null = null;
@@ -1557,27 +1773,129 @@ export function initAllEasterEggs(): void {
 		origTop: number;
 		origW: number;
 		origH: number;
+		ux: number;
+		uy: number;
+		uz: number;
 		px: number;
 		py: number;
 		pz: number;
 	}
 	let spherePoints: SpherePoint[] = [];
 
+	function renderSphereFrame() {
+		const cosY = Math.cos(sphereRotY),
+			sinY = Math.sin(sphereRotY);
+		const cosX = Math.cos(sphereRotX),
+			sinX = Math.sin(sphereRotX);
+		const cx = window.innerWidth / 2;
+		const cy = window.innerHeight / 2;
+		const R = sphereRadius || 1;
+
+		spherePoints.forEach((p) => {
+			const x1 = p.px * cosY - p.pz * sinY;
+			const z1 = p.px * sinY + p.pz * cosY;
+			const y1 = p.py * cosX - z1 * sinX;
+			const z2 = p.py * sinX + z1 * cosX;
+
+			const targetX = cx + x1 - p.origLeft - p.origW / 2;
+			const targetY = cy + y1 - p.origTop - p.origH / 2;
+			const depthNorm = Math.max(0, Math.min(1, (z2 + R) / (2 * R)));
+			const isHovered = hoveredSphereEl === p.el;
+			const scale = isHovered ? 1.15 : 0.55 + depthNorm * 0.5;
+			const opacity = isHovered ? 1 : 0.35 + depthNorm * 0.65;
+			const zIndex = isHovered ? 9999 : Math.round(depthNorm * 1000);
+
+			p.el.style.transform = `translate3d(${targetX.toFixed(1)}px, ${targetY.toFixed(1)}px, ${z2.toFixed(1)}px) scale(${scale.toFixed(2)})`;
+			p.el.style.opacity = opacity.toFixed(2);
+			p.el.style.zIndex = zIndex.toString();
+		});
+
+		const dieCube = sphereCore?.querySelector('.die-cube') as HTMLElement | null;
+		if (dieCube) {
+			dieCube.style.transform = `rotateX(${-sphereRotX * 57.3}deg) rotateY(${sphereRotY * 57.3}deg)`;
+		}
+	}
+
+	function recalcSphereGeometry() {
+		if (!isSphere) return;
+		sphereRadius = Math.min(window.innerWidth, window.innerHeight) * 0.38;
+		for (const p of spherePoints) {
+			p.px = p.ux * sphereRadius;
+			p.py = p.uy * sphereRadius;
+			p.pz = p.uz * sphereRadius;
+		}
+		renderSphereFrame();
+	}
+
+	function loopSphere() {
+		if (!isSphere) {
+			sphereAnimId = 0;
+			return;
+		}
+		if (!isSphereDragging && !prefersReducedMotion()) {
+			sphereVelX *= 0.95;
+			sphereVelY = sphereVelY * 0.95 + 0.003 * 0.05;
+		} else if (!isSphereDragging) {
+			sphereVelX *= 0.9;
+			sphereVelY *= 0.9;
+			if (Math.abs(sphereVelX) < 0.0001) sphereVelX = 0;
+			if (Math.abs(sphereVelY) < 0.0001) sphereVelY = 0;
+		}
+		sphereRotX += sphereVelX;
+		sphereRotY += sphereVelY;
+
+		renderSphereFrame();
+
+		const hasMotion = Math.abs(sphereVelX) >= 0.0001 || Math.abs(sphereVelY) >= 0.0001;
+		if (!isSphereDragging && !hasMotion) {
+			sphereAnimId = 0;
+			return;
+		}
+		sphereAnimId = requestAnimationFrame(loopSphere);
+	}
+
+	function ensureSphereLoop() {
+		if (!sphereAnimId && isSphere) {
+			sphereAnimId = requestAnimationFrame(loopSphere);
+		}
+	}
+
 	function handleSpherePointerDown(e: PointerEvent) {
-		if ((e.target as HTMLElement)?.closest('.ee-hud, .wafer-modal, .lab-extras-modal')) return;
+		suppressNextSphereClick = false;
+		if (isTerminalTargetOrOpen(e.target)) return;
+		if ((e.target as HTMLElement | null)?.closest('.ee-hud, .wafer-modal, .lab-extras-modal')) return;
 		isSphereDragging = true;
+		sphereDragMoved = false;
+		sphereDragStartX = e.clientX;
+		sphereDragStartY = e.clientY;
 		lastSphereX = e.clientX;
 		lastSphereY = e.clientY;
+		ensureSphereLoop();
 	}
 	function handleSpherePointerMove(e: PointerEvent) {
-		if (!isSphereDragging) return;
+		if (!isSphereDragging || isTerminalTargetOrOpen(e.target)) return;
+		if (Math.hypot(e.clientX - sphereDragStartX, e.clientY - sphereDragStartY) > 6) {
+			sphereDragMoved = true;
+		}
 		sphereVelY = (e.clientX - lastSphereX) * 0.0035;
 		sphereVelX = -(e.clientY - lastSphereY) * 0.0035;
 		lastSphereX = e.clientX;
 		lastSphereY = e.clientY;
+		ensureSphereLoop();
 	}
 	function handleSpherePointerUp() {
+		if (isSphereDragging && sphereDragMoved) {
+			suppressNextSphereClick = true;
+		}
 		isSphereDragging = false;
+		sphereDragMoved = false;
+	}
+	function handleSphereClickSuppress(e: MouseEvent) {
+		if (!isSphere || !suppressNextSphereClick || isTerminalTargetOrOpen(e.target)) return;
+		suppressNextSphereClick = false;
+		if ((e.target as Element | null)?.closest('.ee-hud, .wafer-modal, .lab-extras-modal')) return;
+		e.preventDefault();
+		e.stopPropagation();
 	}
 
 	let sphereCleanupTimer = 0;
@@ -1590,6 +1908,8 @@ export function initAllEasterEggs(): void {
 			sphereCleanupTimer = 0;
 		}
 		isSphere = true;
+		sphereDragMoved = false;
+		suppressNextSphereClick = false;
 		sphereVelX = 0;
 		sphereVelY = prefersReducedMotion() ? 0 : 0.005;
 		if (sphereHud) {
@@ -1602,12 +1922,13 @@ export function initAllEasterEggs(): void {
 		}
 		document.documentElement.style.overflow = 'hidden';
 		document.body.style.overflow = 'hidden';
+		document.body.style.touchAction = 'none';
 		window.dispatchEvent(new CustomEvent('pause-cad-render'));
 
 		const cards = Array.from(document.querySelectorAll<HTMLElement>(PHYSICS_SELECTOR)).filter(
 			(el) => el.getBoundingClientRect().height > 0
 		);
-		const R = Math.min(window.innerWidth, window.innerHeight) * 0.38;
+		sphereRadius = Math.min(window.innerWidth, window.innerHeight) * 0.38;
 		const phi = Math.PI * (3 - Math.sqrt(5));
 
 		sphereAbortController?.abort();
@@ -1619,19 +1940,33 @@ export function initAllEasterEggs(): void {
 			const y = 1 - (i / Math.max(1, cards.length - 1)) * 2;
 			const rAtY = Math.sqrt(Math.max(0, 1 - y * y));
 			const theta = phi * i;
+			const ux = Math.cos(theta) * rAtY;
+			const uy = y;
+			const uz = Math.sin(theta) * rAtY;
 			el.style.transition = 'none';
 			el.style.willChange = 'transform, opacity';
-			el.addEventListener('pointerenter', () => { hoveredSphereEl = el; }, { signal: sig });
-			el.addEventListener('pointerleave', () => { if (hoveredSphereEl === el) hoveredSphereEl = null; }, { signal: sig });
+			el.addEventListener('pointerenter', () => {
+				hoveredSphereEl = el;
+				if (!sphereAnimId) renderSphereFrame();
+			}, { signal: sig });
+			el.addEventListener('pointerleave', () => {
+				if (hoveredSphereEl === el) {
+					hoveredSphereEl = null;
+					if (!sphereAnimId) renderSphereFrame();
+				}
+			}, { signal: sig });
 			return {
 				el,
 				origLeft: rect.left,
 				origTop: rect.top,
 				origW: rect.width,
 				origH: rect.height,
-				px: Math.cos(theta) * rAtY * R,
-				py: y * R,
-				pz: Math.sin(theta) * rAtY * R,
+				ux,
+				uy,
+				uz,
+				px: ux * sphereRadius,
+				py: uy * sphereRadius,
+				pz: uz * sphereRadius,
 			};
 		});
 
@@ -1639,52 +1974,12 @@ export function initAllEasterEggs(): void {
 		window.addEventListener('pointermove', handleSpherePointerMove, { signal: sig });
 		window.addEventListener('pointerup', handleSpherePointerUp, { signal: sig });
 		window.addEventListener('pointercancel', handleSpherePointerUp, { signal: sig });
+		window.addEventListener('click', handleSphereClickSuppress, { capture: true, signal: sig });
 
-		function loopSphere() {
-			if (!isSphere) return;
-			if (!isSphereDragging && !prefersReducedMotion()) {
-				sphereVelX *= 0.95;
-				sphereVelY = sphereVelY * 0.95 + 0.003 * 0.05;
-			} else if (!isSphereDragging) {
-				sphereVelX *= 0.9;
-				sphereVelY *= 0.9;
-			}
-			sphereRotX += sphereVelX;
-			sphereRotY += sphereVelY;
-
-			const cosY = Math.cos(sphereRotY),
-				sinY = Math.sin(sphereRotY);
-			const cosX = Math.cos(sphereRotX),
-				sinX = Math.sin(sphereRotX);
-			const cx = window.innerWidth / 2;
-			const cy = window.innerHeight / 2;
-
-			spherePoints.forEach((p) => {
-				const x1 = p.px * cosY - p.pz * sinY;
-				const z1 = p.px * sinY + p.pz * cosY;
-				const y1 = p.py * cosX - z1 * sinX;
-				const z2 = p.py * sinX + z1 * cosX;
-
-				const targetX = cx + x1 - p.origLeft - p.origW / 2;
-				const targetY = cy + y1 - p.origTop - p.origH / 2;
-				const depthNorm = Math.max(0, Math.min(1, (z2 + R) / (2 * R)));
-				const isHovered = hoveredSphereEl === p.el;
-				const scale = isHovered ? 1.15 : 0.55 + depthNorm * 0.5;
-				const opacity = isHovered ? 1 : 0.35 + depthNorm * 0.65;
-				const zIndex = isHovered ? 9999 : Math.round(depthNorm * 1000);
-
-				p.el.style.transform = `translate3d(${targetX.toFixed(1)}px, ${targetY.toFixed(1)}px, ${z2.toFixed(1)}px) scale(${scale.toFixed(2)})`;
-				p.el.style.opacity = opacity.toFixed(2);
-				p.el.style.zIndex = zIndex.toString();
-			});
-
-			const dieCube = sphereCore?.querySelector('.die-cube') as HTMLElement | null;
-			if (dieCube) {
-				dieCube.style.transform = `rotateX(${-sphereRotX * 57.3}deg) rotateY(${sphereRotY * 57.3}deg)`;
-			}
-			sphereAnimId = requestAnimationFrame(loopSphere);
+		renderSphereFrame();
+		if (!prefersReducedMotion()) {
+			ensureSphereLoop();
 		}
-		sphereAnimId = requestAnimationFrame(loopSphere);
 		updateDrawerActiveUI();
 	}
 
@@ -1692,6 +1987,8 @@ export function initAllEasterEggs(): void {
 		if (!isSphere) return;
 		isSphere = false;
 		isSphereDragging = false;
+		sphereDragMoved = false;
+		suppressNextSphereClick = false;
 		hoveredSphereEl = null;
 		cancelAnimationFrame(sphereAnimId);
 		sphereAnimId = 0;
@@ -1708,6 +2005,7 @@ export function initAllEasterEggs(): void {
 		}
 		document.documentElement.style.overflow = '';
 		document.body.style.overflow = '';
+		document.body.style.touchAction = '';
 		window.dispatchEvent(new CustomEvent('resume-cad-render'));
 
 		if (sphereCleanupTimer) {
@@ -1790,19 +2088,41 @@ export function initAllEasterEggs(): void {
 		vRot: number;
 	}
 	let qParticles: QParticle[] = [];
+	const MAX_QUANTUM_PARTICLES = 1800;
 	const dissolvedCards = new Set<HTMLElement>();
 	let quantumDissolveTimers: number[] = [];
+
+	function clearQuantumDissolveTimers() {
+		quantumDissolveTimers.forEach((id) => window.clearTimeout(id));
+		quantumDissolveTimers = [];
+	}
+
+	function finishQuantumReassemble() {
+		dissolvedCards.forEach((c) => {
+			c.style.opacity = '';
+			c.style.transform = '';
+			c.style.pointerEvents = '';
+			c.style.transition = '';
+		});
+		dissolvedCards.clear();
+		qParticles = [];
+		quantumState = 'swirling';
+		quantumCtx?.clearRect(0, 0, window.innerWidth, window.innerHeight);
+		quantumAnimId = 0;
+	}
 
 	function isDogElement(el: HTMLElement): boolean {
 		return !!el.closest('.hero .avatar-wrap, #hero-avatar-wrap, #hero-avatar-img, .avatar-img');
 	}
 
 	function handleQuantumPointer(e: PointerEvent) {
+		if (isTerminalTargetOrOpen(e.target)) return;
 		quantumPointerX = e.clientX;
 		quantumPointerY = e.clientY;
 	}
 
 	function handleQuantumTouchMove(e: TouchEvent) {
+		if (isTerminalTargetOrOpen(e.target)) return;
 		if (e.touches[0]) {
 			quantumPointerX = e.touches[0].clientX;
 			quantumPointerY = e.touches[0].clientY;
@@ -1819,11 +2139,12 @@ export function initAllEasterEggs(): void {
 		quantumCtx.clearRect(0, 0, w, h);
 
 		if (qParticles.length === 0) {
+			if (quantumState === 'reassembling') finishQuantumReassemble();
 			quantumAnimId = 0;
 			return;
 		}
 
-		for (let i = 0; i < qParticles.length; i++) {
+		for (let i = qParticles.length - 1; i >= 0; i--) {
 			const p = qParticles[i];
 			if (quantumState === 'reassembling') {
 				const dx = p.origX - p.x;
@@ -1846,6 +2167,11 @@ export function initAllEasterEggs(): void {
 					p.vx += (-(p.y - quantumPointerY) / dist) * force;
 					p.vy += ((p.x - quantumPointerX) / dist) * force;
 				}
+
+				if (p.x < -80 || p.x > w + 80 || p.y < -80 || p.y > h + 80) {
+					qParticles.splice(i, 1);
+					continue;
+				}
 			}
 
 			const spr = getChipSprite(p.color);
@@ -1855,6 +2181,12 @@ export function initAllEasterEggs(): void {
 			quantumCtx.rotate(p.rot);
 			quantumCtx.drawImage(spr, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
 			quantumCtx.restore();
+		}
+
+		if (qParticles.length === 0) {
+			if (quantumState === 'reassembling') finishQuantumReassemble();
+			quantumAnimId = 0;
+			return;
 		}
 
 		if (quantumState === 'reassembling') {
@@ -1867,17 +2199,7 @@ export function initAllEasterEggs(): void {
 				}
 			}
 			if (allSnapped) {
-				dissolvedCards.forEach((c) => {
-					c.style.opacity = '';
-					c.style.transform = '';
-					c.style.pointerEvents = '';
-					c.style.transition = '';
-				});
-				dissolvedCards.clear();
-				qParticles = [];
-				quantumState = 'swirling';
-				quantumCtx.clearRect(0, 0, w, h);
-				quantumAnimId = 0;
+				finishQuantumReassemble();
 				return;
 			}
 		}
@@ -1895,13 +2217,22 @@ export function initAllEasterEggs(): void {
 		if (!isQuantum || dissolvedCards.has(card) || isDogElement(card)) return;
 		dissolvedCards.add(card);
 
+		if (prefersReducedMotion()) {
+			card.style.transition = 'opacity 0.35s ease';
+			card.style.opacity = '0';
+			card.style.pointerEvents = 'none';
+			audioEngine.playQuantumDisintegrate();
+			return;
+		}
+
 		const rect = card.getBoundingClientRect();
 		card.style.transition = 'opacity 0.4s ease, transform 0.4s ease';
 		card.style.opacity = '0';
 		card.style.transform = 'scale(0.96)';
 		card.style.pointerEvents = 'none';
 
-		const count = Math.min(450, Math.max(140, Math.floor((rect.width * rect.height) / 350)));
+		const budget = Math.max(0, MAX_QUANTUM_PARTICLES - qParticles.length);
+		const count = Math.min(budget, 450, Math.max(140, Math.floor((rect.width * rect.height) / 350)));
 		for (let i = 0; i < count; i++) {
 			const px = rect.left + Math.random() * rect.width;
 			const py = rect.top + Math.random() * rect.height;
@@ -1926,7 +2257,7 @@ export function initAllEasterEggs(): void {
 	}
 
 	function handleQuantumClick(e: MouseEvent) {
-		if (!isQuantum) return;
+		if (!isQuantum || isTerminalTargetOrOpen(e.target)) return;
 		const target = e.target as HTMLElement;
 		if (target.closest('.ee-hud, .wafer-modal, .lab-extras-modal, #footer-extras-btn')) return;
 
@@ -1996,8 +2327,7 @@ export function initAllEasterEggs(): void {
 	function resetQuantum() {
 		if (!isQuantum) return;
 		isQuantum = false;
-		quantumDissolveTimers.forEach((id) => window.clearTimeout(id));
-		quantumDissolveTimers = [];
+		clearQuantumDissolveTimers();
 		quantumPointerX = -999;
 		quantumPointerY = -999;
 		quantumState = 'swirling';
@@ -2031,7 +2361,13 @@ export function initAllEasterEggs(): void {
 
 	quantumAllBtn?.addEventListener('click', dissolveAllVisible);
 	quantumReBtn?.addEventListener('click', () => {
-		if (!isQuantum || quantumState === 'reassembling') return;
+		if (!isQuantum) return;
+		clearQuantumDissolveTimers();
+		if (prefersReducedMotion() || qParticles.length === 0) {
+			finishQuantumReassemble();
+			return;
+		}
+		if (quantumState === 'reassembling') return;
 		quantumState = 'reassembling';
 		ensureQuantumLoopRunning();
 	});
@@ -2039,10 +2375,12 @@ export function initAllEasterEggs(): void {
 
 	// --- 6. INFRARED THERMAL CAM (Pointer Events + Touch-Action None + Audio Teardown) ---
 	let thermalAnimId = 0;
+	let thermalAbortController: AbortController | null = null;
 	let thermalToolMode: 'cryo' | 'heatgun' = 'cryo';
 	let isThermalSpraying = false;
 	let thermalPointerX = 0;
 	let thermalPointerY = 0;
+	let thermalLastDomUpdate = 0;
 	let probeTemp = 24.5;
 	let cpuTemp = 98.4;
 	let vrmTemp = 104.2;
@@ -2140,18 +2478,25 @@ export function initAllEasterEggs(): void {
 	}
 
 	function handleThermalPointerMove(e: PointerEvent) {
+		if (isTerminalTargetOrOpen(e.target)) return;
 		thermalPointerX = e.clientX;
 		thermalPointerY = e.clientY;
 		if (tSpotCursor) {
+			tSpotCursor.style.display = 'flex';
 			tSpotCursor.style.transform = `translate3d(${e.clientX + 14}px, ${e.clientY + 14}px, 0)`;
 		}
 	}
 	function handleThermalPointerDown(e: PointerEvent) {
-		if ((e.target as HTMLElement)?.closest('.ee-hud, .wafer-modal, .lab-extras-modal')) return;
+		if (isTerminalTargetOrOpen(e.target)) {
+			handleThermalPointerUp();
+			return;
+		}
+		if ((e.target as HTMLElement | null)?.closest('.ee-hud, .wafer-modal, .lab-extras-modal')) return;
 		isThermalSpraying = true;
 		thermalPointerX = e.clientX;
 		thermalPointerY = e.clientY;
 		if (tSpotCursor) {
+			tSpotCursor.style.display = 'flex';
 			tSpotCursor.style.transform = `translate3d(${e.clientX + 14}px, ${e.clientY + 14}px, 0)`;
 		}
 		audioEngine.startThermalSpray(thermalToolMode);
@@ -2162,12 +2507,190 @@ export function initAllEasterEggs(): void {
 		audioEngine.stopThermalSpray(false);
 	}
 
+	function pauseThermalLoop() {
+		handleThermalPointerUp();
+		if (thermalAnimId) {
+			cancelAnimationFrame(thermalAnimId);
+			thermalAnimId = 0;
+		}
+	}
+
+	function loopThermal() {
+		if (!isThermal || !thermalCtx || !thermalCanvas || document.hidden) {
+			thermalAnimId = 0;
+			return;
+		}
+		const w = window.innerWidth;
+		const h = window.innerHeight;
+		thermalCtx.clearRect(0, 0, w, h);
+
+		if (isThermalSpraying) {
+			if (thermalToolMode === 'cryo') {
+				probeTemp = Math.max(-196, probeTemp - 8.5);
+				if (thermalVapors.length < 45) {
+					for (let i = 0; i < 2; i++) {
+						const ang = Math.random() * Math.PI * 2;
+						const spd = 1.5 + Math.random() * 4.0;
+						thermalVapors.push({
+							x: thermalPointerX + (Math.random() - 0.5) * 16,
+							y: thermalPointerY + (Math.random() - 0.5) * 16,
+							vx: Math.cos(ang) * spd,
+							vy: Math.sin(ang) * spd + 1.2,
+							radius: 18 + Math.random() * 22,
+							life: 0,
+							maxLife: 26 + Math.random() * 16,
+							isCryo: true,
+						});
+					}
+				}
+				if (Math.random() > 0.65 && frostCrystals.length < 25) {
+					const branches = [];
+					const branchCount = 3 + Math.floor(Math.random() * 2);
+					for (let b = 0; b < branchCount; b++) {
+						branches.push({
+							offset: 0.3 + Math.random() * 0.5,
+							angle: (Math.random() > 0.5 ? 1 : -1) * (0.55 + Math.random() * 0.3),
+							length: 6 + Math.random() * 8,
+						});
+					}
+					frostCrystals.push({
+						x: thermalPointerX + (Math.random() - 0.5) * 36,
+						y: thermalPointerY + (Math.random() - 0.5) * 36,
+						angle: Math.random() * Math.PI * 2,
+						length: 15 + Math.random() * 18,
+						branches,
+						life: 0,
+						maxLife: 80 + Math.random() * 40,
+					});
+				}
+			} else {
+				probeTemp = Math.min(450, probeTemp + 12.0);
+				if (thermalVapors.length < 45) {
+					for (let i = 0; i < 2; i++) {
+						const ang = Math.random() * Math.PI * 2;
+						const spd = 1.8 + Math.random() * 4.0;
+						thermalVapors.push({
+							x: thermalPointerX + (Math.random() - 0.5) * 16,
+							y: thermalPointerY + (Math.random() - 0.5) * 16,
+							vx: Math.cos(ang) * spd,
+							vy: Math.sin(ang) * spd - 2.5,
+							radius: 16 + Math.random() * 22,
+							life: 0,
+							maxLife: 24 + Math.random() * 14,
+							isCryo: false,
+						});
+					}
+				}
+				if (Math.random() > 0.65 && heatSpots.length < 20) {
+					heatSpots.push({
+						x: thermalPointerX + (Math.random() - 0.5) * 20,
+						y: thermalPointerY + (Math.random() - 0.5) * 20,
+						radius: 16 + Math.random() * 22,
+						life: 0,
+						maxLife: 55 + Math.random() * 25,
+					});
+				}
+			}
+		} else {
+			probeTemp += (24.5 - probeTemp) * 0.05;
+		}
+
+		const now = performance.now();
+		if (now - thermalLastDomUpdate > 60) {
+			thermalLastDomUpdate = now;
+			cpuTemp = Math.max(92, Math.min(104, cpuTemp + (98.4 - cpuTemp) * 0.04 + (Math.random() - 0.5) * 0.45));
+			vrmTemp = Math.max(98, Math.min(112, vrmTemp + (104.2 - vrmTemp) * 0.04 + (Math.random() - 0.5) * 0.55));
+			memTemp = Math.max(67, Math.min(76, memTemp + (71.5 - memTemp) * 0.04 + (Math.random() - 0.5) * 0.3));
+			if (tCpuVal) tCpuVal.textContent = `${cpuTemp.toFixed(1)}°C`;
+			if (tVrmVal) tVrmVal.textContent = `${vrmTemp.toFixed(1)}°C`;
+			if (tMemVal) tMemVal.textContent = `${memTemp.toFixed(1)}°C`;
+			if (tProbeVal) {
+				if (probeTemp <= -100) {
+					tProbeVal.textContent = `${probeTemp.toFixed(1)}°C [SUPERCOOLED 77K]`;
+					tProbeVal.style.color = '#38bdf8';
+				} else if (probeTemp >= 120) {
+					tProbeVal.textContent = `${probeTemp.toFixed(1)}°C [RUNAWAY SATURATION]`;
+					tProbeVal.style.color = '#ef4444';
+				} else {
+					tProbeVal.textContent = `${probeTemp.toFixed(1)}°C`;
+					tProbeVal.style.color = '#10b981';
+				}
+			}
+		}
+
+		if (cachedHeatSpotSprite) {
+			for (let i = heatSpots.length - 1; i >= 0; i--) {
+				const hs = heatSpots[i];
+				hs.life++;
+				thermalCtx.globalAlpha = Math.max(0, Math.min(1, (1 - hs.life / hs.maxLife) * 0.45));
+				const d = hs.radius * 2;
+				thermalCtx.drawImage(cachedHeatSpotSprite, hs.x - hs.radius, hs.y - hs.radius, d, d);
+				if (hs.life >= hs.maxLife) heatSpots.splice(i, 1);
+			}
+		}
+
+		for (let i = frostCrystals.length - 1; i >= 0; i--) {
+			const fc = frostCrystals[i];
+			fc.life++;
+			const alpha = (1 - fc.life / fc.maxLife) * 0.85;
+			thermalCtx.strokeStyle = `rgba(224, 242, 254, ${alpha.toFixed(2)})`;
+			thermalCtx.lineWidth = 1.4;
+			thermalCtx.beginPath();
+			for (let sym = 0; sym < 6; sym++) {
+				const rootAngle = fc.angle + (sym * Math.PI) / 3;
+				const cosR = Math.cos(rootAngle);
+				const sinR = Math.sin(rootAngle);
+				thermalCtx.moveTo(fc.x, fc.y);
+				thermalCtx.lineTo(fc.x + cosR * fc.length, fc.y + sinR * fc.length);
+				for (const br of fc.branches) {
+					const bx = fc.x + cosR * (fc.length * br.offset);
+					const by = fc.y + sinR * (fc.length * br.offset);
+					thermalCtx.moveTo(bx, by);
+					thermalCtx.lineTo(bx + Math.cos(rootAngle + br.angle) * br.length, by + Math.sin(rootAngle + br.angle) * br.length);
+					thermalCtx.moveTo(bx, by);
+					thermalCtx.lineTo(bx + Math.cos(rootAngle - br.angle) * br.length, by + Math.sin(rootAngle - br.angle) * br.length);
+				}
+			}
+			thermalCtx.stroke();
+			if (fc.life >= fc.maxLife) frostCrystals.splice(i, 1);
+		}
+
+		for (let i = thermalVapors.length - 1; i >= 0; i--) {
+			const v = thermalVapors[i];
+			v.x += v.vx;
+			v.y += v.vy;
+			v.vx *= 0.96;
+			v.vy *= 0.96;
+			v.life++;
+			const progress = v.life / v.maxLife;
+			const currentRadius = v.radius * (1 + progress * 1.5);
+			const sprite = v.isCryo ? cachedCryoSprite : cachedHeatSprite;
+			if (sprite) {
+				thermalCtx.globalAlpha = Math.max(0, Math.min(1, (1 - progress) * 0.4));
+				const d = currentRadius * 2;
+				thermalCtx.drawImage(sprite, v.x - currentRadius, v.y - currentRadius, d, d);
+			}
+			if (v.life >= v.maxLife) thermalVapors.splice(i, 1);
+		}
+		thermalCtx.globalAlpha = 1.0;
+
+		thermalAnimId = requestAnimationFrame(loopThermal);
+	}
+
+	function ensureThermalLoop() {
+		if (!thermalAnimId && isThermal && !document.hidden) {
+			thermalAnimId = requestAnimationFrame(loopThermal);
+		}
+	}
+
 	function startThermal() {
 		if (isThermal || !thermalCanvas) return;
 		closeAllActiveModes(true);
 		isThermal = true;
+		thermalLastDomUpdate = 0;
 		initThermalSprites();
 
+		if (tSpotCursor) tSpotCursor.style.display = 'none';
 		if (thermalHud) {
 			thermalHud.style.display = 'flex';
 			thermalHud.classList.remove('hidden');
@@ -2185,171 +2708,21 @@ export function initAllEasterEggs(): void {
 		document.body.classList.add('thermal-active');
 
 		thermalCtx = sizeFullscreenCanvas(thermalCanvas);
-		window.addEventListener('pointermove', handleThermalPointerMove, { passive: true });
-		window.addEventListener('pointerdown', handleThermalPointerDown);
-		window.addEventListener('pointerup', handleThermalPointerUp);
-		window.addEventListener('pointercancel', handleThermalPointerUp);
+		thermalAbortController?.abort();
+		thermalAbortController = new AbortController();
+		const tSig = thermalAbortController.signal;
+		window.addEventListener('pointermove', handleThermalPointerMove, { passive: true, signal: tSig });
+		window.addEventListener('pointerdown', handleThermalPointerDown, { signal: tSig });
+		window.addEventListener('pointerup', handleThermalPointerUp, { signal: tSig });
+		window.addEventListener('pointercancel', handleThermalPointerUp, { signal: tSig });
+		window.addEventListener('blur', pauseThermalLoop, { signal: tSig });
+		window.addEventListener('focus', ensureThermalLoop, { signal: tSig });
+		document.addEventListener('visibilitychange', () => {
+			if (document.hidden) pauseThermalLoop();
+			else ensureThermalLoop();
+		}, { signal: tSig });
 
-		let lastDomUpdate = 0;
-		function loopThermal() {
-			if (!isThermal || !thermalCtx || !thermalCanvas) return;
-			const w = window.innerWidth;
-			const h = window.innerHeight;
-			thermalCtx.clearRect(0, 0, w, h);
-
-			if (isThermalSpraying) {
-				if (thermalToolMode === 'cryo') {
-					probeTemp = Math.max(-196, probeTemp - 8.5);
-					if (thermalVapors.length < 45) {
-						for (let i = 0; i < 2; i++) {
-							const ang = Math.random() * Math.PI * 2;
-							const spd = 1.5 + Math.random() * 4.0;
-							thermalVapors.push({
-								x: thermalPointerX + (Math.random() - 0.5) * 16,
-								y: thermalPointerY + (Math.random() - 0.5) * 16,
-								vx: Math.cos(ang) * spd,
-								vy: Math.sin(ang) * spd + 1.2,
-								radius: 18 + Math.random() * 22,
-								life: 0,
-								maxLife: 26 + Math.random() * 16,
-								isCryo: true,
-							});
-						}
-					}
-					if (Math.random() > 0.65 && frostCrystals.length < 25) {
-						const branches = [];
-						const branchCount = 3 + Math.floor(Math.random() * 2);
-						for (let b = 0; b < branchCount; b++) {
-							branches.push({
-								offset: 0.3 + Math.random() * 0.5,
-								angle: (Math.random() > 0.5 ? 1 : -1) * (0.55 + Math.random() * 0.3),
-								length: 6 + Math.random() * 8,
-							});
-						}
-						frostCrystals.push({
-							x: thermalPointerX + (Math.random() - 0.5) * 36,
-							y: thermalPointerY + (Math.random() - 0.5) * 36,
-							angle: Math.random() * Math.PI * 2,
-							length: 15 + Math.random() * 18,
-							branches,
-							life: 0,
-							maxLife: 80 + Math.random() * 40,
-						});
-					}
-				} else {
-					probeTemp = Math.min(450, probeTemp + 12.0);
-					if (thermalVapors.length < 45) {
-						for (let i = 0; i < 2; i++) {
-							const ang = Math.random() * Math.PI * 2;
-							const spd = 1.8 + Math.random() * 4.0;
-							thermalVapors.push({
-								x: thermalPointerX + (Math.random() - 0.5) * 16,
-								y: thermalPointerY + (Math.random() - 0.5) * 16,
-								vx: Math.cos(ang) * spd,
-								vy: Math.sin(ang) * spd - 2.5,
-								radius: 16 + Math.random() * 22,
-								life: 0,
-								maxLife: 24 + Math.random() * 14,
-								isCryo: false,
-							});
-						}
-					}
-					if (Math.random() > 0.65 && heatSpots.length < 20) {
-						heatSpots.push({
-							x: thermalPointerX + (Math.random() - 0.5) * 20,
-							y: thermalPointerY + (Math.random() - 0.5) * 20,
-							radius: 16 + Math.random() * 22,
-							life: 0,
-							maxLife: 55 + Math.random() * 25,
-						});
-					}
-				}
-			} else {
-				probeTemp += (24.5 - probeTemp) * 0.05;
-			}
-
-			const now = performance.now();
-			if (now - lastDomUpdate > 60) {
-				lastDomUpdate = now;
-				cpuTemp = Math.max(92, Math.min(104, cpuTemp + (98.4 - cpuTemp) * 0.04 + (Math.random() - 0.5) * 0.45));
-				vrmTemp = Math.max(98, Math.min(112, vrmTemp + (104.2 - vrmTemp) * 0.04 + (Math.random() - 0.5) * 0.55));
-				memTemp = Math.max(67, Math.min(76, memTemp + (71.5 - memTemp) * 0.04 + (Math.random() - 0.5) * 0.3));
-				if (tCpuVal) tCpuVal.textContent = `${cpuTemp.toFixed(1)}°C`;
-				if (tVrmVal) tVrmVal.textContent = `${vrmTemp.toFixed(1)}°C`;
-				if (tMemVal) tMemVal.textContent = `${memTemp.toFixed(1)}°C`;
-				if (tProbeVal) {
-					if (probeTemp <= -100) {
-						tProbeVal.textContent = `${probeTemp.toFixed(1)}°C [SUPERCOOLED 77K]`;
-						tProbeVal.style.color = '#38bdf8';
-					} else if (probeTemp >= 120) {
-						tProbeVal.textContent = `${probeTemp.toFixed(1)}°C [RUNAWAY SATURATION]`;
-						tProbeVal.style.color = '#ef4444';
-					} else {
-						tProbeVal.textContent = `${probeTemp.toFixed(1)}°C`;
-						tProbeVal.style.color = '#10b981';
-					}
-				}
-			}
-
-			if (cachedHeatSpotSprite) {
-				for (let i = heatSpots.length - 1; i >= 0; i--) {
-					const hs = heatSpots[i];
-					hs.life++;
-					thermalCtx.globalAlpha = Math.max(0, Math.min(1, (1 - hs.life / hs.maxLife) * 0.45));
-					const d = hs.radius * 2;
-					thermalCtx.drawImage(cachedHeatSpotSprite, hs.x - hs.radius, hs.y - hs.radius, d, d);
-					if (hs.life >= hs.maxLife) heatSpots.splice(i, 1);
-				}
-			}
-
-			for (let i = frostCrystals.length - 1; i >= 0; i--) {
-				const fc = frostCrystals[i];
-				fc.life++;
-				const alpha = (1 - fc.life / fc.maxLife) * 0.85;
-				thermalCtx.strokeStyle = `rgba(224, 242, 254, ${alpha.toFixed(2)})`;
-				thermalCtx.lineWidth = 1.4;
-				thermalCtx.beginPath();
-				for (let sym = 0; sym < 6; sym++) {
-					const rootAngle = fc.angle + (sym * Math.PI) / 3;
-					const cosR = Math.cos(rootAngle);
-					const sinR = Math.sin(rootAngle);
-					thermalCtx.moveTo(fc.x, fc.y);
-					thermalCtx.lineTo(fc.x + cosR * fc.length, fc.y + sinR * fc.length);
-					for (const br of fc.branches) {
-						const bx = fc.x + cosR * (fc.length * br.offset);
-						const by = fc.y + sinR * (fc.length * br.offset);
-						thermalCtx.moveTo(bx, by);
-						thermalCtx.lineTo(bx + Math.cos(rootAngle + br.angle) * br.length, by + Math.sin(rootAngle + br.angle) * br.length);
-						thermalCtx.moveTo(bx, by);
-						thermalCtx.lineTo(bx + Math.cos(rootAngle - br.angle) * br.length, by + Math.sin(rootAngle - br.angle) * br.length);
-					}
-				}
-				thermalCtx.stroke();
-				if (fc.life >= fc.maxLife) frostCrystals.splice(i, 1);
-			}
-
-			for (let i = thermalVapors.length - 1; i >= 0; i--) {
-				const v = thermalVapors[i];
-				v.x += v.vx;
-				v.y += v.vy;
-				v.vx *= 0.96;
-				v.vy *= 0.96;
-				v.life++;
-				const progress = v.life / v.maxLife;
-				const currentRadius = v.radius * (1 + progress * 1.5);
-				const sprite = v.isCryo ? cachedCryoSprite : cachedHeatSprite;
-				if (sprite) {
-					thermalCtx.globalAlpha = Math.max(0, Math.min(1, (1 - progress) * 0.4));
-					const d = currentRadius * 2;
-					thermalCtx.drawImage(sprite, v.x - currentRadius, v.y - currentRadius, d, d);
-				}
-				if (v.life >= v.maxLife) thermalVapors.splice(i, 1);
-			}
-			thermalCtx.globalAlpha = 1.0;
-
-			thermalAnimId = requestAnimationFrame(loopThermal);
-		}
-		thermalAnimId = requestAnimationFrame(loopThermal);
+		ensureThermalLoop();
 		updateDrawerActiveUI();
 	}
 
@@ -2360,7 +2733,10 @@ export function initAllEasterEggs(): void {
 		audioEngine.stopThermalSpray(true);
 		cancelAnimationFrame(thermalAnimId);
 		thermalAnimId = 0;
+		thermalAbortController?.abort();
+		thermalAbortController = null;
 
+		if (tSpotCursor) tSpotCursor.style.display = 'none';
 		if (thermalHud) {
 			thermalHud.classList.add('hidden');
 			thermalHud.style.display = 'none';
@@ -2378,10 +2754,6 @@ export function initAllEasterEggs(): void {
 			thermalCanvas.style.display = 'none';
 		}
 		document.body.classList.remove('thermal-active');
-		window.removeEventListener('pointermove', handleThermalPointerMove);
-		window.removeEventListener('pointerdown', handleThermalPointerDown);
-		window.removeEventListener('pointerup', handleThermalPointerUp);
-		window.removeEventListener('pointercancel', handleThermalPointerUp);
 		thermalVapors = [];
 		frostCrystals = [];
 		heatSpots = [];
@@ -2514,54 +2886,54 @@ export function initAllEasterEggs(): void {
 			for (let c = 0; c < 7; c++) {
 				const top = getCellPos(r, c + 1);
 				const bot = getCellPos(r + 1, c);
-				svgHtml += `<line id="wire-sum-${r}-${c + 1}" class="mult-wire wire-dim" x1="${top.cx}" y1="${top.y + multCellH}" x2="${bot.cx}" y2="${bot.y}" marker-end="url(#arr-dim)" data-type="sum" data-r="${r}" data-c="${c + 1}" />`;
+				svgHtml += `<line id="wire-sum-${r}-${c + 1}" class="mult-wire wire-dim" x1="${top.cx}" y1="${top.y + multCellH}" x2="${bot.cx}" y2="${bot.y}" marker-end="url(#arr-dim)" data-type="sum" data-r="${r}" data-c="${c + 1}" role="button" tabindex="0" aria-label="Sum wire S[${r}][${c + 1}]" />`;
 			}
 		}
 		for (let k = 0; k < 7; k++) {
 			const top = getCellPos(7, k + 1);
 			const bot = getCellPos(8, k);
-			svgHtml += `<line id="wire-sum-7-${k + 1}" class="mult-wire wire-dim" x1="${top.cx}" y1="${top.y + multCellH}" x2="${bot.cx}" y2="${bot.y}" marker-end="url(#arr-dim)" data-type="sum" data-r="7" data-c="${k + 1}" />`;
+			svgHtml += `<line id="wire-sum-7-${k + 1}" class="mult-wire wire-dim" x1="${top.cx}" y1="${top.y + multCellH}" x2="${bot.cx}" y2="${bot.y}" marker-end="url(#arr-dim)" data-type="sum" data-r="7" data-c="${k + 1}" role="button" tabindex="0" aria-label="Sum wire S[7][${k + 1}]" />`;
 		}
 		for (let r = 0; r < 7; r++) {
 			for (let c = 0; c < 8; c++) {
 				const top = getCellPos(r, c);
 				const bot = getCellPos(r + 1, c);
-				svgHtml += `<line id="wire-carry-${r}-${c}" class="mult-wire wire-dim" x1="${top.x + 6}" y1="${top.y + multCellH}" x2="${bot.x + multCellW - 6}" y2="${bot.y}" marker-end="url(#arr-dim)" data-type="carry" data-r="${r}" data-c="${c}" />`;
+				svgHtml += `<line id="wire-carry-${r}-${c}" class="mult-wire wire-dim" x1="${top.x + 6}" y1="${top.y + multCellH}" x2="${bot.x + multCellW - 6}" y2="${bot.y}" marker-end="url(#arr-dim)" data-type="carry" data-r="${r}" data-c="${c}" role="button" tabindex="0" aria-label="Carry wire C[${r}][${c}]" />`;
 			}
 		}
 		for (let k = 0; k < 8; k++) {
 			const top = getCellPos(7, k);
 			const bot = getCellPos(8, k);
-			svgHtml += `<line id="wire-carry-7-${k}" class="mult-wire wire-dim" x1="${top.x + 6}" y1="${top.y + multCellH}" x2="${bot.x + multCellW - 6}" y2="${bot.y}" marker-end="url(#arr-dim)" data-type="carry" data-r="7" data-c="${k}" />`;
+			svgHtml += `<line id="wire-carry-7-${k}" class="mult-wire wire-dim" x1="${top.x + 6}" y1="${top.y + multCellH}" x2="${bot.x + multCellW - 6}" y2="${bot.y}" marker-end="url(#arr-dim)" data-type="carry" data-r="7" data-c="${k}" role="button" tabindex="0" aria-label="Carry wire C[7][${k}]" />`;
 		}
 		for (let k = 0; k < 7; k++) {
 			const left = getCellPos(8, k);
 			const right = getCellPos(8, k + 1);
-			svgHtml += `<line id="wire-carry-8-${k}" class="mult-wire wire-dim" x1="${left.x}" y1="${left.cy}" x2="${right.x + multCellW}" y2="${right.cy}" marker-end="url(#arr-dim)" data-type="carry" data-r="8" data-c="${k}" />`;
+			svgHtml += `<line id="wire-carry-8-${k}" class="mult-wire wire-dim" x1="${left.x}" y1="${left.cy}" x2="${right.x + multCellW}" y2="${right.cy}" marker-end="url(#arr-dim)" data-type="carry" data-r="8" data-c="${k}" role="button" tabindex="0" aria-label="Carry wire C[8][${k}]" />`;
 		}
 		for (let r = 0; r < 8; r++) {
 			for (let c = 0; c < 8; c++) {
 				const pos = getCellPos(r, c);
-				svgHtml += `<line id="wire-pp-${r}-${c}" class="mult-wire wire-dim" x1="${pos.x + multCellW + 14}" y1="${pos.cy}" x2="${pos.x + multCellW}" y2="${pos.cy}" marker-end="url(#arr-dim)" data-type="pp" data-r="${r}" data-c="${c}" /><text id="lbl-pp-${r}-${c}" class="wire-label" x="${pos.x + multCellW + 7}" y="${pos.cy - 3}" text-anchor="middle">X${r}Y${c}</text>`;
+				svgHtml += `<line id="wire-pp-${r}-${c}" class="mult-wire wire-dim" x1="${pos.x + multCellW + 14}" y1="${pos.cy}" x2="${pos.x + multCellW}" y2="${pos.cy}" marker-end="url(#arr-dim)" data-type="pp" data-r="${r}" data-c="${c}" role="button" tabindex="0" aria-label="Partial product wire X${r} times Y${c}" /><text id="lbl-pp-${r}-${c}" class="wire-label" x="${pos.x + multCellW + 7}" y="${pos.cy - 3}" text-anchor="middle">X${r}Y${c}</text>`;
 			}
 		}
 		for (let r = 0; r < 8; r++) {
 			const pos = getCellPos(r, 0);
-			svgHtml += `<line id="wire-prod-${r}" class="mult-wire wire-dim" x1="${pos.cx}" y1="${pos.y + multCellH}" x2="${pos.cx}" y2="${multPBusY}" marker-end="url(#arr-dim)" data-type="prod" data-bit="${r}" /><text id="lbl-prod-${r}" class="prod-label" x="${pos.cx}" y="${multPBusY + 18}">P${r}</text>`;
+			svgHtml += `<line id="wire-prod-${r}" class="mult-wire wire-dim" x1="${pos.cx}" y1="${pos.y + multCellH}" x2="${pos.cx}" y2="${multPBusY}" marker-end="url(#arr-dim)" data-type="prod" data-bit="${r}" role="button" tabindex="0" aria-label="Product output wire P${r}" /><text id="lbl-prod-${r}" class="prod-label" x="${pos.cx}" y="${multPBusY + 18}">P${r}</text>`;
 		}
 		for (let k = 0; k < 8; k++) {
 			const pos = getCellPos(8, k);
-			svgHtml += `<line id="wire-prod-${8 + k}" class="mult-wire wire-dim" x1="${pos.cx}" y1="${pos.y + multCellH}" x2="${pos.cx}" y2="${multPBusY}" marker-end="url(#arr-dim)" data-type="prod" data-bit="${8 + k}" /><text id="lbl-prod-${8 + k}" class="prod-label" x="${pos.cx}" y="${multPBusY + 18}">P${8 + k}</text>`;
+			svgHtml += `<line id="wire-prod-${8 + k}" class="mult-wire wire-dim" x1="${pos.cx}" y1="${pos.y + multCellH}" x2="${pos.cx}" y2="${multPBusY}" marker-end="url(#arr-dim)" data-type="prod" data-bit="${8 + k}" role="button" tabindex="0" aria-label="Product output wire P${8 + k}" /><text id="lbl-prod-${8 + k}" class="prod-label" x="${pos.cx}" y="${multPBusY + 18}">P${8 + k}</text>`;
 		}
 		for (let r = 0; r < 8; r++) {
 			for (let c = 0; c < 8; c++) {
 				const pos = getCellPos(r, c);
-				svgHtml += `<g class="mult-cell" id="cell-f-${r}-${c}" data-r="${r}" data-c="${c}"><rect class="cell-box" x="${pos.x}" y="${pos.y}" width="${multCellW}" height="${multCellH}" rx="3" /><text class="cell-label" x="${pos.cx}" y="${pos.cy + 3.5}">F</text></g>`;
+				svgHtml += `<g class="mult-cell" id="cell-f-${r}-${c}" data-r="${r}" data-c="${c}" role="button" tabindex="0" aria-label="Full adder cell row ${r} col ${c}"><rect class="cell-box" x="${pos.x}" y="${pos.y}" width="${multCellW}" height="${multCellH}" rx="3" /><text class="cell-label" x="${pos.cx}" y="${pos.cy + 3.5}">F</text></g>`;
 			}
 		}
 		for (let k = 0; k < 8; k++) {
 			const pos = getCellPos(8, k);
-			svgHtml += `<g class="mult-cell" id="cell-f-8-${k}" data-r="8" data-c="${k}"><rect class="cell-box" x="${pos.x}" y="${pos.y}" width="${multCellW}" height="${multCellH}" rx="3" /><text class="cell-label" x="${pos.cx}" y="${pos.cy + 3.5}">F</text></g>`;
+			svgHtml += `<g class="mult-cell" id="cell-f-8-${k}" data-r="8" data-c="${k}" role="button" tabindex="0" aria-label="Vector merge cell row 8 col ${k}"><rect class="cell-box" x="${pos.x}" y="${pos.y}" width="${multCellW}" height="${multCellH}" rx="3" /><text class="cell-label" x="${pos.cx}" y="${pos.cy + 3.5}">F</text></g>`;
 		}
 
 		multSvg.innerHTML = svgHtml;
@@ -2570,34 +2942,47 @@ export function initAllEasterEggs(): void {
 	function clearCascadeTimeouts() {
 		multCascadeTimeouts.forEach((id) => window.clearTimeout(id));
 		multCascadeTimeouts = [];
+		if (multReflashTimer) {
+			window.clearTimeout(multReflashTimer);
+			multReflashTimer = 0;
+			multSvg?.classList.remove('instant-reflash');
+		}
 		document.querySelectorAll('.mult-cell.cell-evaluating').forEach((el) => el.classList.remove('cell-evaluating'));
 	}
 
 	function renderRegisterBits(containerEl: HTMLElement | null, metaEl: HTMLElement | null, val: number, prefix: string, onToggle: (bit: number) => void) {
 		if (containerEl) {
-			containerEl.innerHTML = '';
-			for (let i = 7; i >= 0; i--) {
-				if (i === 3) {
-					const gap = document.createElement('div');
-					gap.className = 'mult-nibble-gap';
-					containerEl.appendChild(gap);
+			if (!containerEl.dataset.initialized) {
+				containerEl.innerHTML = '';
+				for (let i = 7; i >= 0; i--) {
+					if (i === 3) {
+						const gap = document.createElement('div');
+						gap.className = 'mult-nibble-gap';
+						containerEl.appendChild(gap);
+					}
+					const col = document.createElement('div');
+					col.className = 'mult-bit-col';
+					const nameSpan = document.createElement('span');
+					nameSpan.className = 'bit-col-name mono';
+					nameSpan.textContent = `${prefix}${i}`;
+					const btn = document.createElement('button');
+					btn.type = 'button';
+					btn.dataset.bit = String(i);
+					btn.title = `Toggle Bit ${prefix}[${i}] (Weight 2^${i} = ${1 << i})`;
+					btn.addEventListener('click', () => onToggle(i));
+					col.appendChild(nameSpan);
+					col.appendChild(btn);
+					containerEl.appendChild(col);
 				}
-				const bitVal = (val >> i) & 1;
-				const col = document.createElement('div');
-				col.className = 'mult-bit-col';
-				const nameSpan = document.createElement('span');
-				nameSpan.className = 'bit-col-name mono';
-				nameSpan.textContent = `${prefix}${i}`;
-				const btn = document.createElement('button');
-				btn.type = 'button';
-				btn.className = `bit-val-btn mono ${bitVal ? 'active' : ''}`;
-				btn.title = `Toggle Bit ${prefix}[${i}] (Weight 2^${i} = ${1 << i})`;
-				btn.textContent = String(bitVal);
-				btn.addEventListener('click', () => onToggle(i));
-				col.appendChild(nameSpan);
-				col.appendChild(btn);
-				containerEl.appendChild(col);
+				containerEl.dataset.initialized = '1';
 			}
+			containerEl.querySelectorAll<HTMLButtonElement>('button[data-bit]').forEach((btn) => {
+				const bitIdx = parseInt(btn.dataset.bit || '0', 10);
+				const bitVal = (val >> bitIdx) & 1;
+				btn.className = `bit-val-btn mono ${bitVal ? 'active' : ''}`;
+				btn.textContent = String(bitVal);
+				btn.setAttribute('aria-pressed', String(bitVal === 1));
+			});
 		}
 		if (metaEl) {
 			const bin = val.toString(2).padStart(8, '0');
@@ -2638,27 +3023,34 @@ export function initAllEasterEggs(): void {
 
 	function renderProductBitsSkeleton(st?: MultiplierState) {
 		if (!multPBits) return;
-		multPBits.innerHTML = '';
-		for (let i = 15; i >= 0; i--) {
-			if (i === 11 || i === 7 || i === 3) {
-				const gap = document.createElement('div');
-				gap.className = 'mult-nibble-gap';
-				multPBits.appendChild(gap);
+		if (!multPBits.dataset.initialized) {
+			multPBits.innerHTML = '';
+			for (let i = 15; i >= 0; i--) {
+				if (i === 11 || i === 7 || i === 3) {
+					const gap = document.createElement('div');
+					gap.className = 'mult-nibble-gap';
+					multPBits.appendChild(gap);
+				}
+				const col = document.createElement('div');
+				col.className = 'mult-bit-col';
+				const nameSpan = document.createElement('span');
+				nameSpan.className = 'bit-col-name mono';
+				nameSpan.textContent = `P${i}`;
+				const span = document.createElement('span');
+				span.id = `mult-p-led-${i}`;
+				span.title = `Product Bit P[${i}] (Weight 2^${i} = ${1 << i})`;
+				col.appendChild(nameSpan);
+				col.appendChild(span);
+				multPBits.appendChild(col);
 			}
+			multPBits.dataset.initialized = '1';
+		}
+		for (let i = 15; i >= 0; i--) {
+			const led = document.getElementById(`mult-p-led-${i}`);
+			if (!led) continue;
 			const val = st ? st.P[i] : 0;
-			const col = document.createElement('div');
-			col.className = 'mult-bit-col';
-			const nameSpan = document.createElement('span');
-			nameSpan.className = 'bit-col-name mono';
-			nameSpan.textContent = `P${i}`;
-			const span = document.createElement('span');
-			span.id = `mult-p-led-${i}`;
-			span.className = `p-val-led mono ${val && st ? 'active' : ''}`;
-			span.title = `Product Bit P[${i}] (Weight 2^${i} = ${1 << i})`;
-			span.textContent = st ? String(val) : '0';
-			col.appendChild(nameSpan);
-			col.appendChild(span);
-			multPBits.appendChild(col);
+			led.className = `p-val-led mono ${val && st ? 'active' : ''}`;
+			led.textContent = st ? String(val) : '0';
 		}
 	}
 
@@ -2862,6 +3254,18 @@ export function initAllEasterEggs(): void {
 			pinnedMultiplierTargetId = hitId;
 		}
 	});
+	multSvg?.addEventListener('keydown', (e) => {
+		if (e.key !== 'Enter' && e.key !== ' ') return;
+		const hitId = inspectMultiplierTarget(e.target as SVGElement);
+		if (!hitId) return;
+		e.preventDefault();
+		if (hitId === pinnedMultiplierTargetId) {
+			pinnedMultiplierTargetId = null;
+			if (multCellInfo) multCellInfo.textContent = DEFAULT_CELL_INFO;
+		} else {
+			pinnedMultiplierTargetId = hitId;
+		}
+	});
 	multSvg?.addEventListener('mouseleave', () => {
 		if (!pinnedMultiplierTargetId && multCellInfo) multCellInfo.textContent = DEFAULT_CELL_INFO;
 	});
@@ -2891,7 +3295,10 @@ export function initAllEasterEggs(): void {
 		} else {
 			clearCascadeTimeouts();
 			multSvg?.classList.add('instant-reflash');
-			window.setTimeout(() => multSvg?.classList.remove('instant-reflash'), 120);
+			multReflashTimer = window.setTimeout(() => {
+				multReflashTimer = 0;
+				multSvg?.classList.remove('instant-reflash');
+			}, 120);
 			updateMultiplier(true, false);
 		}
 	});
@@ -2973,7 +3380,7 @@ export function initAllEasterEggs(): void {
 	});
 	document.getElementById('trigger-boop-btn')?.addEventListener('click', () => {
 		closeLabExtras(false);
-		closeAllActiveModes();
+		closeAllActiveModes(true);
 		window.__boopDog?.();
 	});
 	document.getElementById('trigger-degauss-btn')?.addEventListener('click', () => {
@@ -3006,9 +3413,13 @@ export function initAllEasterEggs(): void {
 
 	// --- Resize Canvases & Global Keyboard Shortcuts ---
 	const handleResize = () => {
+		if (isZeroG && !animId) runPhysicsLoop();
+		if (isSphere) recalcSphereGeometry();
 		if (isDegauss && degaussCanvas) sizeFullscreenCanvas(degaussCanvas);
 		if (isQuantum && quantumCanvas) quantumCtx = sizeFullscreenCanvas(quantumCanvas);
 		if (isThermal && thermalCanvas) thermalCtx = sizeFullscreenCanvas(thermalCanvas);
+		const waferModal = document.getElementById('wafer-modal');
+		if (waferModal && !waferModal.classList.contains('hidden')) redrawWafer?.();
 	};
 
 	activeEscapeFallback = () => {

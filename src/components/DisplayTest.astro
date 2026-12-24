@@ -75,7 +75,7 @@
 
 	<!-- MOTION CANVAS VIEWPORT -->
 	<div class="motion-viewport-wrap" id="motion-viewport-wrap">
-		<canvas id="motion-canvas" width="960" height="150" class="motion-canvas"></canvas>
+		<canvas id="motion-canvas" width="960" height="150" class="motion-canvas" role="img" aria-label="Display motion blur and ghosting test canvas"></canvas>
 	</div>
 
 	<!-- VSYNC & HARDWARE TIMING HUD -->
@@ -92,10 +92,10 @@
 		<div class="hud-item">
 			<span class="hud-label">VSYNC Jitter</span>
 			<div class="hud-val-wrap">
-				<span id="display-jitter" class="hud-val mono">&plusmn;0.0</span>
+				<span id="display-jitter" class="hud-val mono" title="Standard deviation of frame intervals (excludes stalls >100 ms)">&plusmn;0.00</span>
 				<span class="hud-unit">ms</span>
 			</div>
-			<span id="display-dropped" class="hud-sub mono">0 dropped frames</span>
+			<span id="display-dropped" class="hud-sub mono">0 dropped</span>
 		</div>
 
 		<div class="hud-item">
@@ -124,7 +124,7 @@
 		<div class="pixel-hud" id="pixel-hud">
 			<div id="pixel-mode-menu" class="pixel-mode-menu hidden" role="menu" aria-label="Select Pixel Checker Mode"></div>
 			<button id="pixel-hud-pill" class="pixel-hud-pill" type="button" aria-haspopup="true" aria-expanded="false">
-				<span id="pixel-color-name">Black (Stuck Pixel Check)</span>
+				<span id="pixel-color-name">Pure Black (Stuck / Bright Pixel Check)</span>
 				<span class="hud-sep">▪</span>
 				<span class="hud-hint">Click / Space to cycle ▪ Esc to exit</span>
 				<svg class="hud-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
@@ -168,7 +168,12 @@
 		let rafId: number | null = null;
 		let isVisible = false;
 		let isMotionRunning = false;
+		let isDocHidden = document.hidden;
 		let isDarkTheme = document.documentElement.getAttribute('data-theme') === 'dark';
+		const isMobileTouch =
+			typeof navigator !== 'undefined' &&
+			(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+				(navigator.maxTouchPoints > 1 && /Macintosh/i.test(navigator.userAgent)));
 
 		const fpsEl = document.getElementById('display-fps');
 		const fpsUnitEl = document.getElementById('display-fps-unit');
@@ -229,6 +234,8 @@
 					const maxX = Math.max(minX, cssWidth - halfW - 10);
 					if (posX < minX) posX = minX;
 					else if (posX > maxX) posX = maxX;
+				} else if (cssWidth > 0) {
+					posX = ((posX % cssWidth) + cssWidth) % cssWidth;
 				}
 				if (!isMotionRunning) {
 					drawFrame();
@@ -236,9 +243,22 @@
 			}
 		}
 		resizeCanvas();
+		let dprMq: MediaQueryList | null = null;
+		const onDprChange = () => {
+			resizeCanvas();
+			watchDpr();
+		};
+		function watchDpr() {
+			dprMq?.removeEventListener?.('change', onDprChange);
+			dprMq = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+			dprMq.addEventListener?.('change', onDprChange);
+		}
+		watchDpr();
+
+		let resizeRaf = 0;
+		let ro: ResizeObserver | null = null;
 		if (window.ResizeObserver) {
-			let resizeRaf = 0;
-			const ro = new ResizeObserver(() => {
+			ro = new ResizeObserver(() => {
 				if (resizeRaf) return;
 				resizeRaf = requestAnimationFrame(() => {
 					resizeRaf = 0;
@@ -249,9 +269,6 @@
 		} else {
 			window.addEventListener('resize', resizeCanvas, { passive: true });
 		}
-		displayCard.addEventListener('section-toggle', () => {
-			requestAnimationFrame(resizeCanvas);
-		});
 
 		// Draw Silicon IC Package (Square QFP package with lead pins on all 4 sides & ultra-crisp typography)
 		function drawSiliconChip(x: number, y: number, dpr: number, isDark: boolean) {
@@ -380,22 +397,25 @@
 			ctx.fillStyle = isDark ? '#090a0d' : '#d9dee5';
 			ctx.fillRect(0, 0, w, h);
 
-			// Grid guide lines (batched into a single stroke)
+			// Grid guide lines (batched into a single stroke, half-pixel snapped at 1× DPR)
+			const halfPx = dpr === 1 ? 0.5 : 0;
 			ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(15, 23, 42, 0.11)';
 			ctx.lineWidth = 1;
 			const gridSpacing = 40 * dpr;
 			ctx.beginPath();
 			for (let gx = 0; gx < w; gx += gridSpacing) {
-				ctx.moveTo(gx, 0);
-				ctx.lineTo(gx, h);
+				const sx = Math.round(gx) + halfPx;
+				ctx.moveTo(sx, 0);
+				ctx.lineTo(sx, h);
 			}
 			ctx.stroke();
 
 			// Center tracking line
+			const cy = Math.round(h / 2) + halfPx;
 			ctx.strokeStyle = isDark ? 'rgba(234, 88, 12, 0.35)' : 'rgba(217, 72, 15, 0.32)';
 			ctx.beginPath();
-			ctx.moveTo(0, h / 2);
-			ctx.lineTo(w, h / 2);
+			ctx.moveTo(0, cy);
+			ctx.lineTo(w, cy);
 			ctx.stroke();
 
 			// Render active pattern helper
@@ -428,7 +448,7 @@
 		}
 
 		function renderLoop(timestamp: number) {
-			if (!isVisible) {
+			if (!isVisible || isDocHidden || !isMotionRunning) {
 				rafId = null;
 				return;
 			}
@@ -466,14 +486,9 @@
 						posX = minX;
 						updateDirectionUI(1);
 					}
-				} else {
+				} else if (canvasCSSWidth > 0) {
 					// Continuous seamless toroidal wrap (modulo canvas width)
-					posX += motionDir * speedPxPerSec * dtSec;
-					if (posX >= canvasCSSWidth) {
-						posX = posX % canvasCSSWidth;
-					} else if (posX < 0) {
-						posX = (posX % canvasCSSWidth) + canvasCSSWidth;
-					}
+					posX = (((posX + motionDir * speedPxPerSec * dtSec) % canvasCSSWidth) + canvasCSSWidth) % canvasCSSWidth;
 				}
 			}
 
@@ -489,14 +504,16 @@
 				const avgDelta = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
 				const currentFps = Math.round(1000 / avgDelta);
 
-				// Compute jitter variance
-				const variance = frameTimes.reduce((acc, val) => acc + Math.abs(val - avgDelta), 0) / frameTimes.length;
+				// Robust pacing jitter: standard deviation excluding extreme stalls (>100 ms)
+				const cleanDeltas = frameTimes.filter((d) => d > 0 && d <= 100);
+				const jitterSamples = cleanDeltas.length >= 2 ? cleanDeltas : frameTimes;
+				const meanDelta = jitterSamples.reduce((a, b) => a + b, 0) / jitterSamples.length;
+				const variance = jitterSamples.reduce((acc, val) => acc + (val - meanDelta) ** 2, 0) / jitterSamples.length;
+				const stdDev = Math.sqrt(variance);
 
 				if (fpsEl) fpsEl.textContent = String(currentFps);
 				if (fpsUnitEl) fpsUnitEl.classList.remove('hidden');
 				if (frameTimeEl) {
-					const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-					const isMobileTouch = /Android|iPhone|iPad|iPod/i.test(ua) || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua));
 					if (isMobileTouch && currentFps >= 58 && currentFps <= 62) {
 						frameTimeEl.textContent = `${avgDelta.toFixed(2)} ms / frame (Mobile 60Hz rAF)`;
 						frameTimeEl.title = '60 Hz measured. Mobile browsers and Low Power Mode frequently cap requestAnimationFrame to 60 Hz regardless of physical screen refresh rate.';
@@ -505,7 +522,10 @@
 						frameTimeEl.title = '';
 					}
 				}
-				if (jitterEl) jitterEl.textContent = `±${variance.toFixed(2)}`;
+				if (jitterEl) {
+					jitterEl.textContent = `±${stdDev.toFixed(2)}`;
+					jitterEl.title = 'Standard deviation of frame intervals (excludes stalls >100 ms)';
+				}
 				if (droppedEl) droppedEl.textContent = `${droppedFrames} dropped`;
 			}
 
@@ -549,28 +569,46 @@
 		const toggleDisplayPlayIcon = document.getElementById('toggle-display-icon-play');
 		const toggleDisplayText = document.getElementById('toggle-display-text');
 
+		function stopMotion() {
+			isMotionRunning = false;
+			if (rafId) {
+				cancelAnimationFrame(rafId);
+				rafId = null;
+			}
+			frameTimes = [];
+			droppedFrames = 0;
+			expectedFrameMs = 16.67;
+			lastFpsUpdate = 0;
+			toggleDisplayBtn?.setAttribute('aria-pressed', 'false');
+			toggleDisplayStopIcon?.classList.add('hidden');
+			toggleDisplayPlayIcon?.classList.remove('hidden');
+			if (toggleDisplayText) toggleDisplayText.textContent = 'Start';
+			toggleDisplayBtn?.setAttribute('title', 'Start display motion benchmark');
+			toggleDisplayBtn?.setAttribute('aria-label', 'Start display motion benchmark');
+			if (fpsEl) fpsEl.textContent = 'Stopped';
+			if (fpsUnitEl) fpsUnitEl.classList.add('hidden');
+			if (frameTimeEl) {
+				frameTimeEl.textContent = 'Motion stopped';
+				frameTimeEl.title = '';
+			}
+			if (jitterEl) jitterEl.textContent = '±0.00';
+			if (droppedEl) droppedEl.textContent = '0 dropped';
+			drawFrame();
+		}
+
 		toggleDisplayBtn?.addEventListener('click', () => {
-			isMotionRunning = !isMotionRunning;
-			toggleDisplayBtn.setAttribute('aria-pressed', String(isMotionRunning));
-			if (!isMotionRunning) {
-				if (rafId) {
-					cancelAnimationFrame(rafId);
-					rafId = null;
-				}
-				toggleDisplayStopIcon?.classList.add('hidden');
-				toggleDisplayPlayIcon?.classList.remove('hidden');
-				if (toggleDisplayText) toggleDisplayText.textContent = 'Start';
-				toggleDisplayBtn.setAttribute('title', 'Start display motion benchmark');
-				toggleDisplayBtn.setAttribute('aria-label', 'Start display motion benchmark');
-				if (fpsEl) fpsEl.textContent = 'Stopped';
-				if (fpsUnitEl) fpsUnitEl.classList.add('hidden');
-				if (frameTimeEl) frameTimeEl.textContent = 'Motion stopped';
-				drawFrame();
+			if (isMotionRunning) {
+				stopMotion();
 			} else {
+				isMotionRunning = true;
+				toggleDisplayBtn.setAttribute('aria-pressed', 'true');
 				frameTimes = [];
 				droppedFrames = 0;
+				expectedFrameMs = 16.67;
 				lastFpsUpdate = 0;
+				if (jitterEl) jitterEl.textContent = '±0.00';
 				if (droppedEl) droppedEl.textContent = '0 dropped';
+				if (frameTimeEl) frameTimeEl.title = '';
 				toggleDisplayStopIcon?.classList.remove('hidden');
 				toggleDisplayPlayIcon?.classList.add('hidden');
 				if (toggleDisplayText) toggleDisplayText.textContent = 'Stop';
@@ -578,7 +616,9 @@
 				toggleDisplayBtn.setAttribute('aria-label', 'Stop display motion benchmark');
 				if (fpsUnitEl) fpsUnitEl.classList.remove('hidden');
 				lastTimestamp = performance.now();
-				rafId = requestAnimationFrame(renderLoop);
+				if (isVisible && !isDocHidden && !rafId) {
+					rafId = requestAnimationFrame(renderLoop);
+				}
 			}
 		});
 
@@ -611,7 +651,8 @@
 				});
 				btn.classList.add('active');
 				btn.setAttribute('aria-pressed', 'true');
-				motionTrajectory = (btn.getAttribute('data-trajectory') as any) || 'wrap';
+				const trajAttr = btn.getAttribute('data-trajectory');
+				motionTrajectory = trajAttr === 'bounce' ? 'bounce' : 'wrap';
 				if (motionTrajectory === 'bounce') {
 					const halfW = patternType === 'checker' ? 100 : (patternType === 'bars' ? 96 : 63);
 					const curDpr = window.devicePixelRatio || 1;
@@ -628,10 +669,8 @@
 				} else {
 					const curDpr = window.devicePixelRatio || 1;
 					const canvasCSSWidth = canvas.width / curDpr;
-					if (posX >= canvasCSSWidth) {
-						posX = posX % canvasCSSWidth;
-					} else if (posX < 0) {
-						posX = (posX % canvasCSSWidth) + canvasCSSWidth;
+					if (canvasCSSWidth > 0) {
+						posX = ((posX % canvasCSSWidth) + canvasCSSWidth) % canvasCSSWidth;
 					}
 				}
 				if (!isMotionRunning) {
@@ -665,7 +704,8 @@
 				});
 				btn.classList.add('active');
 				btn.setAttribute('aria-pressed', 'true');
-				patternType = (btn.getAttribute('data-pattern') as any) || 'chip';
+				const patAttr = btn.getAttribute('data-pattern');
+				patternType = patAttr === 'bars' || patAttr === 'checker' ? patAttr : 'chip';
 				if (motionTrajectory === 'bounce') {
 					const halfW = patternType === 'checker' ? 100 : (patternType === 'bars' ? 96 : 63);
 					const curDpr = window.devicePixelRatio || 1;
@@ -681,8 +721,11 @@
 			});
 		});
 
-		// DEAD PIXEL CHECKER MODAL
+		// DEAD PIXEL CHECKER MODAL (portaled to document.body to avoid ancestor overflow/contain clipping)
 		const pixelModal = document.getElementById('pixel-checker-modal');
+		if (pixelModal && pixelModal.parentElement !== document.body) {
+			document.body.appendChild(pixelModal);
+		}
 		const pixelPlane = document.getElementById('pixel-canvas-plane');
 		const pixelColorName = document.getElementById('pixel-color-name');
 		const openPixelBtn = document.getElementById('open-pixel-checker-btn');
@@ -706,6 +749,7 @@
 		let hudHideTimer: number | null = null;
 		let shapeRafId: number | null = null;
 		let isModeMenuOpen = false;
+		let hudWasHiddenAtPointerDown = false;
 		const RECT_SPEED_PX_PER_SEC = 420;
 		const HUD_HIDE_DELAY_MS = 3500;
 		const pixelHud = document.getElementById('pixel-hud');
@@ -754,6 +798,7 @@
 					currentPixelIdx = idx;
 					applyPixelColor();
 					closeModeMenu();
+					pixelHudPill?.focus();
 					showPixelHud();
 				});
 				pixelModeMenu.appendChild(btn);
@@ -772,11 +817,41 @@
 					window.clearTimeout(hudHideTimer);
 					hudHideTimer = null;
 				}
+				const activeItem =
+					pixelModeMenu.querySelector<HTMLButtonElement>('.pixel-mode-item.active') ||
+					pixelModeMenu.querySelector<HTMLButtonElement>('.pixel-mode-item');
+				requestAnimationFrame(() => activeItem?.focus());
 			} else {
 				closeModeMenu();
 				showPixelHud();
 			}
 		}
+
+		pixelModeMenu?.addEventListener('keydown', (e) => {
+			if (!isModeMenuOpen || !pixelModeMenu) return;
+			const items = Array.from(pixelModeMenu.querySelectorAll<HTMLButtonElement>('.pixel-mode-item'));
+			if (items.length === 0) return;
+			const curIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+			if (e.key === 'ArrowDown') {
+				e.preventDefault();
+				e.stopPropagation();
+				const next = curIdx < 0 ? 0 : (curIdx + 1) % items.length;
+				items[next].focus();
+			} else if (e.key === 'ArrowUp') {
+				e.preventDefault();
+				e.stopPropagation();
+				const prev = curIdx <= 0 ? items.length - 1 : curIdx - 1;
+				items[prev].focus();
+			} else if (e.key === 'Home') {
+				e.preventDefault();
+				e.stopPropagation();
+				items[0].focus();
+			} else if (e.key === 'End') {
+				e.preventDefault();
+				e.stopPropagation();
+				items[items.length - 1].focus();
+			}
+		});
 
 		function stopMovingShapes() {
 			if (shapeRafId !== null) {
@@ -812,8 +887,8 @@
 			pixelShape2.style.transform = `translate3d(${x2}px, ${y2}px, 0)`;
 
 			function step(now: number) {
-				if (!pixelModal || pixelModal.classList.contains('hidden')) {
-					stopMovingShapes();
+				if (!pixelModal || pixelModal.classList.contains('hidden') || isDocHidden) {
+					shapeRafId = null;
 					return;
 				}
 				const dt = Math.min((now - lastTs) / 1000, 0.1);
@@ -891,8 +966,8 @@
 			let lastTs = now0;
 
 			function step(now: number) {
-				if (!pixelModal || pixelModal.classList.contains('hidden')) {
-					stopMovingShapes();
+				if (!pixelModal || pixelModal.classList.contains('hidden') || isDocHidden) {
+					shapeRafId = null;
 					return;
 				}
 				const dt = Math.min((now - lastTs) / 1000, 0.05);
@@ -937,14 +1012,21 @@
 		function showPixelHud() {
 			if (!pixelHud) return;
 			pixelHud.classList.remove('hud-hidden');
+			pixelHud.inert = false;
 			if (hudHideTimer !== null) {
 				window.clearTimeout(hudHideTimer);
 				hudHideTimer = null;
 			}
-			if (isModeMenuOpen) return;
+			if (isModeMenuOpen || pixelHud.contains(document.activeElement)) return;
 			hudHideTimer = window.setTimeout(() => {
-				if (pixelModal && !pixelModal.classList.contains('hidden') && !isModeMenuOpen) {
+				if (
+					pixelModal &&
+					!pixelModal.classList.contains('hidden') &&
+					!isModeMenuOpen &&
+					!pixelHud.contains(document.activeElement)
+				) {
 					pixelHud.classList.add('hud-hidden');
+					pixelHud.inert = true;
 				}
 			}, HUD_HIDE_DELAY_MS);
 		}
@@ -956,6 +1038,7 @@
 			}
 			if (pixelHud) {
 				pixelHud.classList.remove('hud-hidden');
+				pixelHud.inert = false;
 			}
 		}
 
@@ -985,14 +1068,6 @@
 			applyPixelColor();
 		}
 
-		function requestFs(el: HTMLElement) {
-			return requestElementFullscreen(el);
-		}
-
-		function exitFs() {
-			return exitAnyFullscreen();
-		}
-
 		async function openPixelChecker() {
 			if (!pixelModal) return;
 			pixelModal.classList.remove('hidden');
@@ -1004,16 +1079,24 @@
 			currentPixelIdx = 0;
 			applyPixelColor();
 			showPixelHud();
-			pushModalHistory('pixel-checker-modal', closePixelChecker);
+			pushModalHistory('pixel-checker-modal', closePixelChecker, () => {
+				if (isModeMenuOpen) {
+					closeModeMenu();
+					pixelHudPill?.focus();
+					showPixelHud();
+					return true;
+				}
+				return false;
+			});
 
 			// Attempt fullscreen on modal element for true edge-to-edge inspection with 0 scrollbar
-			let entered = await requestFs(pixelModal);
+			let entered = await requestElementFullscreen(pixelModal);
 			if (!entered && !pixelModal.classList.contains('hidden')) {
-				entered = await requestFs(document.documentElement);
+				entered = await requestElementFullscreen(document.documentElement);
 			}
 			// Guard against closing while fullscreen transition settled asynchronously
 			if (entered && pixelModal.classList.contains('hidden')) {
-				await exitFs();
+				await exitAnyFullscreen();
 			}
 		}
 
@@ -1025,57 +1108,36 @@
 			document.body.classList.remove('pixel-checker-active');
 			document.documentElement.style.overflow = '';
 			document.body.style.overflow = '';
-			exitFs();
+			void exitAnyFullscreen();
 			stopMovingShapes();
 			closeModeMenu();
 			clearPixelHudTimer();
+			hudWasHiddenAtPointerDown = false;
 			popModalHistory('pixel-checker-modal');
 		}
 
 		function onFullscreenChange() {
+			const doc = document as Document & {
+				webkitFullscreenElement?: Element | null;
+				mozFullScreenElement?: Element | null;
+				msFullscreenElement?: Element | null;
+			};
 			const isFs = !!(
 				document.fullscreenElement ||
-				(document as any).webkitFullscreenElement ||
-				(document as any).mozFullScreenElement ||
-				(document as any).msFullscreenElement
+				doc.webkitFullscreenElement ||
+				doc.mozFullScreenElement ||
+				doc.msFullscreenElement
 			);
 			if (!isFs && pixelModal && !pixelModal.classList.contains('hidden')) {
 				closePixelChecker();
 			}
 		}
 
-		document.addEventListener('fullscreenchange', onFullscreenChange);
-		document.addEventListener('webkitfullscreenchange', onFullscreenChange);
-		document.addEventListener('mozfullscreenchange', onFullscreenChange);
-		document.addEventListener('MSFullscreenChange', onFullscreenChange);
-
-		if (openPixelBtn) openPixelBtn.addEventListener('click', openPixelChecker);
-		if (closePixelBtn) closePixelBtn.addEventListener('click', closePixelChecker);
-		if (pixelPlane) pixelPlane.addEventListener('click', () => {
-			if (isModeMenuOpen) {
-				closeModeMenu();
-				showPixelHud();
-				return;
-			}
-			if (pixelHud?.classList.contains('hud-hidden')) {
-				showPixelHud();
-				return;
-			}
-			nextPixelColor();
-			showPixelHud();
-		});
-		if (pixelHudPill) pixelHudPill.addEventListener('click', toggleModeMenu);
-		if (pixelHud) pixelHud.addEventListener('click', (e) => e.stopPropagation());
-		if (pixelModal) {
-			pixelModal.addEventListener('mousemove', showPixelHud, { passive: true });
-			pixelModal.addEventListener('touchstart', showPixelHud, { passive: true });
-		}
-
-		document.addEventListener('keydown', (e) => {
+		const onDocumentKeyDown = (e: KeyboardEvent) => {
 			if (!pixelModal || pixelModal.classList.contains('hidden')) return;
-			if (isModeMenuOpen && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) return;
+			if (isModeMenuOpen && (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) return;
 			const target = e.target as HTMLElement | null;
-			if ((e.key === ' ' || e.key === 'Enter') && target?.closest('button, a, input, select, [role="button"]')) {
+			if ((e.key === ' ' || e.key === 'Enter') && target?.closest('button, a, input, select, [role="button"], [role="menuitem"]')) {
 				return;
 			}
 			if (e.key === ' ' || e.key === 'ArrowRight' || e.key === 'Enter') {
@@ -1088,7 +1150,156 @@
 				applyPixelColor();
 				showPixelHud();
 			}
+		};
+
+		const onVisibilityChange = () => {
+			isDocHidden = document.hidden;
+			if (isDocHidden) {
+				if (rafId) {
+					cancelAnimationFrame(rafId);
+					rafId = null;
+				}
+				if (shapeRafId !== null) {
+					cancelAnimationFrame(shapeRafId);
+					shapeRafId = null;
+				}
+			} else {
+				if (isMotionRunning && isVisible && !rafId) {
+					lastTimestamp = performance.now();
+					rafId = requestAnimationFrame(renderLoop);
+				}
+				if (pixelModal && !pixelModal.classList.contains('hidden')) {
+					const mode = PIXEL_MODES[currentPixelIdx];
+					if (mode?.pattern === 'moving-rect') {
+						startMovingRects(mode.rectW ?? 72, mode.rectH ?? 48);
+					} else if (mode?.pattern === 'loopy-circles') {
+						startLoopyCircles();
+					}
+				}
+			}
+		};
+
+		function bindGlobalListeners() {
+			document.addEventListener('fullscreenchange', onFullscreenChange);
+			document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+			document.addEventListener('mozfullscreenchange', onFullscreenChange);
+			document.addEventListener('MSFullscreenChange', onFullscreenChange);
+			document.addEventListener('keydown', onDocumentKeyDown);
+			document.addEventListener('visibilitychange', onVisibilityChange);
+		}
+
+		function unbindGlobalListeners() {
+			document.removeEventListener('fullscreenchange', onFullscreenChange);
+			document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
+			document.removeEventListener('mozfullscreenchange', onFullscreenChange);
+			document.removeEventListener('MSFullscreenChange', onFullscreenChange);
+			document.removeEventListener('keydown', onDocumentKeyDown);
+			document.removeEventListener('visibilitychange', onVisibilityChange);
+		}
+
+		bindGlobalListeners();
+
+		displayCard.addEventListener('section-toggle', (e: Event) => {
+			const open = (e as CustomEvent<{ open?: boolean }>).detail?.open ?? true;
+			if (!open) {
+				stopMotion();
+			} else {
+				requestAnimationFrame(resizeCanvas);
+			}
 		});
+
+		window.addEventListener('pagehide', () => {
+			if (rafId) {
+				cancelAnimationFrame(rafId);
+				rafId = null;
+			}
+			if (resizeRaf) {
+				cancelAnimationFrame(resizeRaf);
+				resizeRaf = 0;
+			}
+			stopMovingShapes();
+			if (hudHideTimer !== null) {
+				window.clearTimeout(hudHideTimer);
+				hudHideTimer = null;
+			}
+			if (pixelModal && !pixelModal.classList.contains('hidden')) {
+				closePixelChecker();
+			}
+			ro?.disconnect();
+			observer.disconnect();
+			themeObserver.disconnect();
+			dprMq?.removeEventListener?.('change', onDprChange);
+			window.removeEventListener('resize', resizeCanvas);
+			unbindGlobalListeners();
+		});
+
+		window.addEventListener('pageshow', (e) => {
+			if (e.persisted) {
+				isDocHidden = document.hidden;
+				isDarkTheme = document.documentElement.getAttribute('data-theme') === 'dark';
+				ro?.observe(viewportWrap);
+				observer.observe(viewportWrap);
+				themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+				watchDpr();
+				bindGlobalListeners();
+				if (isMotionRunning && isVisible && !isDocHidden && !rafId) {
+					lastTimestamp = performance.now();
+					rafId = requestAnimationFrame(renderLoop);
+				} else {
+					drawFrame();
+				}
+			}
+		});
+
+		if (openPixelBtn) openPixelBtn.addEventListener('click', openPixelChecker);
+		if (closePixelBtn) closePixelBtn.addEventListener('click', closePixelChecker);
+		if (pixelPlane) pixelPlane.addEventListener('click', () => {
+			const wasHidden = hudWasHiddenAtPointerDown || !!pixelHud?.classList.contains('hud-hidden');
+			hudWasHiddenAtPointerDown = false;
+			if (isModeMenuOpen) {
+				closeModeMenu();
+				showPixelHud();
+				return;
+			}
+			if (wasHidden) {
+				showPixelHud();
+				return;
+			}
+			nextPixelColor();
+			showPixelHud();
+		});
+		if (pixelHudPill) pixelHudPill.addEventListener('click', toggleModeMenu);
+		if (pixelHud) {
+			pixelHud.addEventListener('click', (e) => e.stopPropagation());
+			pixelHud.addEventListener('focusin', () => {
+				if (hudHideTimer !== null) {
+					window.clearTimeout(hudHideTimer);
+					hudHideTimer = null;
+				}
+				pixelHud.classList.remove('hud-hidden');
+				pixelHud.inert = false;
+			});
+			pixelHud.addEventListener('focusout', (e) => {
+				const related = e.relatedTarget as Node | null;
+				if (!related || !pixelHud.contains(related)) {
+					showPixelHud();
+				}
+			});
+		}
+		if (pixelModal) {
+			const captureAndShowHud = () => {
+				if (pixelHud?.classList.contains('hud-hidden')) {
+					hudWasHiddenAtPointerDown = true;
+				}
+				showPixelHud();
+			};
+			pixelModal.addEventListener('pointerdown', captureAndShowHud, { passive: true });
+			pixelModal.addEventListener('pointercancel', () => {
+				hudWasHiddenAtPointerDown = false;
+			}, { passive: true });
+			pixelModal.addEventListener('touchstart', captureAndShowHud, { passive: true });
+			pixelModal.addEventListener('mousemove', showPixelHud, { passive: true });
+		}
 	}
 
 	setupDisplayTest();
@@ -1107,7 +1318,8 @@
 			gap: 0.6em;
 		}
 		.display-test-card .card-summary-right .telemetry-btn,
-		.display-test-card .card-summary-right .benchmark-btn {
+		.display-test-card .card-summary-right .benchmark-btn,
+		.display-test-card .card-summary-right #toggle-display-btn {
 			flex: 1;
 			width: auto;
 			min-width: 0;
@@ -1120,14 +1332,6 @@
 		min-width: 104px;
 		justify-content: center;
 		padding: 0 0.75em;
-	}
-
-	@media (max-width: 520px) {
-		.display-test-card .card-summary-right #toggle-display-btn {
-			flex: 1;
-			width: auto;
-			min-width: 0;
-		}
 	}
 
 	#toggle-display-text {
@@ -1229,7 +1433,6 @@
 
 	@media (max-width: 480px) {
 		.display-telemetry-hud {
-			grid-template-columns: repeat(2, 1fr);
 			gap: 0.6em;
 		}
 
@@ -1384,10 +1587,6 @@
 		overflow: hidden;
 		scrollbar-width: none;
 		-ms-overflow-style: none;
-	}
-
-	.pixel-modal:focus {
-		outline: none;
 	}
 
 	.pixel-modal:fullscreen::-webkit-scrollbar,

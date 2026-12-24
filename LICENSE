@@ -35,3 +35,7 @@ All rights are strictly reserved ("All Rights Reserved") regarding:
 These reserved materials may not be reproduced, republished, redistributed, or
 used to misrepresent authorship or personal identity without explicit prior
 written consent.
+
+Third-party sample media clips in `/public/media/` remain under their
+respective upstream licenses (e.g. Blender Studio Open Movies, CC BY 4.0)
+as credited in the Codec Spotlight interface.

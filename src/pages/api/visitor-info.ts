@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { API_JSON_SECURITY_HEADERS } from '../../lib/apiSecurity';
 
 export const prerender = false;
 
@@ -10,7 +11,7 @@ export const GET: APIRoute = async ({ request }) => {
 	const ip = rawIp === '::1' || rawIp === '127.0.0.1' ? '127.0.0.1 (Localhost)' : rawIp;
 
 	// 2. Cloudflare Edge Geolocation & Network
-	const cf = (request as Request & { cf?: Record<string, any> }).cf || {};
+	const cf = (request as Request & { cf?: Partial<IncomingRequestCfProperties> }).cf || {};
 	const city = cf.city || request.headers.get('cf-ipcity') || '';
 	const region = cf.region || cf.regionCode || request.headers.get('cf-region') || '';
 	const country = cf.country || request.headers.get('cf-ipcountry') || '';
@@ -52,13 +53,7 @@ export const GET: APIRoute = async ({ request }) => {
 		}),
 		{
 			status: 200,
-			headers: {
-				'Content-Type': 'application/json',
-				'Cache-Control': 'no-store, no-cache, must-revalidate',
-				'X-Content-Type-Options': 'nosniff',
-				'X-Frame-Options': 'DENY',
-				'Referrer-Policy': 'strict-origin-when-cross-origin',
-			},
+			headers: API_JSON_SECURITY_HEADERS,
 		}
 	);
 };

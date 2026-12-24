@@ -7,6 +7,7 @@ import {
 	WATCHDOG_MIN_TIMEOUT_MS,
 	classifyUploadFailure,
 	computeBaselinePing,
+	computeMedianPing,
 	createUploadAccumulator,
 	formatTransferSize,
 	getNextUploadPlan,
@@ -132,10 +133,13 @@ describe('networkTest helpers', () => {
 		expect(capped.getStallTimeoutMs()).toBe(WATCHDOG_MAX_TIMEOUT_MS);
 	});
 
-	it('uses 25th percentile for ping baseline to ignore isolated spikes', () => {
+	it('uses 25th percentile for ping baseline and p50 median for bloat comparison', () => {
 		expect(computeBaselinePing([])).toBe(0);
 		expect(computeBaselinePing([19, 20, 20, 21, 21, 22, 53, 88, 120, 140, 20, 21, 20, 22, 19, 21])).toBe(20);
 		expect(computeBaselinePing([18, 20, 22, 24])).toBe(18);
+		expect(computeMedianPing([])).toBe(0);
+		expect(computeMedianPing([18, 20, 22, 24, 90])).toBe(22);
+		expect(computeMedianPing([10, 20, 30, 40])).toBe(30);
 	});
 
 	it('falls back to pre-warmup completions and handles zero bytes cleanly', () => {
@@ -149,13 +153,14 @@ describe('networkTest helpers', () => {
 	});
 
 	it('formats transfer sizes and classifies upload failures accurately', () => {
-		expect(formatTransferSize(0)).toBe('0 KB');
-		expect(formatTransferSize(64 * 1024)).toBe('64 KB');
-		expect(formatTransferSize(1024 * 1024)).toBe('1.0 MB');
-		expect(formatTransferSize(152.6 * 1024 * 1024)).toBe('152.6 MB');
+		expect(formatTransferSize(0)).toBe('0 KiB');
+		expect(formatTransferSize(64 * 1024)).toBe('64 KiB');
+		expect(formatTransferSize(1024 * 1024)).toBe('1.0 MiB');
+		expect(formatTransferSize(152.6 * 1024 * 1024)).toBe('152.6 MiB');
 
 		expect(classifyUploadFailure({ hadProgress: false, timedOut: false })).toBe('blocked');
-		expect(classifyUploadFailure({ hadProgress: true, timedOut: false })).toBe('timed_out');
+		expect(classifyUploadFailure({ hadProgress: true, timedOut: false })).toBe('interrupted');
 		expect(classifyUploadFailure({ hadProgress: false, timedOut: true })).toBe('timed_out');
+		expect(classifyUploadFailure({ hadProgress: true, timedOut: true })).toBe('timed_out');
 	});
 });

@@ -16,7 +16,7 @@
 					</svg>
 					WebCodecs Studio
 				</span>
-				<span class="section-summary-badge">Hardware ASIC &amp; Software Pipeline</span>
+				<span class="section-summary-badge">HW-Preferred &amp; Software Pipeline</span>
 			</button>
 		</h2>
 
@@ -35,7 +35,7 @@
 	<div class="section-content" id="codec-spotlight-content" hidden>
 		<div class="section-content-inner">
 		<p class="codec-spotlight-desc">
-			Benchmark hardware ASIC and software WebCodecs pipelines across H.264, VP9, HEVC, and AV1. Features dual-stream playback, split-view with up to 8&times; pixel loupe, Diff (8&times;), Heatmap, and frame timing telemetry on 1080p/4K targets or local files&mdash;100% client-side.
+			Benchmark hardware-preferred and software WebCodecs pipelines across H.264, VP9, HEVC, and AV1. Features dual-stream playback, split-view with up to 8&times; pixel loupe, Diff (8&times;), Heatmap, and frame timing telemetry on 1080p/4K targets or local files&mdash;100% client-side.
 		</p>
 
 		<!-- SYSTEM RESOURCE WARNING & FULLSCREEN RECOMMENDATION BANNER -->
@@ -94,7 +94,7 @@
 <!-- VIDEO CODEC STUDIO & HARDWARE BENCHMARK MODAL -->
 <div id="codec-applet-modal" class="map-applet-modal hidden" aria-hidden="true" inert role="dialog" aria-modal="true" aria-labelledby="codec-applet-title">
 	<div class="map-applet-backdrop" id="codec-applet-backdrop"></div>
-	<div class="map-applet-dialog codec-dialog" id="codec-applet-dialog" data-map-theme="dark">
+	<div class="map-applet-dialog codec-dialog" id="codec-applet-dialog">
 		<div class="map-applet-header">
 			<div class="map-applet-title-wrap">
 				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" class="map-pin-icon" aria-hidden="true">
@@ -126,17 +126,17 @@
 						<div class="codec-rack-group">
 							<span class="codec-ctrl-label">Pipeline:</span>
 							<div class="codec-segmented" id="pipeline-selector" role="group" aria-label="Pipeline selection">
-								<button type="button" class="codec-seg-btn" data-pipeline="decode" title="Decode bitstream directly to canvas (NVDEC/VDU)">Decode</button>
-								<button type="button" class="codec-seg-btn" data-pipeline="encode" title="Encode source frames to compressed bitstream">Encode</button>
-								<button type="button" class="codec-seg-btn active" data-pipeline="loopback" title="Full loopback: encode source frames then decode back to canvas">Both</button>
+								<button type="button" class="codec-seg-btn" data-pipeline="decode" aria-pressed="false" title="Decode bitstream directly to canvas">Decode</button>
+								<button type="button" class="codec-seg-btn" data-pipeline="encode" aria-pressed="false" title="Encode source frames to compressed bitstream">Encode</button>
+								<button type="button" class="codec-seg-btn active" data-pipeline="loopback" aria-pressed="true" title="Full loopback: encode source frames then decode back to canvas">Both</button>
 							</div>
 						</div>
 
 						<div class="codec-rack-group">
 							<span class="codec-ctrl-label">Engine:</span>
 							<div class="codec-segmented" id="engine-selector" role="group" aria-label="Acceleration mode">
-								<button type="button" class="codec-seg-btn" data-mode="prefer-software" title="CPU software transcoding via WebCodecs &amp; WASM">Software</button>
-								<button type="button" class="codec-seg-btn active" data-mode="prefer-hardware" title="ASIC media transcoder on chip (dedicated hardware silicon)">Hardware</button>
+								<button type="button" class="codec-seg-btn" data-mode="prefer-software" aria-pressed="false" title="Request CPU software transcoding via WebCodecs">Software</button>
+								<button type="button" class="codec-seg-btn active" data-mode="prefer-hardware" aria-pressed="true" title="Preferred HW: request dedicated hardware acceleration (WebCodecs does not disclose actual runtime engine)">Hardware</button>
 							</div>
 						</div>
 					</div>
@@ -151,10 +151,10 @@
 					<div class="codec-rack-group">
 						<span class="codec-ctrl-label">Source:</span>
 						<div class="codec-segmented" id="scene-selector" role="group" aria-label="Source frame selection">
-							<button type="button" class="codec-seg-btn" data-scene="smpte" title="SMPTE BT.709 color calibration &amp; alignment pattern">Test</button>
-							<button type="button" class="codec-seg-btn active" data-scene="1080p" title="Blender Studio 'Charge' (2022) 1080p excerpt — CC BY 4.0">1080</button>
-							<button type="button" class="codec-seg-btn" data-scene="4k" title="Chief Morale Officer (Samoyed) 4K UHD Master (3840×2160)">4K</button>
-							<button type="button" class="codec-seg-btn" data-scene="custom" id="codec-source-custom-btn" title="Drop or select local video clip (Zero Egress)">Custom</button>
+							<button type="button" class="codec-seg-btn" data-scene="smpte" aria-pressed="false" title="SMPTE BT.709 color calibration &amp; alignment pattern">Test</button>
+							<button type="button" class="codec-seg-btn active" data-scene="1080p" aria-pressed="true" title="Blender Studio 'Charge' (2022) 1080p excerpt — CC BY 4.0">1080</button>
+							<button type="button" class="codec-seg-btn" data-scene="4k" aria-pressed="false" title="Chief Morale Officer (Samoyed) 4K UHD Master (3840×2160)">4K</button>
+							<button type="button" class="codec-seg-btn" data-scene="custom" id="codec-source-custom-btn" aria-pressed="false" title="Drop or select local video clip (Zero Egress)">Custom</button>
 						</div>
 						<input type="file" id="codec-custom-file-input" accept="video/mp4,video/webm,video/quicktime,video/x-matroska" class="hidden" aria-hidden="true" style="display: none;" />
 					</div>
@@ -164,15 +164,19 @@
 							<span class="codec-ctrl-label">Codec:</span>
 							<button type="button" id="codec-cap-help-btn" class="codec-cap-help-btn" aria-expanded="false" aria-controls="codec-cap-popover" aria-label="Show codec acceleration legend" title="Codec acceleration key">?</button>
 							<div id="codec-cap-popover" class="codec-cap-popover hidden" role="note" aria-label="Codec acceleration indicator legend">
-								<span class="codec-cap-legend-item" title="Hardware ASIC Encode and Decode supported">
+								<span class="codec-cap-legend-item" title="MediaCapabilities reports power-efficient encode &amp; decode (WebCodecs does not disclose actual runtime engine)">
 									<span class="codec-badge-dot hw" aria-hidden="true"></span>
-									<span>Full HW</span>
+									<span>HW (req)</span>
 								</span>
-								<span class="codec-cap-legend-item" title="Hardware Decode or Encode only; other direction uses CPU/SW (left half = Decode HW, right half = Encode HW)">
+								<span class="codec-cap-legend-item" title="Power-efficient Decode or Encode only (left half = Decode HW, right half = Encode HW)">
 									<span class="codec-badge-dot hw-dec" aria-hidden="true"></span>
 									<span>Partial HW</span>
 								</span>
-								<span class="codec-cap-legend-item" title="Software-only CPU/WASM fallback (no hardware ASIC detected)">
+								<span class="codec-cap-legend-item" title="Supported by WebCodecs; MediaCapabilities power-efficiency unknown">
+									<span class="codec-badge-dot unk" aria-hidden="true"></span>
+									<span>Unknown HW</span>
+								</span>
+								<span class="codec-cap-legend-item" title="No power-efficient HW path reported; software fallback">
 									<span class="codec-badge-dot sw" aria-hidden="true"></span>
 									<span>SW only</span>
 								</span>
@@ -183,19 +187,19 @@
 							</div>
 						</span>
 						<div class="codec-segmented" id="codec-selector" role="group" aria-label="Codec selection">
-							<button type="button" class="codec-seg-btn active" data-codec="avc" title="AVC / H.264 baseline &amp; high profiles (broad compatibility)">H.264</button>
-							<button type="button" class="codec-seg-btn" data-codec="vp9" title="Google VP9 Profile 0 8-bit web video standard">VP9</button>
-							<button type="button" class="codec-seg-btn" data-codec="hevc" title="H.265 / HEVC high efficiency video coding (ASIC accelerated)">HEVC</button>
-							<button type="button" class="codec-seg-btn" data-codec="av1" title="AOMedia AV1 next-gen royalty-free open codec">AV1</button>
+							<button type="button" class="codec-seg-btn active" data-codec="avc" aria-pressed="true" title="AVC / H.264 baseline &amp; high profiles (broad compatibility)">H.264</button>
+							<button type="button" class="codec-seg-btn" data-codec="vp9" aria-pressed="false" title="Google VP9 Profile 0 8-bit web video standard">VP9</button>
+							<button type="button" class="codec-seg-btn" data-codec="hevc" aria-pressed="false" title="H.265 / HEVC high efficiency video coding (hardware-preferred)">HEVC</button>
+							<button type="button" class="codec-seg-btn" data-codec="av1" aria-pressed="false" title="AOMedia AV1 next-gen royalty-free open codec">AV1</button>
 						</div>
 					</div>
 
 					<div class="codec-rack-group">
 						<span class="codec-ctrl-label">Quality:</span>
 						<div class="codec-segmented" id="quality-selector" role="group" aria-label="Quality preset">
-							<button type="button" class="codec-seg-btn" data-quality="low" title="750 kbps low bitrate stress test profile">Low</button>
-							<button type="button" class="codec-seg-btn active" data-quality="med" title="5 Mbps medium bitrate streaming profile">Med</button>
-							<button type="button" class="codec-seg-btn" data-quality="high" title="18 Mbps high bitrate archival profile">High</button>
+							<button type="button" class="codec-seg-btn" data-quality="low" aria-pressed="false" title="750 kbps low bitrate stress test profile">Low</button>
+							<button type="button" class="codec-seg-btn active" data-quality="med" aria-pressed="true" title="5 Mbps medium bitrate streaming profile">Med</button>
+							<button type="button" class="codec-seg-btn" data-quality="high" aria-pressed="false" title="18 Mbps high bitrate archival profile">High</button>
 						</div>
 					</div>
 				</div>
@@ -214,11 +218,11 @@
 						</div>
 						<div class="codec-loupe-zoom-wrap" role="group" aria-label="Magnifier Zoom">
 							<span class="codec-zoom-label">Loupe:</span>
-							<button type="button" class="codec-zoom-btn" data-zoom="1">1×</button>
-							<button type="button" class="codec-zoom-btn active" data-zoom="2">2×</button>
-							<button type="button" class="codec-zoom-btn" data-zoom="4">4×</button>
-							<button type="button" class="codec-zoom-btn" data-zoom="8">8×</button>
-							<button type="button" id="codec-pin-btn" class="codec-pin-icon-btn" title="Pin magnifier (P) at cursor location" aria-label="Pin magnifier">
+							<button type="button" class="codec-zoom-btn" data-zoom="1" aria-pressed="false">1×</button>
+							<button type="button" class="codec-zoom-btn active" data-zoom="2" aria-pressed="true">2×</button>
+							<button type="button" class="codec-zoom-btn" data-zoom="4" aria-pressed="false">4×</button>
+							<button type="button" class="codec-zoom-btn" data-zoom="8" aria-pressed="false">8×</button>
+							<button type="button" id="codec-pin-btn" class="codec-pin-icon-btn" aria-pressed="false" title="Pin magnifier (P) at cursor location" aria-label="Pin magnifier">
 								<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 2v4a3 3 0 0 0 1.5 2.6L11 12H5l1-5h12l1 5h-6l.5-3.4A3 3 0 0 0 15 6V2z"/></svg>
 							</button>
 						</div>
@@ -238,13 +242,13 @@
 					<div class="codec-preview-header">
 						<div class="codec-preview-title-row">
 							<span class="codec-preview-label">Reconstructed</span>
-							<span class="codec-loupe-pill" id="codec-pill-dec">ASIC</span>
+							<span class="codec-loupe-pill" id="codec-pill-dec">HW (req)</span>
 						</div>
 						<div class="codec-view-mode-wrap" role="group" aria-label="Reconstruction View Mode">
 							<span class="codec-zoom-label">View:</span>
-							<button type="button" class="codec-view-btn active" data-view="normal" title="Standard reconstructed output">Normal</button>
-							<button type="button" class="codec-view-btn" data-view="diff" title="Amplified difference: |Source - Output| × 8">Diff (8×)</button>
-							<button type="button" class="codec-view-btn" data-view="heatmap" title="False-color thermal error heatmap">Heatmap</button>
+							<button type="button" class="codec-view-btn active" data-view="normal" aria-pressed="true" title="Standard reconstructed output">Normal</button>
+							<button type="button" class="codec-view-btn" data-view="diff" aria-pressed="false" title="Amplified difference: |Source - Output| × 8">Diff (8×)</button>
+							<button type="button" class="codec-view-btn" data-view="heatmap" aria-pressed="false" title="False-color thermal error heatmap">Heatmap</button>
 						</div>
 					</div>
 					<div class="codec-canvas-wrap" id="codec-wrap-dec">
@@ -299,14 +303,14 @@
 					</div>
 					<div class="codec-track-bar" id="codec-track-bar" title="Click to seek frame or reposition 24-frame window">
 						<div class="codec-track-bg"></div>
-						<div class="codec-range-window" id="codec-range-window" style="left: 0%; width: 40%;">
+						<div class="codec-range-window" id="codec-range-window" style="left: 0%; width: 40%;" role="slider" tabindex="0" aria-label="24-frame benchmark window start" aria-valuemin="1" aria-valuemax="37" aria-valuenow="1" aria-valuetext="Frames 1 to 24">
 							<div class="codec-range-edge left" title="Drag to reposition 24-frame window"></div>
-							<div class="codec-range-grip" id="codec-range-grip" title="Drag to reposition 24-frame benchmark window" aria-label="Drag to reposition 24-frame benchmark window">
+							<div class="codec-range-grip" id="codec-range-grip" title="Drag to reposition 24-frame benchmark window" aria-hidden="true">
 								<svg viewBox="0 0 16 16" width="10" height="10" fill="currentColor" aria-hidden="true"><circle cx="5" cy="4" r="1.5"/><circle cx="5" cy="8" r="1.5"/><circle cx="5" cy="12" r="1.5"/><circle cx="11" cy="4" r="1.5"/><circle cx="11" cy="8" r="1.5"/><circle cx="11" cy="12" r="1.5"/></svg>
 							</div>
 							<div class="codec-range-edge right" title="Drag to reposition 24-frame window"></div>
 						</div>
-						<div class="codec-playhead" id="codec-playhead" style="left: 0%;" title="Frame Selector (Drag to scrub frames)">
+						<div class="codec-playhead" id="codec-playhead" style="left: 0%;" role="slider" tabindex="0" aria-label="Frame selector" aria-valuemin="1" aria-valuemax="24" aria-valuenow="1" aria-valuetext="Frame 1 of 24" title="Frame Selector (Drag to scrub frames)">
 							<div class="codec-playhead-thumb"></div>
 							<div class="codec-playhead-line"></div>
 						</div>
@@ -324,8 +328,8 @@
 					<div class="webgpu-tile-val mono" id="codec-metric-dec-fps">-- <span class="webgpu-tile-sub">FPS</span></div>
 				</div>
 				<div class="webgpu-tile">
-					<div class="webgpu-tile-label">Quality (PSNR / SSIM)</div>
-					<div class="webgpu-tile-val mono" id="codec-metric-quality">-- <span class="webgpu-tile-sub">dB</span></div>
+					<div class="webgpu-tile-label" title="Computed on a 640 px wide proxy frame for responsive client-side analysis">Quality (PSNR / SSIM)</div>
+					<div class="webgpu-tile-val mono" id="codec-metric-quality" title="Computed on a 640 px wide proxy frame">-- <span class="webgpu-tile-sub">dB</span></div>
 				</div>
 				<div class="webgpu-tile">
 					<div class="webgpu-tile-label">Bitstream &amp; Ratio</div>
@@ -530,7 +534,7 @@
 	}
 	@media (hover: hover) {
 		.codec-spotlight-launch-btn:hover {
-			background: #ff6b18;
+			background: #9a3412;
 			border-color: rgba(255, 255, 255, 0.4);
 			transform: translateY(-1.5px);
 			box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.75), 0 2px 8px rgba(0, 0, 0, 0.35);
@@ -645,6 +649,7 @@
 	.codec-body-wrap {
 		padding: 1.1em 1.25em 1.25em 1.25em;
 		max-height: 85vh;
+		max-height: 85dvh;
 		overflow-y: auto;
 		overflow-x: hidden;
 		background: var(--bg-card);
@@ -848,8 +853,8 @@
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
-		gap: 0.5em;
-		height: 24px;
+		flex-wrap: wrap;
+		gap: 0.4em 0.5em;
 		min-height: 24px;
 	}
 	.codec-preview-title-row {
@@ -940,15 +945,15 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 2px;
-		background: rgba(0, 0, 0, 0.25);
+		background: rgba(148, 163, 184, 0.08);
 		padding: 2px 4px;
 		border-radius: 6px;
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		border: 1px solid var(--border-color);
 		margin-left: auto;
 	}
-	:global(html[data-theme="light"]) .codec-view-mode-wrap {
-		background: rgba(0, 0, 0, 0.04);
-		border-color: rgba(0, 0, 0, 0.08);
+	:global(html[data-theme="dark"]) .codec-view-mode-wrap {
+		background: rgba(0, 0, 0, 0.35);
+		border-color: rgba(255, 255, 255, 0.08);
 	}
 	.codec-view-btn {
 		background: transparent;
@@ -1039,6 +1044,12 @@
 	:global(html[data-theme="dark"]) .codec-cap-popover {
 		box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
 	}
+	@media (max-width: 640px) {
+		.codec-cap-popover {
+			left: auto;
+			right: 0;
+		}
+	}
 	.codec-cap-legend-item {
 		display: inline-flex;
 		align-items: center;
@@ -1061,11 +1072,13 @@
 	:global(.codec-badge-dot.hw) { background: #16a34a; box-shadow: 0 0 0 1px rgba(22, 163, 74, 0.22); }
 	:global(.codec-badge-dot.hw-dec) { background: linear-gradient(90deg, #ca8a04 50%, transparent 50%); border: 1.5px solid #ca8a04; }
 	:global(.codec-badge-dot.hw-enc) { background: linear-gradient(270deg, #ca8a04 50%, transparent 50%); border: 1.5px solid #ca8a04; }
+	:global(.codec-badge-dot.unk) { background: transparent; border: 1.5px dashed #64748b; }
 	:global(.codec-badge-dot.sw) { background: transparent; border: 1.5px solid #0284c7; }
 	:global(.codec-badge-dot.na) { background: #dc2626; opacity: 0.85; }
 	:global(html[data-theme="dark"] .codec-badge-dot.hw) { background: #22c55e; box-shadow: 0 0 4px #22c55e; }
 	:global(html[data-theme="dark"] .codec-badge-dot.hw-dec) { background: linear-gradient(90deg, #facc15 50%, transparent 50%); border: 1.5px solid #facc15; }
 	:global(html[data-theme="dark"] .codec-badge-dot.hw-enc) { background: linear-gradient(270deg, #facc15 50%, transparent 50%); border: 1.5px solid #facc15; }
+	:global(html[data-theme="dark"] .codec-badge-dot.unk) { background: transparent; border: 1.5px dashed #94a3b8; }
 	:global(html[data-theme="dark"] .codec-badge-dot.sw) { background: transparent; border: 1.5px solid #38bdf8; }
 	:global(html[data-theme="dark"] .codec-badge-dot.na) { background: #ef4444; opacity: 0.85; }
 	.codec-seg-btn.unsupported { opacity: 0.45; text-decoration: line-through; }
@@ -1236,7 +1249,7 @@
 		padding: 0 1em;
 		text-align: center;
 		background: rgba(9, 10, 15, 0.85);
-		color: rgb(var(--gray));
+		color: #e2e8f0;
 		font-size: 0.76em;
 		font-weight: 500;
 		font-family: ui-monospace, monospace;
@@ -1378,6 +1391,11 @@
 		background: rgba(var(--accent-rgb), 0.32);
 		cursor: grabbing;
 	}
+	.codec-range-window:focus-visible,
+	.codec-playhead:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
 	@media (hover: hover) {
 		.codec-range-window:hover {
 			background: rgba(var(--accent-rgb), 0.32);
@@ -1432,7 +1450,7 @@
 		height: 16px;
 		background: #ffffff;
 		border-radius: 4px 4px 6px 6px;
-		border: 1.5px solid rgba(15, 23, 42, 0.85);
+		border: 1.5px solid #0f172a;
 		box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.3);
 		display: flex;
 		align-items: center;
@@ -1441,6 +1459,9 @@
 		transition: transform 0.12s ease, box-shadow 0.12s ease;
 		position: relative;
 		pointer-events: none;
+	}
+	:global(html[data-theme="dark"]) .codec-playhead-thumb {
+		border-color: rgba(15, 23, 42, 0.85);
 	}
 	.codec-playhead-thumb::after {
 		content: '';
@@ -1469,7 +1490,6 @@
 		border-radius: 1px;
 		pointer-events: none;
 	}
-	:global(html[data-theme="light"]) .codec-playhead-thumb { border-color: #0f172a; }
 	.codec-timeline-meta {
 		display: flex;
 		align-items: center;

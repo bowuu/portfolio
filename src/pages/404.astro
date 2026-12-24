@@ -11,6 +11,7 @@ import { SITE_TITLE } from '../consts';
 		<BaseHead
 			title={`404: Page Not Found | ${SITE_TITLE}`}
 			description="The requested route could not be found on brob.uk."
+			noindex={true}
 		/>
 	</head>
 	<body>
@@ -31,7 +32,7 @@ import { SITE_TITLE } from '../consts';
 				</div>
 			</section>
 		</main>
-		<Footer showExtras={false} />
+		<Footer showExtras={false} trackVisit={false} />
 	</body>
 </html>
 

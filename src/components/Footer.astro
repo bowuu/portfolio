@@ -1,14 +1,16 @@
 ---
 interface Props {
 	showExtras?: boolean;
+	trackVisit?: boolean;
 }
 
-const { showExtras = true } = Astro.props;
+const { showExtras = true, trackVisit = true } = Astro.props;
 
 const commitDateStr = import.meta.env.PUBLIC_GIT_COMMIT_DATE || new Date().toISOString();
 const commitHash = import.meta.env.PUBLIC_GIT_COMMIT_HASH || '';
 const commitShortHash = import.meta.env.PUBLIC_GIT_COMMIT_SHORT_HASH || (commitHash ? commitHash.slice(0, 7) : '');
-const commitDate = new Date(commitDateStr);
+const rawCommitDate = new Date(commitDateStr);
+const commitDate = isNaN(rawCommitDate.getTime()) ? new Date() : rawCommitDate;
 const currentYear = new Date().getFullYear();
 
 // Human-readable build timestamp pinned to America/New_York (e.g. "November 11, 2026 at 1:45 PM EST")
@@ -25,7 +27,7 @@ const isoTimestamp = commitDate.toISOString();
 const commitUrl = commitHash ? `https://github.com/bowuu/portfolio/commit/${commitHash}` : 'https://github.com/bowuu/portfolio';
 ---
 
-<footer>
+<footer data-track-visit={trackVisit ? 'true' : 'false'}>
 	<!-- BUILD TIMESTAMP & ANONYMOUS VISITOR COUNT (Local Deployment Verified) -->
 	<div class="footer-meta">
 		<span class="last-updated">
@@ -43,10 +45,6 @@ const commitUrl = commitHash ? `https://github.com/bowuu/portfolio/commit/${comm
 				</a>
 			)}
 		</span>
-		<span id="footer-visitor-wrap" class="visitor-wrap hidden no-print">
-			<span class="meta-dot" aria-hidden="true">▪</span>
-			<span class="visitor-counter">Visitor #<span id="visitor-count-val">...</span></span>
-		</span>
 		{showExtras && (
 			<>
 				<span class="meta-dot no-print" aria-hidden="true">▪</span>
@@ -58,8 +56,14 @@ const commitUrl = commitHash ? `https://github.com/bowuu/portfolio/commit/${comm
 		)}
 	</div>
 
+	{trackVisit && (
+		<div id="footer-visitor-wrap" class="visitor-row no-print" aria-hidden="true">
+			<span class="visitor-counter">Visitor #<span id="visitor-count-val">—</span></span>
+		</div>
+	)}
+
 	<!-- COPYRIGHT -->
-	<p class="copyright">&copy; {currentYear} Bo Wu. All rights reserved.</p>
+	<p class="copyright">&copy; {currentYear} Bo Wu &middot; Code: MIT &middot; Bio &amp; CAD: All rights reserved.</p>
 </footer>
 
 <script>
@@ -94,7 +98,8 @@ const commitUrl = commitHash ? `https://github.com/bowuu/portfolio/commit/${comm
 
 		function updateDisplay(count: number | string) {
 			countEl!.textContent = Number(count).toLocaleString();
-			wrapEl!.classList.remove('hidden');
+			wrapEl!.setAttribute('aria-hidden', 'false');
+			wrapEl!.classList.add('is-visible');
 		}
 
 		function fetchReadOnlyCount() {
@@ -189,12 +194,13 @@ const commitUrl = commitHash ? `https://github.com/bowuu/portfolio/commit/${comm
 		if (!footer || (footer as HTMLElement).dataset.bound === '1') return;
 		(footer as HTMLElement).dataset.bound = '1';
 		formatLocalTimestamp();
-		initVisitorCounter();
+		if ((footer as HTMLElement).dataset.trackVisit !== 'false') {
+			initVisitorCounter();
+		}
 		initExtrasButton();
 	}
 
 	initFooter();
-	document.addEventListener('astro:page-load', initFooter);
 </script>
 
 <style>
@@ -226,14 +232,18 @@ const commitUrl = commitHash ? `https://github.com/bowuu/portfolio/commit/${comm
 		user-select: none;
 		-webkit-user-select: none;
 	}
-	.visitor-wrap {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.7em;
-		transition: opacity 0.25s ease;
+	.visitor-row {
+		min-height: 1.4em;
+		margin-top: 0.35em;
+		font-size: 0.8em;
+		color: rgb(var(--gray-dark));
+		opacity: 0;
+		visibility: hidden;
+		transition: opacity 0.25s ease, visibility 0.25s ease;
 	}
-	.visitor-wrap.hidden {
-		display: none;
+	.visitor-row.is-visible {
+		opacity: 0.9;
+		visibility: visible;
 	}
 	.last-updated time,
 	.visitor-counter {
@@ -280,7 +290,7 @@ const commitUrl = commitHash ? `https://github.com/bowuu/portfolio/commit/${comm
 		color: var(--accent);
 	}
 	.copyright {
-		margin-top: 0.75em;
+		margin-top: 0.45em;
 		margin-bottom: 0;
 		font-size: 0.8em;
 		font-weight: 500;

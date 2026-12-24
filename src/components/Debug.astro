@@ -44,13 +44,13 @@
 			</summary>
 			<div class="privacy-body">
 				<p>
-					<strong>Network:</strong> Like all websites and content delivery networks, Cloudflare edge infrastructure receives standard HTTP connection metadata (such as your connecting IP address and Anycast routing headers) at the network layer to deliver web assets and protect against DDoS attacks. When evaluating dual-stack connectivity, your browser may also contact third-party lookup endpoints (<code>ipv4.icanhazip.com</code> / <code>ipv6.icanhazip.com</code>) directly if one IP family is missing from edge headers, and loads public tiles from <code>tile.openstreetmap.org</code> only when you open the interactive route map.
+					<strong>Network:</strong> Like all websites and content delivery networks, Cloudflare edge infrastructure receives standard HTTP connection metadata (such as your connecting IP address and Anycast routing headers) at the network layer to deliver web assets and protect against DDoS attacks. When evaluating dual-stack connectivity, your browser may also contact third-party lookup endpoints (<code>ipv4.icanhazip.com</code> / <code>ipv6.icanhazip.com</code>) directly if one IP family is missing from edge headers. When geolocation coordinates are available, the browser may emit DNS prefetch hints for <code>openstreetmap.org</code> and <code>tile.openstreetmap.org</code>, while public map tiles are loaded only when you open the interactive route map.
 				</p>
 				<p>
 					<strong>Client-Side Evaluation:</strong> The hardware, GPU, CPU, screen, audio, and media metrics below are read ephemerally in your active browser session via standard WebGL, Screen, Audio, and Navigator APIs. <strong>No hardware or browser fingerprinting data is collected, stored, or transmitted to any server or database.</strong>
 				</p>
 				<p>
-					<strong>Visitor Counter:</strong> The footer tally stores only an anonymous aggregate count in Cloudflare D1. To deduplicate repeat visits across tabs and devices on the same network without tracking individuals, an ephemeral one-way hash combining the normalized connection prefix (IPv4 or IPv6 /64) with a 30-day rotating salt epoch is evaluated in volatile memory. <strong>Raw IP addresses, user-agent strings, and device identifiers are never stored.</strong> Temporary deduplication hashes are automatically purged upon epoch rollover, while the total visitor count remains permanent.
+					<strong>Visitor Counter:</strong> The footer tally stores only an anonymous aggregate count in Cloudflare D1. To deduplicate repeat visits across tabs and devices on the same network without tracking individuals, an ephemeral one-way hash combining the normalized connection prefix (IPv4 or IPv6 /64) with a static server secret and a 30-day rotating epoch is evaluated in volatile memory. <strong>Raw IP addresses, user-agent strings, and device identifiers are never stored.</strong> Temporary deduplication hashes are automatically purged upon epoch rollover, while the total visitor count remains permanent.
 				</p>
 			</div>
 		</details>
@@ -349,12 +349,13 @@
 	let codecTriggersBound = false;
 
 	async function launchCodecStudioLazy(pipeline: CodecPipeline = 'loopback') {
+		initTelemetry();
 		triggerHeavyTelemetryProbes();
 		if (!codecStudioPromise) {
 			codecStudioPromise = import('../lib/codecStudio');
 		}
 		const { openCodecStudio } = await codecStudioPromise;
-		openCodecStudio(pipeline, { onBeforeOpen: triggerHeavyTelemetryProbes });
+		openCodecStudio(pipeline, { onBeforeOpen: () => { initTelemetry(); triggerHeavyTelemetryProbes(); } });
 	}
 
 	function bindCodecTriggersOnce() {
@@ -393,7 +394,9 @@
 			initTelemetry();
 			return triggerHeavyTelemetryProbes();
 		};
-		if ('requestIdleCallback' in window) {
+		if (window.location.hash === '#debug') {
+			initTelemetry();
+		} else if ('requestIdleCallback' in window) {
 			(window as any).requestIdleCallback(() => initTelemetry(), { timeout: 2000 });
 		} else {
 			setTimeout(() => initTelemetry(), 150);
@@ -906,7 +909,9 @@
 		width: 100vw !important;
 		max-width: 100vw !important;
 		height: 100vh !important;
+		height: 100dvh !important;
 		max-height: 100vh !important;
+		max-height: 100dvh !important;
 		border-radius: 0 !important;
 		border: none !important;
 		margin: 0 !important;
@@ -967,10 +972,10 @@
 		transform: translateZ(0);
 		transition: filter 0.25s ease;
 	}
-	.map-applet-dialog[data-map-theme="dark"] .map-applet-iframe {
+	.map-applet-dialog[data-map-theme="dark"] .map-applet-iframe :global(.leaflet-tile-pane) {
 		filter: invert(90%) hue-rotate(180deg) brightness(88%) contrast(110%);
 	}
-	.map-applet-dialog[data-map-theme="light"] .map-applet-iframe {
+	.map-applet-dialog[data-map-theme="light"] .map-applet-iframe :global(.leaflet-tile-pane) {
 		filter: none;
 	}
 	.map-ext-link {

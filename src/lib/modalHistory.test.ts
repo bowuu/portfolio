@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	__resetModalHistoryForTests,
 	handleBrowserPopState,
@@ -9,12 +9,14 @@ import {
 } from './modalHistory';
 
 describe('modalHistory', () => {
+	const originalWindow = (globalThis as any).window;
 	let currentState: unknown = null;
 	let pushStateSpy: ReturnType<typeof vi.fn>;
 	let replaceStateSpy: ReturnType<typeof vi.fn>;
 	let goSpy: ReturnType<typeof vi.fn>;
 
 	beforeEach(() => {
+		vi.useFakeTimers();
 		currentState = null;
 		pushStateSpy = vi.fn((state: unknown) => {
 			currentState = state;
@@ -37,6 +39,13 @@ describe('modalHistory', () => {
 			},
 		};
 		__resetModalHistoryForTests();
+	});
+
+	afterEach(() => {
+		__resetModalHistoryForTests();
+		if (originalWindow === undefined) delete (globalThis as any).window;
+		else (globalThis as any).window = originalWindow;
+		vi.useRealTimers();
 	});
 
 	it('pushes history on open and unwinds via microtask when popped alone', async () => {
@@ -146,7 +155,7 @@ describe('modalHistory', () => {
 		handleBrowserPopState();
 		// Still manual synchronously during popstate so browser post-popstate scroll restoration skips
 		expect((globalThis as any).window.history.scrollRestoration).toBe('manual');
-		await new Promise((r) => setTimeout(r, 10));
+		vi.runAllTimers();
 		expect((globalThis as any).window.history.scrollRestoration).toBe('auto');
 	});
 
@@ -164,14 +173,104 @@ describe('modalHistory', () => {
 		expect(closeA2).toHaveBeenCalledTimes(1);
 	});
 
-	it('restores scrollRestoration when popping a modal whose history state does not match top', async () => {
+	it('restores scrollRestoration when popping a modal whose history state does not match top', () => {
 		pushModalHistory('modal-a', vi.fn());
 		expect((globalThis as any).window.history.scrollRestoration).toBe('manual');
 		currentState = { somethingElse: true };
 
 		popModalHistory('modal-a');
 		expect(goSpy).not.toHaveBeenCalled();
-		await new Promise((r) => setTimeout(r, 10));
+		vi.runAllTimers();
+		expect((globalThis as any).window.history.scrollRestoration).toBe('auto');
+	});
+
+	it('preserves existing history.state fields when pushing modal entries', () => {
+		currentState = { route: 'home', tab: 2 };
+		pushModalHistory('modal-a', vi.fn());
+		expect(pushStateSpy).toHaveBeenCalledWith(
+			{ route: 'home', tab: 2, appletModalId: 'modal-a', stackDepth: 1 },
+			''
+		);
+	});
+
+	it('unwinds both entries accurately on synchronous double-pop', async () => {
+		pushModalHistory('modal-a', vi.fn());
+		pushModalHistory('modal-b', vi.fn());
+
+		popModalHistory('modal-b');
+		popModalHistory('modal-a');
+
+		await Promise.resolve();
+		expect(goSpy).toHaveBeenCalledTimes(1);
+		expect(goSpy).toHaveBeenCalledWith(-2);
+	});
+
+	it('drains orphaned entries cleanly after out-of-order pop', async () => {
+		const closeA = vi.fn();
+		const closeB = vi.fn();
+		pushModalHistory('modal-a', closeA);
+		pushModalHistory('modal-b', closeB);
+
+		// Close A underneath B: must not unwind yet
+		popModalHistory('modal-a');
+		await Promise.resolve();
+		expect(goSpy).not.toHaveBeenCalled();
+
+		// Closing B unwinds both B and orphaned A
+		popModalHistory('modal-b');
+		await Promise.resolve();
+		expect(goSpy).toHaveBeenCalledTimes(1);
+		expect(goSpy).toHaveBeenCalledWith(-2);
+	});
+
+	it('unwinds orphaned entries after genuine Back closes top modal', async () => {
+		const closeB = vi.fn();
+		pushModalHistory('modal-a', vi.fn());
+		pushModalHistory('modal-b', closeB);
+
+		popModalHistory('modal-a');
+		handleBrowserPopState();
+		expect(closeB).toHaveBeenCalledTimes(1);
+
+		await Promise.resolve();
+		expect(goSpy).toHaveBeenCalledWith(-1);
+	});
+
+	it('uses replaceState without go(-1) when popping with replaceForNavigation', async () => {
+		currentState = { existing: 'ok' };
+		pushModalHistory('mobile-menu', vi.fn());
+		popModalHistory('mobile-menu', { replaceForNavigation: true });
+
+		await Promise.resolve();
+		expect(goSpy).not.toHaveBeenCalled();
+		expect(replaceStateSpy).toHaveBeenCalledWith({ existing: 'ok' }, '');
+		vi.runAllTimers();
+		expect((globalThis as any).window.history.scrollRestoration).toBe('auto');
+	});
+
+	it('tolerates throwing history methods without leaving stuck scrollRestoration', async () => {
+		pushStateSpy.mockImplementationOnce(() => {
+			throw new Error('pushState blocked');
+		});
+		pushModalHistory('modal-a', vi.fn());
+		vi.runAllTimers();
+		expect((globalThis as any).window.history.scrollRestoration).toBe('auto');
+
+		pushModalHistory('modal-b', vi.fn());
+		goSpy.mockImplementationOnce(() => {
+			throw new Error('go blocked');
+		});
+		popModalHistory('modal-b');
+		await Promise.resolve();
+		vi.runAllTimers();
+		expect((globalThis as any).window.history.scrollRestoration).toBe('auto');
+
+		pushModalHistory('modal-c', vi.fn());
+		replaceStateSpy.mockImplementationOnce(() => {
+			throw new Error('replaceState blocked');
+		});
+		popModalHistory('modal-c', { replaceForNavigation: true });
+		vi.runAllTimers();
 		expect((globalThis as any).window.history.scrollRestoration).toBe('auto');
 	});
 });

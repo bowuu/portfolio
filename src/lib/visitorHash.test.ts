@@ -2,14 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { computeEpochHash, isLikelyBot, normalizeIpForHash } from './visitorHash';
 
 describe('visitorHash', () => {
-	it('preserves IPv4 and maps IPv4-mapped IPv6 addresses consistently', () => {
+	it('preserves IPv4 and maps all IPv4-mapped IPv6 forms consistently', () => {
 		expect(normalizeIpForHash('203.0.113.42')).toBe('203.0.113.42');
 		expect(normalizeIpForHash('::ffff:203.0.113.42')).toBe('203.0.113.42');
+		expect(normalizeIpForHash('::ffff:cb00:712a')).toBe('203.0.113.42');
+		expect(normalizeIpForHash('0:0:0:0:0:ffff:203.0.113.42')).toBe('203.0.113.42');
+		expect(normalizeIpForHash('0000:0000:0000:0000:0000:ffff:cb00:712a')).toBe('203.0.113.42');
 	});
 
-	it('truncates IPv6 addresses to normalized /64 prefix and strips zone IDs', () => {
+	it('truncates IPv6 addresses to normalized /64 prefix, strips zone IDs, and rejects invalid :: groups', () => {
 		expect(normalizeIpForHash('2001:db8:abcd:12::dead:beef')).toBe('2001:0db8:abcd:0012::/64');
 		expect(normalizeIpForHash('2001:db8:abcd:12:ff00::1%eth0')).toBe('2001:0db8:abcd:0012::/64');
+		// RFC 4291: '::' must compress at least one 16-bit group
+		expect(normalizeIpForHash('1:2:3:4::5:6:7:8')).toBe('1:2:3:4::5:6:7:8');
+		expect(normalizeIpForHash('2001:db8::999.0.0.1')).toBe('2001:db8::999.0.0.1');
 	});
 
 	it('produces deterministic 64-char SHA-256 epoch hashes sensitive to epoch & salt', async () => {
@@ -24,12 +30,15 @@ describe('visitorHash', () => {
 		expect(a).not.toBe(diffSalt);
 	});
 
-	it('detects automated bots while allowing standard browsers', () => {
+	it('detects automated bots while allowing standard browsers and Cubot smartphones', () => {
 		const makeReq = (ua: string) => new Request('https://brob.uk/api/visitor-counter', { headers: ua ? { 'user-agent': ua } : {} });
 		expect(isLikelyBot(makeReq(''), {})).toBe(true);
 		expect(isLikelyBot(makeReq('curl/8.5.0'), {})).toBe(true);
+		expect(isLikelyBot(makeReq('Playwright/1.50'), {})).toBe(true);
+		expect(isLikelyBot(makeReq('Mozilla/5.0 GPTBot/1.0'), {})).toBe(true);
 		expect(isLikelyBot(makeReq('Mozilla/5.0 Chrome/130.0'), { botManagement: { score: 15 } })).toBe(true);
 		expect(isLikelyBot(makeReq('Mozilla/5.0 Chrome/130.0'), { botManagement: { verifiedBot: true } })).toBe(true);
+		expect(isLikelyBot(makeReq('Mozilla/5.0 (Linux; Android 13; CUBOT NOTE 21) Mobile Safari/537.36'), { botManagement: { score: 90 } })).toBe(false);
 		expect(isLikelyBot(makeReq('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Firefox/135.0'), { botManagement: { score: 95 } })).toBe(false);
 	});
 });

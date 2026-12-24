@@ -22,13 +22,14 @@
 			</h2>
 
 			<!-- Telemetry HUD Badge -->
-			<div class="header-hud-badge" id="hero-hud-overlay" aria-live="polite">
+			<div class="header-hud-badge" id="hero-hud-overlay">
 				<div class="hud-badge-wrap" id="hud-badge-wrap">
 					<span id="hero-hud-main" class="hud-main-text mono">Standby</span>
 					<span class="hud-sep">▪</span>
 					<span id="hero-hud-sub" class="hud-sub-text">Select Test</span>
 				</div>
 			</div>
+			<span id="audio-live-status" class="audio-sr-only" aria-live="polite" aria-atomic="true"></span>
 		</div>
 
 		<div class="card-summary-right">
@@ -47,8 +48,8 @@
 				<button class="seg-btn" id="btn-src-both" data-src-mode="both" aria-pressed="false" type="button" title="Combine Microphone & Simulated Audio">Both</button>
 			</div>
 
-			<div class="volume-control-wrap" title="Output Volume (Soft-Knee Compressor Ceiling -18 dBFS)">
-				<button type="button" id="audio-mute-btn" class="vol-btn" title="Mute audio" aria-label="Toggle Mute">
+			<div class="volume-control-wrap" title="Output Volume (True-Ceiling Limiter -3 dBFS)">
+				<button type="button" id="audio-mute-btn" class="vol-btn" title="Mute audio" aria-label="Toggle Mute" aria-pressed="false">
 					<svg id="vol-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="vol-icon" aria-hidden="true">
 						<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
 						<path id="vol-wave-1" d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
@@ -107,13 +108,13 @@
 								<div class="phase-meter-fill" id="phase-meter-fill"></div>
 							</div>
 							<span class="phase-meter-tag mono">+1.0</span>
-							<span class="phase-val mono" id="phase-val-text">+1.00</span>
+							<span class="phase-val mono" id="phase-val-text">0.00</span>
 						</div>
 					</div>
 				</div>
 
 				<!-- DEDICATED HORIZONTAL STEREO PEAK / VU METER (FULL HORIZONTAL WIDTH) -->
-				<div class="stereo-meter-box" id="stereo-meter-box" title="Stereo Peak / VU Meter (Left & Right Channels in dBFS)">
+				<div class="stereo-meter-box" id="stereo-meter-box" title="Pre-fader Stereo Peak / VU Meter (Left & Right Channels in dBFS)">
 					<canvas id="audio-meter-canvas" width="600" height="58" role="img" aria-label="Stereo left and right peak level meter"></canvas>
 				</div>
 			</div>
@@ -272,7 +273,9 @@
 		let currentSourceMode: 'mic' | 'sim' | 'both' = 'sim';
 
 		let currentOsc: OscillatorNode | null = null;
-		let noiseNode: AudioNode | null = null;
+		let noiseNode: AudioBufferSourceNode | null = null;
+		let activeLoopNodes: AudioNode[] = [];
+		const pendingCleanupTimers = new Set<number>();
 
 		let activeHeroMode: 'waveform' | 'spectrum' | 'spectrogram' = 'spectrum';
 		let activeMode: 'none' | 'left' | 'right' | 'inphase' | 'outphase' | 'tone' | 'sweep' | 'noise' = 'none';
@@ -281,6 +284,9 @@
 		let isSweeping = false;
 		let sweepRafId: number | null = null;
 		let spectrumDecayFactor = 0.0;
+		let sourceModeToken = 0;
+		let voiceFallbackActive = false;
+		let toneNyquistCapped = false;
 
 		// VU Meter Ballistics State
 		let smoothL = -60;
@@ -289,15 +295,20 @@
 		let peakHoldR = -60;
 		let peakHoldTimeL = 0;
 		let peakHoldTimeR = 0;
+		let lastFrameTime = 0;
 
 		// Spectrogram History Buffer State
 		let specHistoryCanvas: HTMLCanvasElement | null = null;
 		let specHistoryCtx: CanvasRenderingContext2D | null = null;
 		let lastSpecTime = 0;
-		let currentThemeIsDark = true;
-		let cachedFftData: Uint8Array | null = null;
+		let isDarkTheme = document.documentElement.getAttribute('data-theme') === 'dark';
+		let cachedFftData: Uint8Array<ArrayBuffer> | null = null;
 		let specRowImgData: ImageData | null = null;
 		let specRowData32: Uint32Array | null = null;
+
+		// Cached Canvas Gradients
+		let cachedSpecGrad: { w: number; bottomY: number; isDark: boolean; grad: CanvasGradient } | null = null;
+		let cachedMeterGrad: { x0: number; x1: number; grad: CanvasGradient } | null = null;
 
 		// Little-endian packed 32-bit RGBA color LUTs (0..255 byte frequency values)
 		const isLittleEndian = new Uint8Array(new Uint32Array([0x12345678]).buffer)[0] === 0x78;
@@ -371,11 +382,12 @@
 		const darkColorLut = buildColorLut(true);
 		const lightColorLut = buildColorLut(false);
 
-		// Precomputed frequency bin mapping per canvas width
+		// Precomputed frequency bin mapping per canvas width & Nyquist ceiling
 		let specBinMap: {
 			w: number;
 			binCount: number;
 			sampleRate: number;
+			maxFreq: number;
 			binStart: Int32Array;
 			binEnd: Int32Array;
 			b0: Int32Array;
@@ -383,8 +395,23 @@
 			frac: Float32Array;
 		} | null = null;
 
-		function getSpecBinMap(w: number, binCount: number, sampleRate: number) {
-			if (specBinMap && specBinMap.w === w && specBinMap.binCount === binCount && specBinMap.sampleRate === sampleRate) {
+		function getPlotMaxFreq(): number {
+			return audioCtx ? Math.min(20000, Math.floor(audioCtx.sampleRate / 2)) : 20000;
+		}
+
+		function getMaxToneHz(ctx?: AudioContext | null): number {
+			const c = ctx ?? audioCtx;
+			return c ? Math.min(20000, Math.floor(c.sampleRate * 0.48)) : 20000;
+		}
+
+		function getSpecBinMap(w: number, binCount: number, sampleRate: number, maxFreq: number) {
+			if (
+				specBinMap &&
+				specBinMap.w === w &&
+				specBinMap.binCount === binCount &&
+				specBinMap.sampleRate === sampleRate &&
+				specBinMap.maxFreq === maxFreq
+			) {
 				return specBinMap;
 			}
 			const binStart = new Int32Array(w);
@@ -395,9 +422,8 @@
 
 			const binWidth = (sampleRate / 2) / binCount;
 			const minFreq = 20;
-			const maxFreq = 20000;
 			const logMin = Math.log10(minFreq);
-			const logMax = Math.log10(maxFreq);
+			const logMax = Math.log10(Math.max(minFreq + 1, maxFreq));
 			const logRange = logMax - logMin;
 
 			for (let x = 0; x < w; x++) {
@@ -416,7 +442,7 @@
 				frac[x] = binExact - floorB;
 			}
 
-			specBinMap = { w, binCount, sampleRate, binStart, binEnd, b0, b1, frac };
+			specBinMap = { w, binCount, sampleRate, maxFreq, binStart, binEnd, b0, b1, frac };
 			return specBinMap;
 		}
 
@@ -450,13 +476,24 @@
 		let lastNonZeroVol = 0.5;
 		let lastPreMaxVol = 0.5;
 
+		const audioLiveStatus = document.getElementById('audio-live-status');
+		function announceStatus(message: string) {
+			if (!audioLiveStatus) return;
+			audioLiveStatus.textContent = '';
+			requestAnimationFrame(() => {
+				if (audioLiveStatus) audioLiveStatus.textContent = message;
+			});
+		}
+
 		function updateVolumeUI(val: number) {
 			const pct = Math.round(val * 100);
 			if (volText) {
 				volText.textContent = `${pct}%`;
-				volText.title = pct >= 100
+				const volLabel = pct >= 100
 					? `Restore ${Math.round(lastPreMaxVol * 100)}% volume`
 					: 'Set volume to 100%';
+				volText.title = volLabel;
+				volText.setAttribute('aria-label', volLabel);
 			}
 
 			const isMuted = pct === 0;
@@ -469,6 +506,7 @@
 
 			if (muteBtn) {
 				muteBtn.title = isMuted ? 'Unmute (restore volume)' : 'Mute audio';
+				muteBtn.setAttribute('aria-pressed', String(isMuted));
 			}
 		}
 
@@ -535,14 +573,19 @@
 		// Lazy initialize AudioContext on user interaction
 		function getAudioContext(): AudioContext {
 			if (!audioCtx) {
-				const AudioConstructor = window.AudioContext || (window as any).webkitAudioContext;
+				const AudioConstructor =
+					window.AudioContext ||
+					(window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+				if (!AudioConstructor) {
+					throw new Error('Web Audio API unavailable');
+				}
 				audioCtx = new AudioConstructor();
 
-				// Master soft-knee compressor (-18 dBFS ceiling) to prevent speaker clipping
+				// True-ceiling safety limiter (-3 dBFS, hard knee) so 50%-100% pure tones stay linear
 				compressor = audioCtx.createDynamicsCompressor();
-				compressor.threshold.setValueAtTime(-18, audioCtx.currentTime);
-				compressor.knee.setValueAtTime(12, audioCtx.currentTime);
-				compressor.ratio.setValueAtTime(12, audioCtx.currentTime);
+				compressor.threshold.setValueAtTime(-3, audioCtx.currentTime);
+				compressor.knee.setValueAtTime(0, audioCtx.currentTime);
+				compressor.ratio.setValueAtTime(20, audioCtx.currentTime);
 				compressor.attack.setValueAtTime(0.003, audioCtx.currentTime);
 				compressor.release.setValueAtTime(0.25, audioCtx.currentTime);
 
@@ -584,8 +627,8 @@
 				splitter = audioCtx.createChannelSplitter(2);
 				analyserLeft = audioCtx.createAnalyser();
 				analyserRight = audioCtx.createAnalyser();
-				analyserLeft.fftSize = 2048;
-				analyserRight.fftSize = 2048;
+				analyserLeft.fftSize = 4096;
+				analyserRight.fftSize = 4096;
 
 				visualizerBus.connect(splitter);
 				splitter.connect(analyserLeft, 0);
@@ -683,36 +726,57 @@
 			volText.addEventListener('pointerdown', (e) => e.stopPropagation());
 		}
 
-		// Voice Audio Buffers for Spoken Tests
+		// Voice Audio Buffers for Spoken Tests (deduplicated in-flight fetches)
 		const voiceBufferCache: Record<string, AudioBuffer> = {};
+		const voiceLoadInFlight = new Map<string, Promise<AudioBuffer | null>>();
 		let currentSourceNode: AudioBufferSourceNode | null = null;
 
 		async function loadVoiceBuffer(mode: 'left' | 'right' | 'inphase' | 'outphase'): Promise<AudioBuffer | null> {
 			if (voiceBufferCache[mode]) return voiceBufferCache[mode];
+			const pending = voiceLoadInFlight.get(mode);
+			if (pending) return pending;
+
 			const fileMap: Record<string, string> = {
 				left: '/audio/voice-left.mp3',
 				right: '/audio/voice-right.mp3',
 				inphase: '/audio/voice-center.mp3',
 				outphase: '/audio/voice-outphase.mp3',
 			};
-			try {
-				const res = await fetch(fileMap[mode]);
-				if (!res.ok) {
-					throw new Error(`HTTP ${res.status} loading voice prompt`);
+			const req = (async () => {
+				try {
+					const res = await fetch(fileMap[mode]);
+					if (!res.ok) {
+						throw new Error(`HTTP ${res.status} loading voice prompt`);
+					}
+					const arr = await res.arrayBuffer();
+					const ctx = getAudioContext();
+					const buf = await ctx.decodeAudioData(arr);
+					if (audioCtx === ctx) {
+						voiceBufferCache[mode] = buf;
+					}
+					return buf;
+				} catch (e) {
+					console.error('Failed to load voice buffer', e);
+					return null;
+				} finally {
+					voiceLoadInFlight.delete(mode);
 				}
-				const arr = await res.arrayBuffer();
-				const ctx = getAudioContext();
-				const buf = await ctx.decodeAudioData(arr);
-				voiceBufferCache[mode] = buf;
-				return buf;
-			} catch (e) {
-				console.error('Failed to load voice buffer', e);
-				return null;
-			}
+			})();
+			voiceLoadInFlight.set(mode, req);
+			return req;
 		}
 
 		let micRequestToken = 0;
 		const noiseBufferCache = new Map<string, AudioBuffer>();
+
+		function syncSourceModeUI(mode: 'mic' | 'sim' | 'both') {
+			srcBtns.forEach((b) => {
+				if (!b) return;
+				const active = b.getAttribute('data-src-mode') === mode;
+				b.classList.toggle('active', active);
+				b.setAttribute('aria-pressed', String(active));
+			});
+		}
 
 		// Microphone and Visualizer Audio Source Management (Mic | Sim | Both)
 		async function enableMicrophone(): Promise<boolean> {
@@ -727,6 +791,7 @@
 						heroHudMain.textContent = 'Mic Unsupported';
 						heroHudSub.textContent = 'API Unavailable';
 					}
+					announceStatus('Microphone API unavailable in this browser.');
 					return false;
 				}
 				const stream = await navigator.mediaDevices.getUserMedia({
@@ -736,23 +801,44 @@
 						autoGainControl: false,
 					},
 				});
-				if (myMicToken !== micRequestToken) {
+				if (myMicToken !== micRequestToken || audioCtx !== ctx) {
 					stream.getTracks().forEach((t) => t.stop());
 					return false;
 				}
 				micStream = stream;
+				stream.getTracks().forEach((track) => {
+					track.addEventListener('ended', () => {
+						if (micStream !== stream) return;
+						stopMicrophone();
+						if (currentSourceMode === 'mic' || currentSourceMode === 'both') {
+							currentSourceMode = 'sim';
+							syncSourceModeUI('sim');
+							if (simVisualizerGain && micVisualizerGain && audioCtx) {
+								const now = audioCtx.currentTime;
+								simVisualizerGain.gain.setTargetAtTime(1.0, now, 0.02);
+								micVisualizerGain.gain.setTargetAtTime(0.0, now, 0.02);
+							}
+							if (heroHudMain && heroHudSub) {
+								heroHudMain.textContent = 'Mic Ended';
+								heroHudSub.textContent = 'Switched to Sim';
+							}
+							announceStatus('Microphone input ended; switched back to simulated audio.');
+						}
+					});
+				});
 				micSourceNode = ctx.createMediaStreamSource(stream);
 				if (micVisualizerGain) {
 					micSourceNode.connect(micVisualizerGain);
 				}
 				return true;
-			} catch (err: any) {
+			} catch (err: unknown) {
 				if (myMicToken !== micRequestToken) return false;
 				console.warn('Microphone access denied or error:', err);
 				if (heroHudMain && heroHudSub) {
 					heroHudMain.textContent = 'Mic Blocked';
 					heroHudSub.textContent = 'Permission Denied';
 				}
+				announceStatus('Microphone permission denied or unavailable.');
 				return false;
 			}
 		}
@@ -772,24 +858,28 @@
 		}
 
 		async function setSourceMode(mode: 'mic' | 'sim' | 'both') {
-			getAudioContext();
+			if (mode === 'sim' && currentSourceMode === 'sim') {
+				return;
+			}
+			const myToken = ++sourceModeToken;
+			let preserveTransientError = false;
+
 			if (mode === 'mic' || mode === 'both') {
+				getAudioContext();
 				const ok = await enableMicrophone();
+				if (myToken !== sourceModeToken) return;
 				if (!ok) {
 					mode = 'sim';
+					preserveTransientError = true;
+				} else if (mode === 'mic') {
+					stopAllAudio();
 				}
 			} else {
 				stopMicrophone();
 			}
 
 			currentSourceMode = mode;
-
-			srcBtns.forEach((b) => {
-				if (!b) return;
-				const active = b.getAttribute('data-src-mode') === mode;
-				b.classList.toggle('active', active);
-				b.setAttribute('aria-pressed', String(active));
-			});
+			syncSourceModeUI(mode);
 
 			if (simVisualizerGain && micVisualizerGain && audioCtx) {
 				const now = audioCtx.currentTime;
@@ -797,7 +887,9 @@
 				micVisualizerGain.gain.setTargetAtTime(mode === 'sim' ? 0.0 : 1.0, now, 0.02);
 			}
 
-			updateHudOverlay();
+			if (!preserveTransientError) {
+				updateHudOverlay();
+			}
 			if (mode === 'mic' || mode === 'both') {
 				ensureVisualizerRunning();
 			}
@@ -827,19 +919,19 @@
 
 			if (activeMode === 'left') {
 				heroHudMain.textContent = `${prefix}Left Channel`;
-				heroHudSub.textContent = '100% Left';
+				heroHudSub.textContent = voiceFallbackActive ? 'Fallback 1 kHz' : '100% Left';
 			} else if (activeMode === 'right') {
 				heroHudMain.textContent = `${prefix}Right Channel`;
-				heroHudSub.textContent = '100% Right';
+				heroHudSub.textContent = voiceFallbackActive ? 'Fallback 1 kHz' : '100% Right';
 			} else if (activeMode === 'inphase') {
 				heroHudMain.textContent = `${prefix}Center (0°)`;
-				heroHudSub.textContent = 'In-Phase';
+				heroHudSub.textContent = voiceFallbackActive ? 'Fallback 1 kHz' : 'In-Phase';
 			} else if (activeMode === 'outphase') {
 				heroHudMain.textContent = `${prefix}Out-of-Phase (180°)`;
-				heroHudSub.textContent = 'Inverted Polarity';
+				heroHudSub.textContent = voiceFallbackActive ? 'Fallback 1 kHz' : 'Inverted Polarity';
 			} else if (activeMode === 'tone') {
 				heroHudMain.textContent = `${prefix}${Math.round(currentToneHz).toLocaleString()} Hz`;
-				heroHudSub.textContent = getBandTag(currentToneHz);
+				heroHudSub.textContent = toneNyquistCapped ? 'Nyquist Cap' : getBandTag(currentToneHz);
 			} else if (activeMode === 'sweep') {
 				heroHudMain.textContent = `${prefix}${Math.round(currentToneHz).toLocaleString()} Hz`;
 				heroHudSub.textContent = 'Auto Sweep';
@@ -879,23 +971,50 @@
 
 		// Stop All Active Audio
 		let activeEnvGain: GainNode | null = null;
-		function stopAllAudio() {
+		function disconnectNodes(nodes: AudioNode[]) {
+			for (const n of nodes) {
+				try { n.disconnect(); } catch (_) {}
+			}
+		}
+
+		function stopAllAudio(immediate = false) {
 			playToken++;
+			voiceFallbackActive = false;
+			toneNyquistCapped = false;
 			if (sweepRafId) {
 				cancelAnimationFrame(sweepRafId);
 				sweepRafId = null;
 			}
 			isSweeping = false;
 
-			if (activeEnvGain && audioCtx) {
-				const fadeNode = activeEnvGain;
-				const oldSource = currentSourceNode;
-				const oldOsc = currentOsc;
-				const oldNoise = noiseNode;
-				activeEnvGain = null;
-				currentSourceNode = null;
-				currentOsc = null;
-				noiseNode = null;
+			const oldSource = currentSourceNode;
+			const oldOsc = currentOsc;
+			const oldNoise = noiseNode;
+			const oldLoopNodes = activeLoopNodes;
+			const fadeNode = activeEnvGain;
+			currentSourceNode = null;
+			currentOsc = null;
+			noiseNode = null;
+			activeLoopNodes = [];
+			activeEnvGain = null;
+
+			const teardownOld = () => {
+				if (oldSource) {
+					try { oldSource.onended = null; oldSource.stop(); oldSource.disconnect(); } catch (_) {}
+				}
+				if (oldOsc) {
+					try { oldOsc.stop(); oldOsc.disconnect(); } catch (_) {}
+				}
+				if (oldNoise) {
+					try { oldNoise.stop(); oldNoise.disconnect(); } catch (_) {}
+				}
+				disconnectNodes(oldLoopNodes);
+				if (fadeNode) {
+					try { fadeNode.disconnect(); } catch (_) {}
+				}
+			};
+
+			if (!immediate && fadeNode && audioCtx && audioCtx.state === 'running') {
 				const now = audioCtx.currentTime;
 				try {
 					const gainParam = fadeNode.gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
@@ -907,41 +1026,13 @@
 					}
 					fadeNode.gain.linearRampToValueAtTime(0.0001, now + 0.012);
 				} catch (_) {}
-				setTimeout(() => {
-					if (oldSource) {
-						try { oldSource.onended = null; oldSource.stop(); oldSource.disconnect(); } catch (_) {}
-					}
-					if (oldOsc) {
-						try { oldOsc.stop(); oldOsc.disconnect(); } catch (_) {}
-					}
-					if (oldNoise) {
-						try { (oldNoise as any).stop?.(); oldNoise.disconnect(); } catch (_) {}
-					}
-					try { fadeNode.disconnect(); } catch (_) {}
+				const tid = window.setTimeout(() => {
+					pendingCleanupTimers.delete(tid);
+					teardownOld();
 				}, 18);
+				pendingCleanupTimers.add(tid);
 			} else {
-				if (currentSourceNode) {
-					try {
-						currentSourceNode.onended = null;
-						currentSourceNode.stop();
-						currentSourceNode.disconnect();
-					} catch (_) {}
-					currentSourceNode = null;
-				}
-				if (currentOsc) {
-					try {
-						currentOsc.stop();
-						currentOsc.disconnect();
-					} catch (_) {}
-					currentOsc = null;
-				}
-				if (noiseNode) {
-					try {
-						(noiseNode as any).stop?.();
-						noiseNode.disconnect();
-					} catch (_) {}
-					noiseNode = null;
-				}
+				teardownOld();
 			}
 
 			activeMode = 'none';
@@ -963,13 +1054,25 @@
 		// Frequency UI updates
 		function updateFrequencyUI(hz: number, syncSlider = false) {
 			currentToneHz = hz;
+			const maxHz = getMaxToneHz();
+			toneNyquistCapped = hz >= maxHz && maxHz < 20000;
+			const roundedHz = Math.round(hz);
 			if (sliderHzDisplay) {
-				sliderHzDisplay.textContent = `${Math.round(hz).toLocaleString()} Hz`;
+				sliderHzDisplay.textContent = toneNyquistCapped
+					? `${roundedHz.toLocaleString()} Hz (Nyquist cap)`
+					: `${roundedHz.toLocaleString()} Hz`;
 			}
-			if (syncSlider && freqSlider) {
-				freqSlider.value = String(hzToSliderVal(hz));
-				freqSlider.setAttribute('aria-valuenow', String(Math.round(hz)));
-				freqSlider.setAttribute('aria-valuetext', `${Math.round(hz).toLocaleString()} Hz`);
+			if (freqSlider) {
+				if (syncSlider) {
+					freqSlider.value = String(hzToSliderVal(hz));
+				}
+				freqSlider.setAttribute('aria-valuenow', String(roundedHz));
+				freqSlider.setAttribute(
+					'aria-valuetext',
+					toneNyquistCapped
+						? `${roundedHz.toLocaleString()} Hz (capped at Nyquist limit)`
+						: `${roundedHz.toLocaleString()} Hz`
+				);
 			}
 			updateHudOverlay();
 			ensureVisualizerRunning();
@@ -979,14 +1082,15 @@
 		if (freqSlider) {
 			freqSlider.addEventListener('input', () => {
 				const sliderVal = parseFloat(freqSlider.value);
-				const hz = sliderValToHz(sliderVal);
+				const rawHz = sliderValToHz(sliderVal);
+				const maxHz = getMaxToneHz();
+				const hz = Math.min(rawHz, maxHz);
 
 				if (activeMode !== 'none' && activeMode !== 'tone') {
 					stopAllAudio();
 				}
+				toneNyquistCapped = rawHz > maxHz;
 				updateFrequencyUI(hz, false);
-				freqSlider.setAttribute('aria-valuenow', String(Math.round(hz)));
-				freqSlider.setAttribute('aria-valuetext', `${Math.round(hz).toLocaleString()} Hz`);
 
 				if (activeMode === 'tone' && currentOsc && audioCtx) {
 					currentOsc.frequency.setTargetAtTime(hz, audioCtx.currentTime, 0.02);
@@ -1040,7 +1144,11 @@
 			const ctx = getAudioContext();
 			stopAllAudio();
 			activeMode = 'tone';
-			if (typeof targetHz === 'number') currentToneHz = targetHz;
+			const maxHz = getMaxToneHz(ctx);
+			const requestedHz = typeof targetHz === 'number' ? targetHz : currentToneHz;
+			currentToneHz = Math.min(requestedHz, maxHz);
+			toneNyquistCapped = requestedHz > maxHz;
+			updateFrequencyUI(currentToneHz, toneNyquistCapped);
 
 			spectrumDecayFactor = 1.0;
 			updateTonePlayButtonUI(true);
@@ -1060,7 +1168,7 @@
 
 			freqBtns.forEach((p) => {
 				const hz = parseInt(p.getAttribute('data-hz') || '0', 10);
-				const isMatch = hz === currentToneHz;
+				const isMatch = hz === requestedHz;
 				p.classList.toggle('active', isMatch);
 				p.setAttribute('aria-pressed', String(isMatch));
 			});
@@ -1078,20 +1186,38 @@
 			}
 		});
 
-		// Auto Frequency Sweep (20Hz - 20,000Hz over 10 seconds)
-		function runAutoSweep() {
+		// Auto Frequency Sweep (20Hz - 20,000Hz over 10 seconds, clamped to 0.48× sample rate)
+		async function runAutoSweep() {
 			if (isSweeping) {
 				stopAllAudio();
+				announceStatus('Frequency sweep stopped.');
 				return;
 			}
 			const ctx = getAudioContext();
 			const preSweepHz = currentToneHz;
 			stopAllAudio();
+			const myToken = ++playToken;
+
+			if (ctx.state === 'suspended') {
+				try {
+					await ctx.resume();
+				} catch (_) {}
+			}
+			if (myToken !== playToken) return;
+			if (ctx.state !== 'running') {
+				if (heroHudMain && heroHudSub) {
+					heroHudMain.textContent = 'Audio Blocked';
+					heroHudSub.textContent = 'Tap to Retry';
+				}
+				announceStatus('Audio context is suspended; interact with the page and retry the sweep.');
+				return;
+			}
+
 			isSweeping = true;
 			activeMode = 'sweep';
 			spectrumDecayFactor = 1.0;
 
-			const maxSweepHz = Math.min(20000, Math.floor(ctx.sampleRate * 0.45));
+			const maxSweepHz = getMaxToneHz(ctx);
 			const env = ctx.createGain();
 			env.gain.setValueAtTime(0.0001, ctx.currentTime);
 			env.gain.linearRampToValueAtTime(1.0, ctx.currentTime + 0.01);
@@ -1111,18 +1237,31 @@
 				runSweepBtn.setAttribute('aria-pressed', 'true');
 			}
 			if (runSweepText) {
-				runSweepText.textContent = maxSweepHz < 18000 ? `Stop Sweep (Nyquist ${Math.round(maxSweepHz / 1000)} kHz)` : 'Stop Frequency Sweep';
+				runSweepText.textContent = maxSweepHz < 19500 ? `Stop Sweep (Nyquist ${Math.round(maxSweepHz / 1000)} kHz)` : 'Stop Frequency Sweep';
 			}
+			announceStatus(`Starting 10-second frequency sweep from 20 Hz to ${maxSweepHz.toLocaleString()} Hz.`);
 			updateHudOverlay();
 			ensureVisualizerRunning();
 
 			const sweepStartCtxTime = ctx.currentTime;
+			const sweepStartWall = performance.now();
 			function updateSweepProgress() {
-				if (!isSweeping) return;
+				if (!isSweeping || myToken !== playToken) return;
+				if (!audioCtx || audioCtx.state === 'suspended') {
+					stopAllAudio();
+					if (heroHudMain && heroHudSub) {
+						heroHudMain.textContent = 'Sweep Paused';
+						heroHudSub.textContent = 'Audio Suspended';
+					}
+					announceStatus('Frequency sweep stopped because audio was suspended.');
+					return;
+				}
 				const elapsed = Math.max(0, ctx.currentTime - sweepStartCtxTime);
-				if (elapsed >= 10) {
+				const wallElapsed = (performance.now() - sweepStartWall) / 1000;
+				if (elapsed >= 10 || wallElapsed >= 10.5) {
 					stopAllAudio();
 					updateFrequencyUI(preSweepHz, true);
+					announceStatus('Frequency sweep complete.');
 					return;
 				}
 				// Exponential frequency calculation synced to AudioContext clock
@@ -1256,6 +1395,7 @@
 				const merger = c.createChannelMerger(2);
 
 				if (buf) {
+					voiceFallbackActive = false;
 					const source = c.createBufferSource();
 					source.buffer = buf;
 					const loopNodes: AudioNode[] = [source, merger];
@@ -1297,29 +1437,35 @@
 					merger.connect(sessionEnv);
 					source.start();
 					currentSourceNode = source;
+					activeLoopNodes = loopNodes;
 
 					source.onended = () => {
-						for (const n of loopNodes) {
-							try { n.disconnect(); } catch (_) {}
-						}
+						disconnectNodes(loopNodes);
+						if (activeLoopNodes === loopNodes) activeLoopNodes = [];
 						if (myToken === playToken && activeMode === mode) {
 							playVoiceClip();
 						}
 					};
 				} else {
+					voiceFallbackActive = true;
+					updateHudOverlay();
+					announceStatus('Voice clip unavailable; playing fallback 1 kHz test tone.');
 					const osc = c.createOscillator();
 					osc.type = 'sine';
 					osc.frequency.setValueAtTime(1000, c.currentTime);
+					const fallbackNodes: AudioNode[] = [osc, merger];
 					if (mode === 'left') {
 						const leftG = c.createGain();
 						leftG.gain.setValueAtTime(1.0, c.currentTime);
 						osc.connect(leftG);
 						leftG.connect(merger, 0, 0);
+						fallbackNodes.push(leftG);
 					} else if (mode === 'right') {
 						const rightG = c.createGain();
 						rightG.gain.setValueAtTime(1.0, c.currentTime);
 						osc.connect(rightG);
 						rightG.connect(merger, 0, 1);
+						fallbackNodes.push(rightG);
 					} else if (mode === 'inphase') {
 						osc.connect(merger, 0, 0);
 						osc.connect(merger, 0, 1);
@@ -1331,10 +1477,12 @@
 						osc.connect(rightG);
 						leftG.connect(merger, 0, 0);
 						rightG.connect(merger, 0, 1);
+						fallbackNodes.push(leftG, rightG);
 					}
 					merger.connect(sessionEnv);
 					osc.start();
 					currentOsc = osc;
+					activeLoopNodes = fallbackNodes;
 				}
 			}
 
@@ -1350,11 +1498,12 @@
 		// -------------------------------------------------------------
 		// VISUALIZER 1: DUAL-TRACE WAVEFORM OSCILLOSCOPE
 		// -------------------------------------------------------------
-		function renderWaveformScope() {
+		function renderWaveformScope(timeL: Float32Array<ArrayBuffer> | null, timeR: Float32Array<ArrayBuffer> | null) {
 			if (!heroCtx || !heroCanvas) return;
 			const w = heroCanvas.width;
 			const h = heroCanvas.height;
-			const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+			const isDark = isDarkTheme;
+			const dpr = Math.min(window.devicePixelRatio || 1, 2);
 			const cy = h / 2;
 
 			heroCtx.clearRect(0, 0, w, h);
@@ -1363,7 +1512,7 @@
 
 			// Oscilloscope Grid Divisions
 			heroCtx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(15, 23, 42, 0.11)';
-			heroCtx.lineWidth = 1;
+			heroCtx.lineWidth = Math.max(1, dpr * 0.75);
 
 			// Horizontal division lines (±1.0, ±0.5, 0 baseline)
 			const gridYSteps = [0.15, 0.32, 0.5, 0.68, 0.85];
@@ -1393,75 +1542,89 @@
 			heroCtx.stroke();
 
 			const isProducingSound = activeMode !== 'none' || (currentSourceMode !== 'sim' && !!micStream);
-			if (!analyserLeft || !analyserRight || (!isProducingSound && spectrumDecayFactor === 0)) {
+			if (!timeL || !timeR || (!isProducingSound && spectrumDecayFactor === 0)) {
 				// Standby resting zero baselines
 				heroCtx.strokeStyle = isDark ? 'rgba(56, 189, 248, 0.35)' : 'rgba(2, 132, 199, 0.35)';
+				heroCtx.lineWidth = Math.max(1, dpr);
 				heroCtx.beginPath();
 				heroCtx.moveTo(0, cy);
 				heroCtx.lineTo(w, cy);
 				heroCtx.stroke();
 				if (phaseValText && phaseMeterFill) {
 					phaseValText.textContent = '0.00';
-					phaseMeterFill.style.width = '50%';
+					phaseMeterFill.style.left = '50%';
+					phaseMeterFill.style.width = '0%';
 					phaseMeterFill.style.background = 'rgba(148, 163, 184, 0.4)';
 				}
 				return;
 			}
 
-			const bufLen = analyserLeft.fftSize;
-			if (!timeBufL || timeBufL.length !== bufLen) {
-				timeBufL = new Float32Array(bufLen);
-				timeBufR = new Float32Array(bufLen);
-			}
-			const timeL = timeBufL;
-			const timeR = timeBufR!;
-			analyserLeft.getFloatTimeDomainData(timeL);
-			analyserRight.getFloatTimeDomainData(timeR);
+			const bufLen = timeL.length;
 
-			// Calculate Pearson correlation & RMS energy
+			// Calculate mean-centered Pearson phase correlation & RMS energy
+			let sumL = 0;
+			let sumR = 0;
+			for (let i = 0; i < bufLen; i++) {
+				sumL += timeL[i];
+				sumR += timeR[i];
+			}
+			const meanL = sumL / bufLen;
+			const meanR = sumR / bufLen;
+
+			let energyL = 0;
+			let energyR = 0;
 			let sumSqL = 0;
 			let sumSqR = 0;
 			let dotProd = 0;
 			for (let i = 0; i < bufLen; i++) {
 				const l = timeL[i];
 				const r = timeR[i];
-				sumSqL += l * l;
-				sumSqR += r * r;
-				dotProd += l * r;
+				energyL += l * l;
+				energyR += r * r;
+				const dl = l - meanL;
+				const dr = r - meanR;
+				sumSqL += dl * dl;
+				sumSqR += dr * dr;
+				dotProd += dl * dr;
 			}
-			const rmsL = Math.sqrt(sumSqL / bufLen);
-			const rmsR = Math.sqrt(sumSqR / bufLen);
+			const rmsL = Math.sqrt(energyL / bufLen);
+			const rmsR = Math.sqrt(energyR / bufLen);
 			const maxRms = Math.max(rmsL, rmsR);
 
-			// Phase correlation computation: r in [-1.0 .. +1.0]
+			// Centered phase correlation: r in [-1.0 .. +1.0]
 			const denom = Math.sqrt(sumSqL * sumSqR);
-			let correlation = 1.0;
+			let correlation = 0.0;
 			if (denom > 0.0001) {
 				correlation = Math.max(-1.0, Math.min(1.0, dotProd / denom));
-			} else if (rmsL > 0.01 && rmsR <= 0.005) {
-				correlation = 0.0;
-			} else if (rmsR > 0.01 && rmsL <= 0.005) {
-				correlation = 0.0;
 			}
 
-			// Update Phase Correlation Meter HUD UI
+			// Update center-anchored Phase Correlation Meter HUD UI
 			if (phaseValText && phaseMeterFill) {
 				if (maxRms < 0.002) {
 					phaseValText.textContent = '0.00';
-					phaseMeterFill.style.width = '50%';
+					phaseMeterFill.style.left = '50%';
+					phaseMeterFill.style.width = '0%';
 					phaseMeterFill.style.background = 'rgba(148, 163, 184, 0.4)';
 				} else if (rmsL > 0.01 && rmsR < 0.003) {
 					phaseValText.textContent = 'L Only';
-					phaseMeterFill.style.width = '50%';
+					phaseMeterFill.style.left = '50%';
+					phaseMeterFill.style.width = '0%';
 					phaseMeterFill.style.background = '#38bdf8';
 				} else if (rmsR > 0.01 && rmsL < 0.003) {
 					phaseValText.textContent = 'R Only';
-					phaseMeterFill.style.width = '50%';
+					phaseMeterFill.style.left = '50%';
+					phaseMeterFill.style.width = '0%';
 					phaseMeterFill.style.background = '#f59e0b';
 				} else {
 					phaseValText.textContent = (correlation >= 0 ? '+' : '') + correlation.toFixed(2);
-					const pct = Math.round(((correlation + 1) / 2) * 100);
-					phaseMeterFill.style.width = `${pct}%`;
+					const halfMag = Math.abs(correlation) * 50;
+					if (correlation >= 0) {
+						phaseMeterFill.style.left = '50%';
+						phaseMeterFill.style.width = `${halfMag}%`;
+					} else {
+						phaseMeterFill.style.left = `${50 - halfMag}%`;
+						phaseMeterFill.style.width = `${halfMag}%`;
+					}
 					if (correlation > 0.65) {
 						phaseMeterFill.style.background = '#22c55e';
 					} else if (correlation < -0.65) {
@@ -1472,25 +1635,30 @@
 				}
 			}
 
-			// Trigger detection: find rising zero-crossing to stabilize periodic waveforms
-			let triggerIdx = 0;
-			if (maxRms > 0.005) {
-				const triggerArray = rmsL >= rmsR ? timeL : timeR;
-				for (let i = 1; i < 256; i++) {
-					if (triggerArray[i - 1] <= 0 && triggerArray[i] > 0) {
-						triggerIdx = i;
-						break;
-					}
-				}
-			}
-
 			// Dynamic sample display window tailored to fundamental period
 			let displayLen = 512;
 			if (activeMode === 'tone' || activeMode === 'sweep') {
 				const hz = Math.max(20, Math.min(20000, currentToneHz));
 				if (audioCtx) {
 					const periodSamples = Math.round(audioCtx.sampleRate / hz);
-					displayLen = Math.min(bufLen - triggerIdx - 1, Math.max(64, periodSamples * 4));
+					displayLen = Math.min(
+						bufLen - Math.min(periodSamples, Math.floor(bufLen / 2)),
+						Math.max(64, periodSamples * 4)
+					);
+					displayLen = Math.min(bufLen - 1, Math.max(64, displayLen));
+				}
+			}
+
+			// Trigger detection: expanded zero-crossing search window so 20-60 Hz waves stabilize cleanly
+			let triggerIdx = 0;
+			if (maxRms > 0.005) {
+				const triggerArray = rmsL >= rmsR ? timeL : timeR;
+				const searchLimit = Math.min(bufLen - displayLen, Math.floor(bufLen / 2));
+				for (let i = 1; i < searchLimit; i++) {
+					if (triggerArray[i - 1] <= 0 && triggerArray[i] > 0) {
+						triggerIdx = i;
+						break;
+					}
 				}
 			}
 
@@ -1500,9 +1668,9 @@
 			// Render Left Channel Waveform (Cyan #38bdf8 in dark, Sky-Blue #0284c7 in light)
 			heroCtx.save();
 			heroCtx.strokeStyle = isDark ? '#38bdf8' : '#0284c7';
-			heroCtx.lineWidth = 2.0;
+			heroCtx.lineWidth = 2.0 * dpr;
 			heroCtx.shadowColor = isDark ? 'rgba(56, 189, 248, 0.5)' : 'rgba(2, 132, 199, 0.25)';
-			heroCtx.shadowBlur = 4;
+			heroCtx.shadowBlur = 4 * dpr;
 			heroCtx.beginPath();
 			for (let i = 0; i < displayLen; i++) {
 				const sampleIdx = triggerIdx + i;
@@ -1518,9 +1686,9 @@
 			// Render Right Channel Waveform (Amber #f59e0b in dark, Deep Amber #d97706 in light)
 			heroCtx.save();
 			heroCtx.strokeStyle = isDark ? '#f59e0b' : '#d97706';
-			heroCtx.lineWidth = 2.0;
+			heroCtx.lineWidth = 2.0 * dpr;
 			heroCtx.shadowColor = isDark ? 'rgba(245, 158, 11, 0.5)' : 'rgba(217, 119, 6, 0.25)';
-			heroCtx.shadowBlur = 4;
+			heroCtx.shadowBlur = 4 * dpr;
 			heroCtx.beginPath();
 			for (let i = 0; i < displayLen; i++) {
 				const sampleIdx = triggerIdx + i;
@@ -1536,19 +1704,29 @@
 
 		// -------------------------------------------------------------
 		// Shared log-frequency grid & collision-free axis labels (Spectrum & Spectrogram)
+		function formatAxisFreq(hz: number): string {
+			if (hz >= 1000) {
+				const khz = hz / 1000;
+				return `${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`;
+			}
+			return `${hz} Hz`;
+		}
+
 		function drawHeroFreqGridAndLabels(
 			w: number,
 			bottomY: number,
 			labelY: number,
 			dpr: number,
 			isDark: boolean,
+			maxFreq: number,
 			freqToX: (hz: number) => number
 		) {
 			if (!heroCtx) return;
 			heroCtx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.14)';
-			heroCtx.lineWidth = 1;
-			heroCtx.setLineDash([2, 4]);
+			heroCtx.lineWidth = Math.max(1, dpr * 0.75);
+			heroCtx.setLineDash([2 * dpr, 4 * dpr]);
 			[100, 1000, 10000].forEach((hz) => {
+				if (hz >= maxFreq) return;
 				const x = freqToX(hz);
 				heroCtx.beginPath();
 				heroCtx.moveTo(x, 0);
@@ -1559,32 +1737,38 @@
 
 			const fontSize = Math.round(9.5 * dpr);
 			heroCtx.font = `${fontSize}px monospace`;
-			heroCtx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.68)' : 'rgba(15, 23, 42, 0.74)';
+			heroCtx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.68)' : 'rgba(15, 23, 42, 0.78)';
 
-			const x10k = freqToX(10000);
-			const x20kRight = w - 6 * dpr;
-			const w20k = heroCtx.measureText('20 kHz').width;
+			const maxLabel = formatAxisFreq(maxFreq);
+			const xMaxRight = w - 6 * dpr;
+			const wMax = heroCtx.measureText(maxLabel).width;
 			const w10k = heroCtx.measureText('10 kHz').width;
 			const w1k = heroCtx.measureText('1 kHz').width;
 			const minGap = 8 * dpr;
-			const x20kLeft = x20kRight - w20k;
+			const xMaxLeft = xMaxRight - wMax;
 
 			heroCtx.textAlign = 'left';
 			heroCtx.fillText('20 Hz', 6 * dpr, labelY);
 
 			heroCtx.textAlign = 'center';
-			heroCtx.fillText('100 Hz', freqToX(100), labelY);
+			if (maxFreq > 150) {
+				heroCtx.fillText('100 Hz', freqToX(100), labelY);
+			}
 			const x1kCenter = freqToX(1000);
-			heroCtx.fillText('1 kHz', x1kCenter, labelY);
+			if (maxFreq > 1500) {
+				heroCtx.fillText('1 kHz', x1kCenter, labelY);
+			}
 
-			const tenKRight = x10k - 4 * dpr;
-			if (tenKRight <= x20kLeft - minGap && tenKRight - w10k >= x1kCenter + w1k / 2 + minGap) {
-				heroCtx.textAlign = 'right';
-				heroCtx.fillText('10 kHz', tenKRight, labelY);
+			if (maxFreq > 12000) {
+				const tenKRight = freqToX(10000) - 4 * dpr;
+				if (tenKRight <= xMaxLeft - minGap && tenKRight - w10k >= x1kCenter + w1k / 2 + minGap) {
+					heroCtx.textAlign = 'right';
+					heroCtx.fillText('10 kHz', tenKRight, labelY);
+				}
 			}
 
 			heroCtx.textAlign = 'right';
-			heroCtx.fillText('20 kHz', x20kRight, labelY);
+			heroCtx.fillText(maxLabel, xMaxRight, labelY);
 		}
 
 		// -------------------------------------------------------------
@@ -1594,7 +1778,7 @@
 			if (!heroCtx || !heroCanvas) return;
 			const w = heroCanvas.width;
 			const h = heroCanvas.height;
-			const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+			const isDark = isDarkTheme;
 			const dpr = Math.min(window.devicePixelRatio || 1, 2);
 			const bottomY = Math.round(h - 22 * dpr);
 			const labelY = Math.round(h - 6 * dpr);
@@ -1606,9 +1790,9 @@
 			heroCtx.fillRect(0, 0, w, h);
 
 			const minFreq = 20;
-			const maxFreq = 20000;
+			const maxFreq = getPlotMaxFreq();
 			const logMin = Math.log10(minFreq);
-			const logMax = Math.log10(maxFreq);
+			const logMax = Math.log10(Math.max(minFreq + 1, maxFreq));
 			const logRange = logMax - logMin;
 
 			const freqToX = (hz: number) => {
@@ -1618,13 +1802,13 @@
 
 			// Horizontal divider above bottom gutter
 			heroCtx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(15, 23, 42, 0.11)';
-			heroCtx.lineWidth = 1;
+			heroCtx.lineWidth = Math.max(1, dpr * 0.75);
 			heroCtx.beginPath();
 			heroCtx.moveTo(0, bottomY);
 			heroCtx.lineTo(w, bottomY);
 			heroCtx.stroke();
 
-			drawHeroFreqGridAndLabels(w, bottomY, labelY, dpr, isDark, freqToX);
+			drawHeroFreqGridAndLabels(w, bottomY, labelY, dpr, isDark, maxFreq, freqToX);
 
 			// Horizontal dB guide lines
 			heroCtx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.09)';
@@ -1636,19 +1820,10 @@
 				heroCtx.stroke();
 			});
 
-			if (!fftAnalyser || !audioCtx) {
-				// Flat baseline
-				heroCtx.strokeStyle = isDark ? 'rgba(249, 115, 22, 0.25)' : 'rgba(234, 88, 12, 0.3)';
-				heroCtx.beginPath();
-				heroCtx.moveTo(0, bottomY);
-				heroCtx.lineTo(w, bottomY);
-				heroCtx.stroke();
-				return;
-			}
-
-			if (spectrumDecayFactor === 0.0) {
+			if (!fftAnalyser || !audioCtx || spectrumDecayFactor === 0.0) {
 				// Flat resting baseline
-				heroCtx.strokeStyle = isDark ? 'rgba(249, 115, 22, 0.25)' : 'rgba(234, 88, 12, 0.3)';
+				heroCtx.strokeStyle = isDark ? 'rgba(249, 115, 22, 0.25)' : 'rgba(234, 88, 12, 0.35)';
+				heroCtx.lineWidth = Math.max(1, dpr);
 				heroCtx.beginPath();
 				heroCtx.moveTo(0, bottomY);
 				heroCtx.lineTo(w, bottomY);
@@ -1663,14 +1838,15 @@
 			fftAnalyser.getByteFrequencyData(cachedFftData);
 			const freqData = cachedFftData;
 
-			const binMap = getSpecBinMap(w, binCount, audioCtx.sampleRate);
+			const binMap = getSpecBinMap(w, binCount, audioCtx.sampleRate, maxFreq);
 			const stepPx = Math.max(1, Math.round(w / 300));
 			const yPoints: number[] = [];
 
 			for (let x = 0; x <= w; x += stepPx) {
 				const cx = Math.min(w - 1, x);
+				const xEnd = Math.min(w - 1, x + stepPx - 1);
 				const binStart = binMap.binStart[cx];
-				const binEnd = binMap.binEnd[cx];
+				const binEnd = binMap.binEnd[xEnd];
 
 				let val = 0;
 				if (binEnd > binStart) {
@@ -1699,18 +1875,26 @@
 			heroCtx.lineTo(w, bottomY);
 			heroCtx.closePath();
 
-			const grad = heroCtx.createLinearGradient(0, 0, 0, bottomY);
-			grad.addColorStop(0, isDark ? 'rgba(249, 115, 22, 0.55)' : 'rgba(249, 115, 22, 0.35)');
-			grad.addColorStop(0.65, isDark ? 'rgba(249, 115, 22, 0.2)' : 'rgba(249, 115, 22, 0.12)');
-			grad.addColorStop(1, isDark ? 'rgba(249, 115, 22, 0.02)' : 'rgba(249, 115, 22, 0.01)');
-			heroCtx.fillStyle = grad;
+			if (
+				!cachedSpecGrad ||
+				cachedSpecGrad.w !== w ||
+				cachedSpecGrad.bottomY !== bottomY ||
+				cachedSpecGrad.isDark !== isDark
+			) {
+				const grad = heroCtx.createLinearGradient(0, 0, 0, bottomY);
+				grad.addColorStop(0, isDark ? 'rgba(249, 115, 22, 0.55)' : 'rgba(249, 115, 22, 0.35)');
+				grad.addColorStop(0.65, isDark ? 'rgba(249, 115, 22, 0.2)' : 'rgba(249, 115, 22, 0.12)');
+				grad.addColorStop(1, isDark ? 'rgba(249, 115, 22, 0.02)' : 'rgba(249, 115, 22, 0.01)');
+				cachedSpecGrad = { w, bottomY, isDark, grad };
+			}
+			heroCtx.fillStyle = cachedSpecGrad.grad;
 			heroCtx.fill();
 
 			// Curve stroke with orange glow
 			heroCtx.strokeStyle = isDark ? '#f97316' : '#ea580c';
-			heroCtx.lineWidth = 2.0;
+			heroCtx.lineWidth = 2.0 * dpr;
 			heroCtx.shadowColor = isDark ? '#f97316' : 'rgba(234, 88, 12, 0.3)';
-			heroCtx.shadowBlur = isDark ? 6 : 2;
+			heroCtx.shadowBlur = isDark ? 6 * dpr : 2 * dpr;
 			heroCtx.beginPath();
 			for (let i = 0, x = 0; x <= w; x += stepPx, i++) {
 				if (x === 0) heroCtx.moveTo(x, yPoints[i]);
@@ -1723,8 +1907,8 @@
 			if (activeMode === 'tone' || activeMode === 'sweep') {
 				const targetX = freqToX(currentToneHz);
 				heroCtx.strokeStyle = isDark ? 'rgba(249, 115, 22, 0.45)' : 'rgba(234, 88, 12, 0.5)';
-				heroCtx.lineWidth = 1;
-				heroCtx.setLineDash([2, 2]);
+				heroCtx.lineWidth = Math.max(1, dpr * 0.75);
+				heroCtx.setLineDash([2 * dpr, 2 * dpr]);
 				heroCtx.beginPath();
 				heroCtx.moveTo(targetX, 0);
 				heroCtx.lineTo(targetX, bottomY);
@@ -1740,18 +1924,10 @@
 			if (!heroCanvas) return;
 			const w = heroCanvas.width;
 			const h = heroCanvas.height;
-			const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+			const isDark = isDarkTheme;
 			const dpr = Math.min(window.devicePixelRatio || 1, 2);
 			const bottomY = Math.round(h - 22 * dpr);
 			const waterfallH = Math.max(1, bottomY);
-
-			if (currentThemeIsDark !== isDark) {
-				currentThemeIsDark = isDark;
-				if (specHistoryCtx && specHistoryCanvas) {
-					specHistoryCtx.fillStyle = isDark ? '#090a0d' : '#d9dee5';
-					specHistoryCtx.fillRect(0, 0, specHistoryCanvas.width, specHistoryCanvas.height);
-				}
-			}
 
 			if (!specHistoryCanvas || specHistoryCanvas.width !== w || specHistoryCanvas.height !== waterfallH) {
 				specHistoryCanvas = document.createElement('canvas');
@@ -1762,6 +1938,8 @@
 					specHistoryCtx.fillStyle = isDark ? '#090a0d' : '#d9dee5';
 					specHistoryCtx.fillRect(0, 0, w, waterfallH);
 				}
+				specRowImgData = null;
+				specRowData32 = null;
 			}
 
 			if (!specHistoryCtx || !specHistoryCanvas) return;
@@ -1771,24 +1949,27 @@
 			if (!shouldRecordWaterfall) return;
 
 			const now = performance.now();
-			const dt = now - lastSpecTime;
-			const scrollSpeed = 1;
+			const rawDt = lastSpecTime > 0 ? Math.min(100, now - lastSpecTime) : 16.667;
 
-			if (dt >= 15) {
+			if (rawDt >= 15) {
+				const scrollRows = Math.min(waterfallH, Math.max(1, Math.round(rawDt / 16.667)));
 				lastSpecTime = now;
 
 				// Waterfall scrolls downward: live audio enters at top (y = 0) and flows down
-				specHistoryCtx.drawImage(
-					specHistoryCanvas,
-					0, 0, w, waterfallH - scrollSpeed,
-					0, scrollSpeed, w, waterfallH - scrollSpeed
-				);
+				if (waterfallH > scrollRows) {
+					specHistoryCtx.drawImage(
+						specHistoryCanvas,
+						0, 0, w, waterfallH - scrollRows,
+						0, scrollRows, w, waterfallH - scrollRows
+					);
+				}
 
-				// Blank new top row
+				// Blank new top strip
 				specHistoryCtx.fillStyle = isDark ? '#090a0d' : '#d9dee5';
-				specHistoryCtx.fillRect(0, 0, w, scrollSpeed);
+				specHistoryCtx.fillRect(0, 0, w, scrollRows);
 
 				if (fftAnalyser && audioCtx && spectrumDecayFactor > 0) {
+					const maxFreq = getPlotMaxFreq();
 					const binCount = fftAnalyser.frequencyBinCount;
 					if (!cachedFftData || cachedFftData.length !== binCount) {
 						cachedFftData = new Uint8Array(binCount);
@@ -1796,7 +1977,7 @@
 					fftAnalyser.getByteFrequencyData(cachedFftData);
 					const freqData = cachedFftData;
 
-					const binMap = getSpecBinMap(w, binCount, audioCtx.sampleRate);
+					const binMap = getSpecBinMap(w, binCount, audioCtx.sampleRate, maxFreq);
 					if (!specRowImgData || specRowImgData.width !== w) {
 						specRowImgData = specHistoryCtx.createImageData(w, 1);
 						specRowData32 = new Uint32Array(specRowImgData.data.buffer);
@@ -1835,7 +2016,9 @@
 						data32[x] = colorLut[rawVal];
 					}
 
-					specHistoryCtx.putImageData(imgData, 0, 0);
+					for (let r = 0; r < scrollRows; r++) {
+						specHistoryCtx.putImageData(imgData, 0, r);
+					}
 				}
 			}
 		}
@@ -1844,7 +2027,7 @@
 			if (!heroCtx || !heroCanvas) return;
 			const w = heroCanvas.width;
 			const h = heroCanvas.height;
-			const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+			const isDark = isDarkTheme;
 			const dpr = Math.min(window.devicePixelRatio || 1, 2);
 			const bottomY = Math.round(h - 22 * dpr);
 			const labelY = Math.round(h - 6 * dpr);
@@ -1860,9 +2043,9 @@
 			}
 
 			const minFreq = 20;
-			const maxFreq = 20000;
+			const maxFreq = getPlotMaxFreq();
 			const logMin = Math.log10(minFreq);
-			const logMax = Math.log10(maxFreq);
+			const logMax = Math.log10(Math.max(minFreq + 1, maxFreq));
 			const logRange = logMax - logMin;
 			const freqToX = (hz: number) => {
 				const clamped = Math.max(minFreq, Math.min(maxFreq, hz));
@@ -1871,20 +2054,20 @@
 
 			// Horizontal divider above bottom gutter
 			heroCtx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(15, 23, 42, 0.11)';
-			heroCtx.lineWidth = 1;
+			heroCtx.lineWidth = Math.max(1, dpr * 0.75);
 			heroCtx.beginPath();
 			heroCtx.moveTo(0, bottomY);
 			heroCtx.lineTo(w, bottomY);
 			heroCtx.stroke();
 
-			drawHeroFreqGridAndLabels(w, bottomY, labelY, dpr, isDark, freqToX);
+			drawHeroFreqGridAndLabels(w, bottomY, labelY, dpr, isDark, maxFreq, freqToX);
 
 			// Tuning target cursor
 			if (activeMode === 'tone' || activeMode === 'sweep') {
 				const targetX = freqToX(currentToneHz);
 				heroCtx.strokeStyle = isDark ? 'rgba(249, 115, 22, 0.45)' : 'rgba(234, 88, 12, 0.5)';
-				heroCtx.lineWidth = 1;
-				heroCtx.setLineDash([2, 2]);
+				heroCtx.lineWidth = Math.max(1, dpr * 0.75);
+				heroCtx.setLineDash([2 * dpr, 2 * dpr]);
 				heroCtx.beginPath();
 				heroCtx.moveTo(targetX, 0);
 				heroCtx.lineTo(targetX, bottomY);
@@ -1893,20 +2076,18 @@
 			}
 		}
 
-		// Keep spectrogram waterfall theme-synced cleanly even when audio engine hasn't started yet
-		function ensureSpectrogramThemeSync() {
-			if (!specHistoryCanvas) return;
-			updateSpectrogramBuffer();
-		}
-
 		// -------------------------------------------------------------
 		// DEDICATED HORIZONTAL STEREO PEAK / VU METER (FULL WIDTH)
 		// -------------------------------------------------------------
-		function renderStereoMeter() {
+		function renderStereoMeter(
+			timeL: Float32Array<ArrayBuffer> | null,
+			timeR: Float32Array<ArrayBuffer> | null,
+			dtSec: number
+		) {
 			if (!meterCtx || !meterCanvas) return;
 			const w = meterCanvas.width;
 			const h = meterCanvas.height;
-			const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+			const isDark = isDarkTheme;
 			const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
 			meterCtx.clearRect(0, 0, w, h);
@@ -1918,17 +2099,8 @@
 			let currentPeakR = 0;
 
 			const isSampling = activeMode !== 'none' || (currentSourceMode !== 'sim' && !!micStream);
-			if (analyserLeft && analyserRight && isSampling) {
-				const bufLen = analyserLeft.fftSize;
-				if (!timeBufL || timeBufL.length !== bufLen) {
-					timeBufL = new Float32Array(bufLen);
-					timeBufR = new Float32Array(bufLen);
-				}
-				const timeL = timeBufL;
-				const timeR = timeBufR!;
-				analyserLeft.getFloatTimeDomainData(timeL);
-				analyserRight.getFloatTimeDomainData(timeR);
-
+			if (timeL && timeR && isSampling) {
+				const bufLen = timeL.length;
 				for (let i = 0; i < bufLen; i++) {
 					const absL = Math.abs(timeL[i]);
 					const absR = Math.abs(timeR[i]);
@@ -1941,26 +2113,28 @@
 			const dbL = currentPeakL > 0.0005 ? Math.max(-60, 20 * Math.log10(currentPeakL)) : -60;
 			const dbR = currentPeakR > 0.0005 ? Math.max(-60, 20 * Math.log10(currentPeakR)) : -60;
 
-			// Smooth meter ballistics (instant attack, smooth release decay ~1.25 dB/frame)
+			// Frame-rate-independent meter ballistics (75 dB/s release = 1.25 dB/frame at 60 Hz)
+			const meterDropDb = 75 * dtSec;
 			if (dbL >= smoothL) smoothL = dbL;
-			else smoothL = Math.max(-60, smoothL - 1.25);
+			else smoothL = Math.max(-60, smoothL - meterDropDb);
 
 			if (dbR >= smoothR) smoothR = dbR;
-			else smoothR = Math.max(-60, smoothR - 1.25);
+			else smoothR = Math.max(-60, smoothR - meterDropDb);
 
-			// Peak Hold needle logic (hold 750ms, then drop with gravity)
+			// Peak Hold needle logic (hold 750ms, then drop at 45 dB/s = 0.75 dB/frame at 60 Hz)
+			const peakDropDb = 45 * dtSec;
 			if (dbL >= peakHoldL) {
 				peakHoldL = dbL;
 				peakHoldTimeL = now;
 			} else if (now - peakHoldTimeL > 750) {
-				peakHoldL = Math.max(-60, peakHoldL - 0.75);
+				peakHoldL = Math.max(-60, peakHoldL - peakDropDb);
 			}
 
 			if (dbR >= peakHoldR) {
 				peakHoldR = dbR;
 				peakHoldTimeR = now;
 			} else if (now - peakHoldTimeR > 750) {
-				peakHoldR = Math.max(-60, peakHoldR - 0.75);
+				peakHoldR = Math.max(-60, peakHoldR - peakDropDb);
 			}
 
 			// Horizontal Layout Dimensions
@@ -1988,13 +2162,17 @@
 				return trackX0 + norm * trackW;
 			};
 
-			// Horizontal Gradient for active meter bars (Green -> Yellow -> Red)
-			const grad = meterCtx.createLinearGradient(trackX0, 0, trackX1, 0);
-			grad.addColorStop(0.0, '#15803d');   // Dark green (-60 dB)
-			grad.addColorStop(0.65, '#22c55e');  // Vibrant green (-20 dB)
-			grad.addColorStop(0.88, '#eab308');  // Yellow (-6 dB)
-			grad.addColorStop(0.95, '#f97316');  // Amber (-3 dB)
-			grad.addColorStop(1.0, '#ef4444');   // Red (0 dB)
+			// Cached horizontal gradient for active meter bars (Green -> Yellow -> Red)
+			if (!cachedMeterGrad || cachedMeterGrad.x0 !== trackX0 || cachedMeterGrad.x1 !== trackX1) {
+				const grad = meterCtx.createLinearGradient(trackX0, 0, trackX1, 0);
+				grad.addColorStop(0.0, '#15803d');   // Dark green (-60 dB)
+				grad.addColorStop(0.65, '#22c55e');  // Vibrant green (-20 dB)
+				grad.addColorStop(0.88, '#eab308');  // Yellow (-6 dB)
+				grad.addColorStop(0.95, '#f97316');  // Amber (-3 dB)
+				grad.addColorStop(1.0, '#ef4444');   // Red (0 dB)
+				cachedMeterGrad = { x0: trackX0, x1: trackX1, grad };
+			}
+			const grad = cachedMeterGrad.grad;
 
 			// ROW 1: LEFT CHANNEL (L)
 			meterCtx.font = `bold ${Math.round(11 * dpr)}px sans-serif`;
@@ -2025,7 +2203,7 @@
 			meterCtx.textBaseline = 'middle';
 			if (smoothL <= -58) {
 				meterCtx.font = `bold ${Math.round(16 * dpr)}px sans-serif`;
-				meterCtx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.45)' : 'rgba(0, 0, 0, 0.4)';
+				meterCtx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.68)' : 'rgba(15, 23, 42, 0.72)';
 				meterCtx.fillText('−∞', w - Math.round(5 * dpr), row1Center);
 			} else {
 				meterCtx.font = `bold ${Math.round(11 * dpr)}px monospace`;
@@ -2037,7 +2215,7 @@
 			meterCtx.font = `bold ${Math.round(11 * dpr)}px sans-serif`;
 			meterCtx.textAlign = 'left';
 			meterCtx.textBaseline = 'middle';
-			meterCtx.fillStyle = isDark ? '#f59e0b' : '#d97706';
+			meterCtx.fillStyle = isDark ? '#f59e0b' : '#b45309';
 			meterCtx.fillText('R', labelX, row2Center);
 
 			// Track background
@@ -2062,11 +2240,11 @@
 			meterCtx.textBaseline = 'middle';
 			if (smoothR <= -58) {
 				meterCtx.font = `bold ${Math.round(16 * dpr)}px sans-serif`;
-				meterCtx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.45)' : 'rgba(0, 0, 0, 0.4)';
+				meterCtx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.68)' : 'rgba(15, 23, 42, 0.72)';
 				meterCtx.fillText('−∞', w - Math.round(5 * dpr), row2Center);
 			} else {
 				meterCtx.font = `bold ${Math.round(11 * dpr)}px monospace`;
-				meterCtx.fillStyle = isDark ? '#f59e0b' : '#d97706';
+				meterCtx.fillStyle = isDark ? '#f59e0b' : '#b45309';
 				meterCtx.fillText(`${Math.round(smoothR)} dB`, w - Math.round(5 * dpr), row2Center);
 			}
 
@@ -2085,14 +2263,14 @@
 				const isNeg6 = m === -6;
 				const isNegInf = m === -60;
 
-				meterCtx.strokeStyle = isZero ? '#ef4444' : (isNeg3 ? '#f97316' : (isNeg6 ? (isDark ? '#eab308' : '#ca8a04') : (isDark ? 'rgba(255, 255, 255, 0.45)' : 'rgba(0, 0, 0, 0.25)')));
+				meterCtx.strokeStyle = isZero ? '#dc2626' : (isNeg3 ? '#ea580c' : (isNeg6 ? (isDark ? '#eab308' : '#a16207') : (isDark ? 'rgba(255, 255, 255, 0.45)' : 'rgba(15, 23, 42, 0.35)')));
 				meterCtx.lineWidth = Math.max(1, Math.round(1.5 * dpr));
 				meterCtx.beginPath();
 				meterCtx.moveTo(x, tickTopY);
 				meterCtx.lineTo(x, tickBottomY);
 				meterCtx.stroke();
 
-				meterCtx.fillStyle = isZero ? '#ef4444' : (isNeg3 ? '#f97316' : (isNeg6 ? (isDark ? '#eab308' : '#ca8a04') : (isDark ? 'rgba(255, 255, 255, 0.8)' : 'rgba(0, 0, 0, 0.7)')));
+				meterCtx.fillStyle = isZero ? (isDark ? '#f87171' : '#b91c1c') : (isNeg3 ? (isDark ? '#fb923c' : '#c2410c') : (isNeg6 ? (isDark ? '#eab308' : '#854d0e') : (isDark ? 'rgba(255, 255, 255, 0.8)' : 'rgba(15, 23, 42, 0.78)')));
 
 				if (isNegInf) {
 					meterCtx.font = `bold ${Math.round(15.5 * dpr)}px sans-serif`;
@@ -2112,29 +2290,47 @@
 			const shouldRender = isAudioVisible || force === true;
 			if (!shouldRender) {
 				rafVisualizerId = null;
+				lastFrameTime = 0;
 				return;
 			}
 
-			// Handle sound production and smooth decay across all modes when stopped
+			const now = performance.now();
+			const dtSec = lastFrameTime > 0 ? Math.min(0.1, Math.max(0, (now - lastFrameTime) / 1000)) : 1 / 60;
+			lastFrameTime = now;
+
+			// Handle sound production and frame-rate-independent decay when stopped
 			const isProducingSound = activeMode !== 'none' || (currentSourceMode !== 'sim' && !!micStream);
 			if (isProducingSound) {
 				spectrumDecayFactor = 1.0;
 			} else if (spectrumDecayFactor > 0) {
-				spectrumDecayFactor *= 0.82;
+				spectrumDecayFactor *= Math.pow(0.82, dtSec * 60);
 				if (spectrumDecayFactor < 0.005) {
 					spectrumDecayFactor = 0.0;
 				}
 			}
 
-			// Keep spectrogram waterfall recording continuously in background once audio is enabled
-			if (audioCtx) {
+			// Read time-domain buffers once per frame and share across waveform & VU meter
+			let frameTimeL: Float32Array<ArrayBuffer> | null = null;
+			let frameTimeR: Float32Array<ArrayBuffer> | null = null;
+			if (analyserLeft && analyserRight && (isProducingSound || spectrumDecayFactor > 0)) {
+				const bufLen = analyserLeft.fftSize;
+				if (!timeBufL || timeBufL.length !== bufLen) {
+					timeBufL = new Float32Array(bufLen);
+					timeBufR = new Float32Array(bufLen);
+				}
+				analyserLeft.getFloatTimeDomainData(timeBufL);
+				analyserRight.getFloatTimeDomainData(timeBufR!);
+				frameTimeL = timeBufL;
+				frameTimeR = timeBufR;
+			}
+
+			// Only update spectrogram waterfall buffer when spectrogram mode is active
+			if (activeHeroMode === 'spectrogram' && audioCtx) {
 				updateSpectrogramBuffer();
-			} else {
-				ensureSpectrogramThemeSync();
 			}
 
 			if (activeHeroMode === 'waveform') {
-				renderWaveformScope();
+				renderWaveformScope(frameTimeL, frameTimeR);
 			} else if (activeHeroMode === 'spectrum') {
 				renderSpectrumScope();
 			} else {
@@ -2142,16 +2338,17 @@
 			}
 
 			// Render horizontal stereo VU meter
-			renderStereoMeter();
+			renderStereoMeter(frameTimeL, frameTimeR, dtSec);
 
-			// Only loop rAF while audio is actively playing/mic active or meters are still decaying (0% idle CPU)
-			const isDecaying = smoothL > -59.5 || smoothR > -59.5 || spectrumDecayFactor > 0;
+			// Only loop rAF while audio is actively playing/mic active or meters/peak-hold are still decaying (0% idle CPU)
+			const isDecaying = smoothL > -59.5 || smoothR > -59.5 || peakHoldL > -58 || peakHoldR > -58 || spectrumDecayFactor > 0;
 			const isProducing = activeMode !== 'none' || isSweeping || (currentSourceMode !== 'sim' && !!micStream);
 
 			if ((isProducing || isDecaying) && isAudioVisible) {
 				rafVisualizerId = requestAnimationFrame(renderActiveVisualizer);
 			} else {
 				rafVisualizerId = null;
+				lastFrameTime = 0;
 			}
 		}
 
@@ -2166,6 +2363,7 @@
 				if (heroCanvas.width !== targetW || heroCanvas.height !== targetH) {
 					heroCanvas.width = targetW;
 					heroCanvas.height = targetH;
+					cachedSpecGrad = null;
 				}
 			}
 			if (meterCanvas) {
@@ -2175,87 +2373,211 @@
 				if (meterCanvas.width !== targetW || meterCanvas.height !== targetH) {
 					meterCanvas.width = targetW;
 					meterCanvas.height = targetH;
+					cachedMeterGrad = null;
 				}
 			}
-			if (!rafVisualizerId) {
+			if (!rafVisualizerId && isAudioVisible) {
 				renderActiveVisualizer(true);
 			}
 		}
 		resizeCanvases();
 
 		const heroBox = document.getElementById('hero-canvas-box');
-		if (heroBox && window.ResizeObserver) {
-			let heroResizeRaf = 0;
-			const ro = new ResizeObserver(() => {
-				if (heroResizeRaf) return;
-				heroResizeRaf = requestAnimationFrame(() => {
-					heroResizeRaf = 0;
-					resizeCanvases();
-				});
-			});
-			ro.observe(heroBox);
-		} else {
-			window.addEventListener('resize', resizeCanvases, { passive: true });
-		}
-
-		// 0% CPU consumption when off-screen, collapsed, or idle
 		const audioContent = document.getElementById('audio-lab-content');
 		const observeTarget = heroBox || document.getElementById('audio-lab');
+		let heroResizeRaf = 0;
+		let ro: ResizeObserver | null = null;
+		let obs: IntersectionObserver | null = null;
+
 		const stopHiddenRenderLoop = () => {
 			isAudioVisible = false;
 			if (rafVisualizerId) {
 				cancelAnimationFrame(rafVisualizerId);
 				rafVisualizerId = null;
 			}
+			lastFrameTime = 0;
 		};
-		if (observeTarget && window.IntersectionObserver) {
-			const obs = new IntersectionObserver((entries) => {
-				entries.forEach((e) => {
-					const isAccordionCollapsed = audioContent?.hasAttribute('hidden') ?? false;
-					isAudioVisible = e.isIntersecting && !isAccordionCollapsed;
-					if (isAudioVisible) {
-						if (!rafVisualizerId) {
-							renderActiveVisualizer();
-						}
-					} else if (rafVisualizerId) {
-						cancelAnimationFrame(rafVisualizerId);
-						rafVisualizerId = null;
-					}
-				});
-			}, { threshold: 0.05 });
-			obs.observe(observeTarget);
-		} else {
-			isAudioVisible = !(audioContent?.hasAttribute('hidden') ?? false);
-			if (isAudioVisible) renderActiveVisualizer();
+
+		function resetSourceToSim() {
+			if (currentSourceMode !== 'sim') {
+				currentSourceMode = 'sim';
+				syncSourceModeUI('sim');
+				if (simVisualizerGain && micVisualizerGain && audioCtx) {
+					const now = audioCtx.currentTime;
+					try {
+						simVisualizerGain.gain.setTargetAtTime(1.0, now, 0.02);
+						micVisualizerGain.gain.setTargetAtTime(0.0, now, 0.02);
+					} catch (_) {}
+				}
+			}
 		}
 
-		// Redraw canvas instantly when theme swaps while idle
+		function suspendAudioSession() {
+			sourceModeToken++;
+			stopHiddenRenderLoop();
+			stopAllAudio(true);
+			stopMicrophone();
+			resetSourceToSim();
+			if (audioCtx && audioCtx.state === 'running') {
+				audioCtx.suspend().catch(() => {});
+			}
+		}
+
+		function closeAudioEngine() {
+			sourceModeToken++;
+			stopHiddenRenderLoop();
+			stopAllAudio(true);
+			stopMicrophone();
+			resetSourceToSim();
+			pendingCleanupTimers.forEach((tid) => window.clearTimeout(tid));
+			pendingCleanupTimers.clear();
+			const oldCtx = audioCtx;
+			audioCtx = null;
+			audioBus = null;
+			masterGain = null;
+			compressor = null;
+			visualizerBus = null;
+			simVisualizerGain = null;
+			micVisualizerGain = null;
+			splitter = null;
+			analyserLeft = null;
+			analyserRight = null;
+			fftAnalyser = null;
+			timeBufL = null;
+			timeBufR = null;
+			cachedFftData = null;
+			specBinMap = null;
+			noiseBufferCache.clear();
+			voiceLoadInFlight.clear();
+			for (const k of Object.keys(voiceBufferCache)) {
+				delete voiceBufferCache[k];
+			}
+			if (oldCtx) {
+				oldCtx.close().catch(() => {});
+			}
+		}
+
+		function attachObservers() {
+			if (heroBox && window.ResizeObserver) {
+				if (!ro) {
+					ro = new ResizeObserver(() => {
+						if (heroResizeRaf) return;
+						heroResizeRaf = requestAnimationFrame(() => {
+							heroResizeRaf = 0;
+							resizeCanvases();
+						});
+					});
+				}
+				ro.observe(heroBox);
+			} else {
+				window.addEventListener('resize', resizeCanvases, { passive: true });
+			}
+
+			if (observeTarget && window.IntersectionObserver) {
+				if (!obs) {
+					obs = new IntersectionObserver((entries) => {
+						entries.forEach((e) => {
+							const isAccordionCollapsed = audioContent?.hasAttribute('hidden') ?? false;
+							isAudioVisible = e.isIntersecting && !isAccordionCollapsed && !document.hidden;
+							if (isAudioVisible) {
+								if (!rafVisualizerId) {
+									renderActiveVisualizer();
+								}
+							} else {
+								stopHiddenRenderLoop();
+							}
+						});
+					}, { threshold: 0.05 });
+				}
+				obs.observe(observeTarget);
+			} else {
+				isAudioVisible = !(audioContent?.hasAttribute('hidden') ?? false) && !document.hidden;
+				if (isAudioVisible) renderActiveVisualizer();
+			}
+
+			themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+		}
+
+		function disconnectObservers() {
+			if (heroResizeRaf) {
+				cancelAnimationFrame(heroResizeRaf);
+				heroResizeRaf = 0;
+			}
+			ro?.disconnect();
+			obs?.disconnect();
+			themeObserver.disconnect();
+			window.removeEventListener('resize', resizeCanvases);
+		}
+
+		function syncThemeState(redrawIfIdle = false) {
+			const nextDark = document.documentElement.getAttribute('data-theme') === 'dark';
+			if (nextDark === isDarkTheme) return;
+			isDarkTheme = nextDark;
+			cachedSpecGrad = null;
+			if (specHistoryCtx && specHistoryCanvas) {
+				specHistoryCtx.fillStyle = isDarkTheme ? '#090a0d' : '#d9dee5';
+				specHistoryCtx.fillRect(0, 0, specHistoryCanvas.width, specHistoryCanvas.height);
+			}
+			if (redrawIfIdle && !rafVisualizerId && isAudioVisible && !(audioContent?.hasAttribute('hidden') ?? false)) {
+				renderActiveVisualizer(true);
+			}
+		}
+
+		// Redraw canvas instantly & cache theme state when theme swaps
 		const themeObserver = new MutationObserver((mutations) => {
 			for (const mutation of mutations) {
 				if (mutation.type === 'attributes' && mutation.attributeName === 'data-theme') {
-					if (!rafVisualizerId && !(audioContent?.hasAttribute('hidden') ?? false)) {
-						renderActiveVisualizer(true);
-					}
+					syncThemeState(true);
 					break;
 				}
 			}
 		});
-		themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+		attachObservers();
+
+		document.addEventListener('visibilitychange', () => {
+			if (document.hidden) {
+				suspendAudioSession();
+			} else if (!(audioContent?.hasAttribute('hidden') ?? false)) {
+				syncThemeState(false);
+				if (observeTarget) {
+					const rect = observeTarget.getBoundingClientRect();
+					isAudioVisible = rect.bottom > 0 && rect.top < window.innerHeight;
+				}
+				if (isAudioVisible && !rafVisualizerId) {
+					resizeCanvases();
+				}
+			}
+		});
 
 		audioCard.addEventListener('section-toggle', (e: Event) => {
 			const open = (e as CustomEvent<{ open?: boolean }>).detail?.open ?? !(audioContent?.hasAttribute('hidden') ?? false);
 			if (!open) {
-				stopHiddenRenderLoop();
+				suspendAudioSession();
 				return;
 			}
-			isAudioVisible = true;
+			isAudioVisible = !document.hidden;
 			requestAnimationFrame(resizeCanvases);
 		});
 
+		window.addEventListener('pagehide', () => {
+			closeAudioEngine();
+			disconnectObservers();
+		});
+
+		window.addEventListener('pageshow', (e) => {
+			if (e.persisted) {
+				syncThemeState(false);
+				attachObservers();
+				if (!(audioContent?.hasAttribute('hidden') ?? false)) {
+					requestAnimationFrame(resizeCanvases);
+				}
+			}
+		});
+
 		document.addEventListener('astro:before-swap', () => {
-			stopAllAudio();
-			stopMicrophone();
-			themeObserver.disconnect();
+			closeAudioEngine();
+			disconnectObservers();
 		}, { once: true });
 	}
 
@@ -2306,9 +2628,16 @@
 		flex-shrink: 0;
 	}
 
-	.header-hud-badge {
-		display: inline-flex;
-		align-items: center;
+	.audio-sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
 	}
 
 	.audio-test-card .card-summary-right {
@@ -2689,12 +3018,12 @@
 	.phase-meter-tag {
 		font-size: 0.68em;
 		font-weight: 700;
-		color: rgba(0, 0, 0, 0.45);
+		color: rgba(15, 23, 42, 0.72);
 		flex-shrink: 0;
 	}
 
 	:global(html[data-theme="dark"]) .phase-meter-tag {
-		color: rgba(255, 255, 255, 0.4);
+		color: rgba(255, 255, 255, 0.65);
 	}
 
 	.phase-meter-track {
@@ -2728,11 +3057,14 @@
 	}
 
 	.phase-meter-fill {
-		height: 100%;
-		width: 100%;
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: 50%;
+		width: 0%;
 		background: #22c55e;
-		border-radius: 3px;
-		transition: width 0.08s ease, background 0.15s ease;
+		border-radius: 2px;
+		transition: left 0.08s ease, width 0.08s ease, background 0.15s ease;
 	}
 
 	.phase-val {
@@ -2747,10 +3079,6 @@
 
 	:global(html[data-theme="dark"]) .phase-val {
 		color: #ffffff;
-	}
-
-	:global(html[data-theme="light"]) .phase-val {
-		color: #09090b;
 	}
 
 	/* CONTROLS COLUMN & PROGRESSIVE DISCLOSURE DRAWERS */
@@ -2812,19 +3140,6 @@
 		font-size: 0.82em;
 		font-weight: 700;
 		color: rgb(var(--black));
-	}
-
-	.group-badge {
-		font-size: 0.7em;
-		font-weight: 700;
-		padding: 0.2em 0.5em;
-		border-radius: 4px;
-		background: rgba(148, 163, 184, 0.15);
-		color: rgb(var(--gray-dark));
-	}
-
-	:global(html[data-theme="dark"]) .group-badge {
-		background: rgba(255, 255, 255, 0.08);
 	}
 
 	/* TONE BUTTONS (POLARITY) */
@@ -2930,11 +3245,11 @@
 
 	.tone-pill.warn {
 		background: rgba(220, 38, 38, 0.16) !important;
-		color: #dc2626 !important;
+		color: #b91c1c !important;
 	}
 	:global(html[data-theme="dark"]) .tone-pill.warn {
 		background: rgba(239, 68, 68, 0.2) !important;
-		color: #ef4444 !important;
+		color: #f87171 !important;
 	}
 
 	.tone-pill.pink {

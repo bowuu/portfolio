@@ -32,12 +32,15 @@ async function fetchTextWithTimeout(url: string, timeoutMs = 3000): Promise<stri
 }
 
 export function detectGPU(): string {
+	let canvas: HTMLCanvasElement | null = null;
+	let gl: WebGLRenderingContext | null = null;
 	try {
-		const canvas = document.createElement('canvas');
-		const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-		if (!gl || !(gl instanceof WebGLRenderingContext)) {
+		canvas = document.createElement('canvas');
+		const ctx = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+		if (!ctx || !(ctx instanceof WebGLRenderingContext)) {
 			return 'Hardware Accelerated (WebGL unavailable)';
 		}
+		gl = ctx;
 		const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
 		if (!debugInfo) {
 			return 'Hardware Accelerated GPU';
@@ -65,7 +68,24 @@ export function detectGPU(): string {
 		return cleaned || 'Hardware Accelerated GPU';
 	} catch {
 		return 'Generic Graphics Accelerator';
+	} finally {
+		try {
+			gl?.getExtension('WEBGL_lose_context')?.loseContext();
+		} catch {}
+		if (canvas) {
+			canvas.width = 0;
+			canvas.height = 0;
+		}
 	}
+}
+
+function formatArch(archHint?: string, bitness?: string, fallback = 'x86_64'): string {
+	const a = (archHint || '').toLowerCase();
+	if (a.includes('arm64') || a.includes('aarch64') || (a === 'arm' && bitness === '64')) return 'ARM64';
+	if (a === 'arm') return 'ARM';
+	if (a === 'x86' && bitness === '32') return 'x86';
+	if (a === 'x86' || a === 'x86_64' || a === 'amd64') return bitness === '32' ? 'x86' : 'x86_64';
+	return fallback;
 }
 
 function buildOSDisplay(osName: string, version: string, arch: string): string {
@@ -97,8 +117,8 @@ function detectOS(gpu: string): { display: string; tooltip: string } {
 		};
 	}
 
-	// Android Tablet in Desktop Site mode
-	if ((/Linux/i.test(ua) || /Linux/i.test(platform)) && (isMobileARM || (hasTouch && !/Macintosh|Windows/i.test(ua)))) {
+	// Android Tablet in Desktop Site mode (require mobile ARM GPU or explicit Android UA — never bare touch on Linux laptops)
+	if ((/Linux/i.test(ua) || /Linux/i.test(platform)) && (isMobileARM || /Android/i.test(ua))) {
 		return {
 			display: buildOSDisplay('Android', '', 'ARM64'),
 			tooltip: 'Form factor: Android Tablet',
@@ -216,6 +236,12 @@ export function initTelemetry(): void {
 
 	function formatCompactIpv6(addr: string): string {
 		if (addr.length <= 18) return addr;
+		if (addr.endsWith('::')) {
+			const head = addr.slice(0, -2).split(':').filter(Boolean);
+			if (head.length >= 2) {
+				return `${head[0]}:${head[1]}:…::`;
+			}
+		}
 		const parts = addr.split(':').filter(Boolean);
 		if (parts.length >= 4) {
 			return `${parts[0]}:${parts[1]}:…:${parts[parts.length - 1]}`;
@@ -231,12 +257,21 @@ export function initTelemetry(): void {
 				ipv6El.removeAttribute('title');
 				ipv6El.removeAttribute('role');
 				ipv6El.removeAttribute('tabindex');
+				ipv6El.removeAttribute('aria-expanded');
 				ipv6El.innerHTML = '<span class="ip-disabled">No IPv6 detected</span>';
+			} else if (currentIpv6 === 'unavailable') {
+				ipv6El.classList.remove('ip-toggleable', 'ip-expanded');
+				ipv6El.removeAttribute('title');
+				ipv6El.removeAttribute('role');
+				ipv6El.removeAttribute('tabindex');
+				ipv6El.removeAttribute('aria-expanded');
+				ipv6El.innerHTML = '<span class="ip-disabled">Unavailable</span>';
 			} else if (!currentIpv6) {
 				ipv6El.classList.remove('ip-toggleable', 'ip-expanded');
 				ipv6El.removeAttribute('title');
 				ipv6El.removeAttribute('role');
 				ipv6El.removeAttribute('tabindex');
+				ipv6El.removeAttribute('aria-expanded');
 				ipv6El.textContent = 'Detecting...';
 			} else {
 				const needsCompact = currentIpv6.length > 18;
@@ -249,22 +284,27 @@ export function initTelemetry(): void {
 						: `${currentIpv6} (Click to show full IPv6)`;
 					ipv6El.setAttribute('role', 'button');
 					ipv6El.setAttribute('tabindex', '0');
+					ipv6El.setAttribute('aria-expanded', String(isIpv6Expanded));
 				} else {
 					ipv6El.textContent = currentIpv6;
 					ipv6El.removeAttribute('title');
 					ipv6El.removeAttribute('role');
 					ipv6El.removeAttribute('tabindex');
+					ipv6El.removeAttribute('aria-expanded');
 				}
 			}
 		}
 		if (legacyIpEl) {
-			legacyIpEl.textContent = currentIpv4 || (currentIpv6 !== 'none' ? currentIpv6 : '') || 'Detected at edge';
+			legacyIpEl.textContent =
+				currentIpv4 ||
+				(currentIpv6 !== 'none' && currentIpv6 !== 'unavailable' ? currentIpv6 : '') ||
+				'Detected at edge';
 		}
 	}
 
 	if (ipv6El) {
 		const toggleIpv6 = () => {
-			if (!currentIpv6 || currentIpv6 === 'none' || currentIpv6.length <= 18) return;
+			if (!currentIpv6 || currentIpv6 === 'none' || currentIpv6 === 'unavailable' || currentIpv6.length <= 18) return;
 			isIpv6Expanded = !isIpv6Expanded;
 			renderIpDisplay();
 		};
@@ -318,27 +358,61 @@ export function initTelemetry(): void {
 	}
 
 	let leafletMap: any = null;
+	let leafletTileLayer: any = null;
 	let leafletLayerGroup: any = null;
 	let leafletPromise: Promise<any> | null = null;
+	let invalidateRafId: number | null = null;
+	let invalidateTimers: number[] = [];
+	let tileLoadedAny = false;
+	let tileErrorCount = 0;
+
+	function cancelInvalidateSize() {
+		if (invalidateRafId !== null) {
+			cancelAnimationFrame(invalidateRafId);
+			invalidateRafId = null;
+		}
+		for (const id of invalidateTimers) {
+			window.clearTimeout(id);
+		}
+		invalidateTimers = [];
+	}
+
+	function scheduleInvalidateSize() {
+		cancelInvalidateSize();
+		if (!leafletMap) return;
+		invalidateRafId = requestAnimationFrame(() => {
+			invalidateRafId = null;
+			leafletMap?.invalidateSize();
+		});
+		invalidateTimers.push(
+			window.setTimeout(() => leafletMap?.invalidateSize(), 120),
+			window.setTimeout(() => leafletMap?.invalidateSize(), 300)
+		);
+	}
 
 	function ensureLeaflet(): Promise<typeof import('leaflet')> {
 		if (!leafletPromise) {
 			leafletPromise = Promise.all([
 				import('leaflet'),
 				import('leaflet/dist/leaflet.css?inline'),
-			]).then(([L, cssMod]) => {
-				if (!document.getElementById('leaflet-css')) {
-					const style = document.createElement('style');
-					style.id = 'leaflet-css';
-					// Replace unused default-icon / layer-control relative image URLs cleanly
-					style.textContent = (cssMod.default || '').replace(
-						/url\((['"]?)images\/[^)]+\1\)/g,
-						'none'
-					);
-					document.head.appendChild(style);
-				}
-				return (L as any).default ?? L;
-			});
+			])
+				.then(([L, cssMod]) => {
+					if (!document.getElementById('leaflet-css')) {
+						const style = document.createElement('style');
+						style.id = 'leaflet-css';
+						// Replace unused default-icon / layer-control relative image URLs cleanly
+						style.textContent = (cssMod.default || '').replace(
+							/url\((['"]?)images\/[^)]+\1\)/g,
+							'none'
+						);
+						document.head.appendChild(style);
+					}
+					return (L as any).default ?? L;
+				})
+				.catch((err) => {
+					leafletPromise = null;
+					throw err;
+				});
 		}
 		return leafletPromise;
 	}
@@ -365,6 +439,8 @@ export function initTelemetry(): void {
 		const extLink = document.getElementById('map-external-link') as HTMLAnchorElement | null;
 		const closeBtn = document.getElementById('map-applet-close-btn') as HTMLElement | null;
 		if (!modal || !canvas) return;
+
+		prewarmMapDns();
 
 		if (!userOverrodeMapTheme) {
 			const isSiteDark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -414,11 +490,30 @@ export function initTelemetry(): void {
 			const L = await ensureLeaflet();
 			if (!leafletMap) {
 				leafletMap = L.map(canvas, { zoomControl: true, attributionControl: true });
-				L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+				leafletTileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 					maxZoom: 18,
 					attribution: '&copy; OpenStreetMap',
-				}).addTo(leafletMap);
+				});
+				leafletTileLayer.on('tileload', () => {
+					tileLoadedAny = true;
+					tileErrorCount = 0;
+					if (loader) loader.style.display = 'none';
+				});
+				leafletTileLayer.on('tileerror', () => {
+					tileErrorCount++;
+					if ((!tileLoadedAny && tileErrorCount >= 2) || tileErrorCount >= 4) {
+						if (loader) {
+							loader.style.display = 'flex';
+							if (spinnerEl) spinnerEl.style.display = 'none';
+							if (loaderMsgEl) loaderMsgEl.textContent = 'Map tiles could not load. Use "Open in OSM" below.';
+						}
+					}
+				});
+				leafletTileLayer.addTo(leafletMap);
 				leafletLayerGroup = L.layerGroup().addTo(leafletMap);
+			} else {
+				tileErrorCount = 0;
+				tileLoadedAny = false;
 			}
 			leafletLayerGroup.clearLayers();
 
@@ -458,8 +553,10 @@ export function initTelemetry(): void {
 				leafletMap.setView([lat, lon], 12);
 			}
 
-			setTimeout(() => leafletMap?.invalidateSize(), 60);
-			if (loader) loader.style.display = 'none';
+			scheduleInvalidateSize();
+			// Hide spinner once tiles load (or immediately if tiles are already cached in DOM)
+			const hasLoadedTile = canvas.querySelector('.leaflet-tile-loaded') !== null;
+			if (loader && hasLoadedTile) loader.style.display = 'none';
 		} catch {
 			if (loader) {
 				loader.style.display = 'flex';
@@ -483,10 +580,7 @@ export function initTelemetry(): void {
 			maxBtn.title = maximized ? 'Restore window size' : 'Maximize to Fullscreen';
 			maxBtn.setAttribute('aria-label', maxBtn.title);
 		}
-		if (leafletMap) {
-			requestAnimationFrame(() => leafletMap?.invalidateSize());
-			window.setTimeout(() => leafletMap?.invalidateSize(), 120);
-		}
+		scheduleInvalidateSize();
 	}
 
 	function toggleMapMaximize() {
@@ -507,6 +601,7 @@ export function initTelemetry(): void {
 	function closeMapApplet() {
 		const modal = document.getElementById('map-applet-modal');
 		if (!modal || modal.classList.contains('hidden')) return;
+		cancelInvalidateSize();
 		mapNativeFsActive = false;
 		if (document.fullscreenElement === modal) {
 			void exitAnyFullscreen();
@@ -536,16 +631,86 @@ export function initTelemetry(): void {
 	document.getElementById('map-applet-close-btn')?.addEventListener('click', closeMapApplet);
 	document.getElementById('map-applet-backdrop')?.addEventListener('click', closeMapApplet);
 
-	// --- 1. GPU & WebGPU Inspector ---
-	const gpuString = detectGPU();
+	// --- 1. GPU & WebGPU Inspector (deferred until heavy probes run) ---
+	let gpuString = '';
 	const isFirefox = /Firefox/i.test(navigator.userAgent);
-	const isFirefoxSpoofed = isFirefox && /GTX 980/i.test(gpuString);
+	let isFirefoxSpoofed = false;
+	const navDataInit = (navigator as any).userAgentData;
+	const hasTouchInit = (navigator.maxTouchPoints && navigator.maxTouchPoints > 1) || 'ontouchstart' in window;
+	const uaInit = navigator.userAgent;
 
-	if (gpuEl) {
-		gpuEl.textContent = gpuString;
-		gpuEl.title = isFirefoxSpoofed
-			? 'Unmasked GPU: NVIDIA GeForce GTX 980. Note: Firefox Resist Fingerprinting (RFP) masks modern discrete GPUs as a GTX 980 to protect user privacy.'
-			: 'Unmasked GPU renderer queried via WebGL WEBGL_debug_renderer_info extension.';
+	function applyOsHints(gpu: string) {
+		if (!osEl) return;
+		const osInfo = detectOS(gpu);
+		osEl.textContent = osInfo.display;
+		osEl.title = osInfo.tooltip;
+
+		const isMobileARM = /(Adreno|Mali|Immortalis|Xclipse|PowerVR)/i.test(gpu);
+		if (navDataInit && navDataInit.getHighEntropyValues) {
+			navDataInit
+				.getHighEntropyValues(['platform', 'platformVersion', 'architecture', 'bitness', 'model'])
+				.then((hints: any) => {
+					if (hints.platform === 'Windows') {
+						const major = parseInt(hints.platformVersion?.split('.')[0] || '0', 10);
+						const winVer = major >= 13 ? '11' : major >= 1 ? '10' : '';
+						const arch = formatArch(hints.architecture, hints.bitness, 'x86_64');
+						const isLaptop = /Laptop|Mobile/i.test(gpu);
+						osEl.textContent = buildOSDisplay('Windows', winVer, arch);
+						osEl.title = isLaptop
+							? 'Laptop chassis inferred from mobile GPU. Detected via User-Agent Client Hints.'
+							: 'Desktop PC architecture detected via User-Agent Client Hints.';
+					} else if (
+						hints.platform === 'Android' ||
+						/Android/i.test(uaInit) ||
+						(/Linux/i.test(hints.platform || '') && isMobileARM)
+					) {
+						let ver = hints.platformVersion ? hints.platformVersion.split('.')[0] : '';
+						if (!ver) {
+							const match = uaInit.match(/Android (\d+(\.\d+)?)/i);
+							if (match) ver = match[1];
+						}
+						const isTablet = (hasTouchInit && !/Mobile/i.test(uaInit)) || /Tablet/i.test(uaInit);
+						const model = hints.model || '';
+						const arch = formatArch(hints.architecture, hints.bitness, 'ARM64');
+						osEl.textContent = buildOSDisplay('Android', ver, arch);
+						osEl.title = model
+							? model.startsWith('SM-')
+								? `Samsung Device: ${model} (via User-Agent Client Hints)`
+								: `Device model: ${model} (via User-Agent Client Hints)`
+							: isTablet
+								? 'Form factor: Android Tablet'
+								: 'Form factor: Android Phone';
+					} else if (hints.platform === 'Linux') {
+						const isArmLinux = /arm|aarch64/i.test(hints.architecture || '');
+						const arch = formatArch(hints.architecture, hints.bitness, isArmLinux ? 'ARM64' : 'x86_64');
+						osEl.textContent = buildOSDisplay('GNU/Linux', '', arch);
+						osEl.title = `${arch} Linux workstation environment detected via User-Agent Client Hints.`;
+					} else if (hints.platform === 'macOS') {
+						const isAppleSilicon = /Apple/i.test(gpu) || /arm/i.test(hints.architecture || '');
+						const arch = formatArch(hints.architecture, hints.bitness, isAppleSilicon ? 'ARM64' : 'x86_64');
+						osEl.textContent = buildOSDisplay('macOS', '', arch);
+						osEl.title = isAppleSilicon
+							? 'Apple Silicon architecture detected via WebGL Metal GPU renderer.'
+							: 'Intel x86_64 Mac detected via User-Agent Client Hints.';
+					}
+				})
+				.catch(() => {});
+		}
+	}
+
+	function ensureGpuString(): string {
+		if (!gpuString) {
+			gpuString = detectGPU();
+			isFirefoxSpoofed = isFirefox && /GTX 980/i.test(gpuString);
+			if (gpuEl) {
+				gpuEl.textContent = gpuString;
+				gpuEl.title = isFirefoxSpoofed
+					? 'Unmasked GPU: NVIDIA GeForce GTX 980. Note: Firefox Resist Fingerprinting (RFP) masks modern discrete GPUs as a GTX 980 to protect user privacy.'
+					: 'Unmasked GPU renderer queried via WebGL WEBGL_debug_renderer_info extension.';
+			}
+			applyOsHints(gpuString);
+		}
+		return gpuString;
 	}
 
 	const webgpuModal = document.getElementById('webgpu-applet-modal');
@@ -570,6 +735,7 @@ export function initTelemetry(): void {
 		arch: string;
 		description: string;
 		backend: string;
+		isFallbackAdapter: boolean;
 		maxWorkgroupInvocations: number;
 		maxWorkgroupX: number;
 		maxWorkgroupY: number;
@@ -586,10 +752,28 @@ export function initTelemetry(): void {
 	}
 
 	let webgpuInfoCache: WebgpuInfoCache | null = null;
+	let webgpuProbing = false;
 
 	function renderWebgpuSpecs() {
+		const activeGpu = gpuString || 'Hardware Graphics';
+		if (webgpuProbing && !webgpuInfoCache) {
+			if (webgpuBadge) webgpuBadge.textContent = 'WebGPU ▪ Probing';
+			if (webgpuFooterVendor) webgpuFooterVendor.textContent = 'Querying WebGPU adapter...';
+			if (webgpuSpecsGrid) {
+				webgpuSpecsGrid.innerHTML = `
+					<div class="webgpu-tile" style="grid-column: 1 / -1; padding: 1.25rem;">
+						<div class="webgpu-tile-label">Probing WebGPU...</div>
+						<div style="font-size: 0.88em; line-height: 1.6; color: rgb(var(--gray-dark)); margin-top: 0.35rem;">
+							Requesting GPU adapter limits and supported shader features from <code>navigator.gpu</code>.
+						</div>
+					</div>
+				`;
+			}
+			return;
+		}
 		if (webgpuInfoCache) {
-			if (webgpuBadge) webgpuBadge.textContent = `${webgpuInfoCache.backend} ▪ WebGPU`;
+			const adapterMode = webgpuInfoCache.isFallbackAdapter ? 'Software Fallback' : 'Native WebGPU';
+			if (webgpuBadge) webgpuBadge.textContent = `${webgpuInfoCache.backend} ▪ ${webgpuInfoCache.isFallbackAdapter ? 'Fallback' : 'WebGPU'}`;
 			if (webgpuFooterVendor) {
 				webgpuFooterVendor.textContent = isFirefoxSpoofed
 					? `${webgpuInfoCache.description} (Firefox Anti-Fingerprint Profile)`
@@ -599,7 +783,7 @@ export function initTelemetry(): void {
 				webgpuSpecsGrid.innerHTML = `
 					<div class="webgpu-tile">
 						<div class="webgpu-tile-label">Backend Pipeline</div>
-						<div class="webgpu-tile-val">${escapeHtml(webgpuInfoCache.backend)} <span class="webgpu-tile-sub">(Native WebGPU)</span></div>
+						<div class="webgpu-tile-val">${escapeHtml(webgpuInfoCache.backend)} <span class="webgpu-tile-sub">(${adapterMode})</span></div>
 					</div>
 					<div class="webgpu-tile">
 						<div class="webgpu-tile-label">Compute Architecture</div>
@@ -627,14 +811,14 @@ export function initTelemetry(): void {
 					</div>
 					<div class="webgpu-tile">
 						<div class="webgpu-tile-label">Texture Compression</div>
-						<div class="webgpu-tile-val">${webgpuInfoCache.features.hasBC ? 'BC <span class="webgpu-tile-sub">(DirectX)</span>' : webgpuInfoCache.features.hasASTC ? 'ASTC' : webgpuInfoCache.features.hasETC2 ? 'ETC2' : 'Standard'}</div>
+						<div class="webgpu-tile-val">${webgpuInfoCache.features.hasBC ? 'BC <span class="webgpu-tile-sub">(Desktop)</span>' : webgpuInfoCache.features.hasASTC ? 'ASTC' : webgpuInfoCache.features.hasETC2 ? 'ETC2' : 'Standard'}</div>
 					</div>
 				`;
 			}
 		} else {
 			if (webgpuBadge) webgpuBadge.textContent = 'WebGPU ▪ Fallback Status';
 			if (webgpuFooterVendor) {
-				webgpuFooterVendor.textContent = `${gpuString} (WebGPU Disabled / Unsupported)`;
+				webgpuFooterVendor.textContent = `${activeGpu} (WebGPU Disabled / Unsupported)`;
 			}
 			if (webgpuSpecsGrid) {
 				webgpuSpecsGrid.innerHTML = `
@@ -648,7 +832,7 @@ export function initTelemetry(): void {
 						</div>
 						<div style="margin-top: 0.75rem; font-size: 0.84em; line-height: 1.55; color: rgb(var(--gray-dark));">
 							<div>▪ <strong>Supported Browsers:</strong> Chrome 113+, Edge 113+, Safari 18+ (macOS/iOS), and Firefox Nightly (via <code>dom.webgpu.enabled</code>).</div>
-							<div>▪ <strong>Active Renderer:</strong> ${escapeHtml(gpuString)}</div>
+							<div>▪ <strong>Active Renderer:</strong> ${escapeHtml(activeGpu)}</div>
 							<div>▪ <strong>Site Architecture:</strong> Gracefully falling back to 2D Canvas and WebGL pipelines with zero disruption.</div>
 						</div>
 					</div>
@@ -674,6 +858,7 @@ export function initTelemetry(): void {
 		openWebgpuBtn.title = 'Click to inspect WebGPU compute limits & hardware architecture';
 		openWebgpuBtn.addEventListener('click', (e) => {
 			e.stopPropagation();
+			ensureGpuString();
 			runHeavyTelemetryProbes();
 			openWebgpuInspector();
 		});
@@ -685,26 +870,38 @@ export function initTelemetry(): void {
 		itemGpu.title = 'Click to inspect WebGPU compute limits & hardware architecture';
 		itemGpu.addEventListener('click', (e) => {
 			if ((e.target as HTMLElement)?.closest('button')) return;
+			ensureGpuString();
 			runHeavyTelemetryProbes();
 			openWebgpuInspector();
 		});
 	}
 
 	async function probeWebGPU() {
+		const activeGpu = ensureGpuString();
 		const navGpu = (navigator as any).gpu;
 		if (!navGpu) return;
+		webgpuProbing = true;
+		if (webgpuModal && !webgpuModal.classList.contains('hidden')) {
+			renderWebgpuSpecs();
+		}
 		try {
 			const adapter = await navGpu.requestAdapter();
 			if (!adapter) return;
 
-			let info: any = adapter.info || {};
-			if (typeof adapter.requestAdapterInfo === 'function') {
+			const rawInfo = (adapter as any).info;
+			let info: Record<string, any> = {};
+			if (rawInfo && (rawInfo.vendor || rawInfo.architecture || rawInfo.device || rawInfo.description)) {
+				info = { ...rawInfo };
+			} else if (typeof adapter.requestAdapterInfo === 'function') {
 				try {
 					const req = await adapter.requestAdapterInfo();
-					if (req) info = req;
+					if (req) info = { ...(rawInfo || {}), ...req };
 				} catch {}
+			} else if (rawInfo) {
+				info = { ...rawInfo };
 			}
 
+			const isFallbackAdapter = Boolean((adapter as any).isFallbackAdapter || info.isFallbackAdapter);
 			const limits = adapter.limits;
 			const features = adapter.features;
 			const hasF16 = features.has('shader-f16');
@@ -718,14 +915,21 @@ export function initTelemetry(): void {
 				/Macintosh|Mac OS|iPhone|iPad|iPod/i.test(ua) ||
 				(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 			const isWin = /Windows/i.test(ua);
-			const backendName = isAppleOS ? 'Metal' : isWin ? 'Direct3D 12' : 'Vulkan';
-			const displayVendor = info.description || info.device || gpuString;
+			const backendName = isFallbackAdapter
+				? 'Software Adapter'
+				: isAppleOS
+					? 'Metal'
+					: isWin
+						? 'Direct3D 12'
+						: 'Vulkan';
+			const displayVendor = info.description || info.device || activeGpu;
 
 			webgpuInfoCache = {
-				vendor: info.vendor || gpuString.split(' ')[0] || 'Hardware Vendor',
-				arch: info.architecture || 'Compute ASIC',
+				vendor: info.vendor || activeGpu.split(' ')[0] || 'Hardware Vendor',
+				arch: info.architecture || (isFallbackAdapter ? 'CPU Software' : 'Compute ASIC'),
 				description: displayVendor,
 				backend: backendName,
+				isFallbackAdapter,
 				maxWorkgroupInvocations: limits.maxComputeWorkgroupInvocations || 1024,
 				maxWorkgroupX: limits.maxComputeWorkgroupSizeX || 1024,
 				maxWorkgroupY: limits.maxComputeWorkgroupSizeY || 1024,
@@ -740,82 +944,22 @@ export function initTelemetry(): void {
 			};
 
 			if (gpuEl) {
-				gpuEl.textContent = gpuString;
+				gpuEl.textContent = activeGpu;
 				gpuEl.title = isFirefoxSpoofed
-					? `Hardware GPU: ${gpuString} (Firefox Fingerprint Protection: modern GPUs are spoofed as a GTX 980). WebGPU backend: ${backendName}. Click to inspect compute limits.`
-					: `Hardware GPU: ${gpuString}. WebGPU backend: ${backendName}. Click to inspect compute limits.`;
+					? `Hardware GPU: ${activeGpu} (Firefox Fingerprint Protection: modern GPUs are spoofed as a GTX 980). WebGPU backend: ${backendName}. Click to inspect compute limits.`
+					: `Hardware GPU: ${activeGpu}. WebGPU backend: ${backendName}. Click to inspect compute limits.`;
 			}
-			// If user already opened WebGPU modal before adapter promise resolved, refresh live content
+		} catch {
+		} finally {
+			webgpuProbing = false;
 			if (webgpuModal && !webgpuModal.classList.contains('hidden')) {
 				renderWebgpuSpecs();
 			}
-		} catch {}
-	}
-
-	// --- 2. OS Detection ---
-	if (osEl) {
-		const initialOS = detectOS(gpuString);
-		osEl.textContent = initialOS.display;
-		osEl.title = initialOS.tooltip;
-
-		const navData = (navigator as any).userAgentData;
-		const isMobileARM = /(Adreno|Mali|Immortalis|Xclipse|PowerVR)/i.test(gpuString);
-		const hasTouch = (navigator.maxTouchPoints && navigator.maxTouchPoints > 1) || 'ontouchstart' in window;
-		const ua = navigator.userAgent;
-
-		if (navData && navData.getHighEntropyValues) {
-			navData
-				.getHighEntropyValues(['platform', 'platformVersion', 'architecture', 'bitness', 'model'])
-				.then((hints: any) => {
-					if (hints.platform === 'Windows') {
-						const major = parseInt(hints.platformVersion?.split('.')[0] || '0', 10);
-						const winVer = major >= 13 ? '11' : major >= 1 ? '10' : '';
-						const arch = hints.architecture === 'arm' || hints.architecture === 'arm64' ? 'ARM64' : 'x86_64';
-						const isLaptop = /Laptop|Mobile/i.test(gpuString);
-						osEl.textContent = buildOSDisplay('Windows', winVer, arch);
-						osEl.title = isLaptop
-							? 'Laptop chassis inferred from mobile GPU. Detected via User-Agent Client Hints.'
-							: 'Desktop PC architecture detected via User-Agent Client Hints.';
-					} else if (
-						hints.platform === 'Android' ||
-						/Android/i.test(ua) ||
-						(/Linux/i.test(hints.platform || '') && (isMobileARM || hasTouch))
-					) {
-						let ver = hints.platformVersion ? hints.platformVersion.split('.')[0] : '';
-						if (!ver) {
-							const match = ua.match(/Android (\d+(\.\d+)?)/i);
-							if (match) ver = match[1];
-						}
-						const isTablet = (hasTouch && !/Mobile/i.test(ua)) || /Tablet/i.test(ua);
-						const model = hints.model || '';
-						osEl.textContent = buildOSDisplay('Android', ver, 'ARM64');
-						osEl.title = model
-							? model.startsWith('SM-')
-								? `Samsung Device: ${model} (via User-Agent Client Hints)`
-								: `Device model: ${model} (via User-Agent Client Hints)`
-							: isTablet
-								? 'Form factor: Android Tablet'
-								: 'Form factor: Android Phone';
-					} else if (hints.platform === 'Linux') {
-						const isArmLinux = /arm|aarch64/i.test(hints.architecture || '');
-						const arch = isArmLinux
-							? 'ARM64'
-							: hints.architecture?.includes('64') || hints.bitness === '64'
-								? 'x86_64'
-								: hints.architecture || 'x86_64';
-						osEl.textContent = buildOSDisplay('GNU/Linux', '', arch);
-						osEl.title = `${isArmLinux ? 'ARM64' : 'x86_64'} Linux workstation environment detected via User-Agent Client Hints.`;
-					} else if (hints.platform === 'macOS') {
-						const isAppleSilicon = /Apple/i.test(gpuString) || hints.architecture === 'arm';
-						osEl.textContent = buildOSDisplay('macOS', '', isAppleSilicon ? 'ARM64' : 'x86_64');
-						osEl.title = isAppleSilicon
-							? 'Apple Silicon architecture detected via WebGL Metal GPU renderer.'
-							: 'Intel x86_64 Mac detected via User-Agent Client Hints.';
-					}
-				})
-				.catch(() => {});
 		}
 	}
+
+	// --- 2. OS Detection (lightweight UA pass initially; refined once GPU is lazily probed) ---
+	applyOsHints('');
 
 	// --- 3. CPU & 4. RAM ---
 	if (cpuEl) {
@@ -839,7 +983,8 @@ export function initTelemetry(): void {
 	let lastScreenWidth = window.screen.width;
 	let lastScreenHeight = window.screen.height;
 	let lastDPR = window.devicePixelRatio;
-	let retestRefresh: () => void = () => {};
+	let retestRefresh: (reset?: boolean) => void = () => {};
+	let startInitialRefreshProbe: () => void = () => {};
 
 	const updateDisplayMetrics = () => {
 		if (!displayEl) return;
@@ -862,7 +1007,9 @@ export function initTelemetry(): void {
 			lastScreenWidth = window.screen.width;
 			lastScreenHeight = window.screen.height;
 			lastDPR = window.devicePixelRatio;
-			retestRefresh();
+			if (isSectionOpen(debugSection) && document.visibilityState === 'visible') {
+				retestRefresh(true);
+			}
 		}
 	};
 
@@ -897,8 +1044,40 @@ export function initTelemetry(): void {
 		let peakHz = 0;
 		let isAdaptiveVRR = false;
 		let isProbing = false;
+		let refreshInitialized = false;
 		let settledBurstCount = 0;
 		const totalRateCounts: Record<number, number> = {};
+
+		function resetRefreshState() {
+			baselineHz = 0;
+			peakHz = 0;
+			isAdaptiveVRR = false;
+			settledBurstCount = 0;
+			for (const key of Object.keys(totalRateCounts)) {
+				delete totalRateCounts[Number(key)];
+			}
+			rollingInteractionDeltas.length = 0;
+		}
+
+		function matchNearestStandardRate(deltaMs: number): number | null {
+			const instHz = 1000 / deltaMs;
+			let bestRate: number | null = null;
+			let bestRelErr = Infinity;
+			for (let i = 0; i < STANDARD_RATES.length; i++) {
+				const std = STANDARD_RATES[i];
+				const nominal = 1000 / std;
+				const relErr = Math.abs(deltaMs - nominal) / nominal;
+				if (relErr > 0.05) continue;
+				const lowBound = i > 0 ? (STANDARD_RATES[i - 1] + std) / 2 : -Infinity;
+				const highBound = i < STANDARD_RATES.length - 1 ? (std + STANDARD_RATES[i + 1]) / 2 : Infinity;
+				if (instHz < lowBound || instHz > highBound) continue;
+				if (relErr < bestRelErr) {
+					bestRelErr = relErr;
+					bestRate = std;
+				}
+			}
+			return bestRate;
+		}
 
 		function updateDisplay() {
 			if (!refreshEl) return;
@@ -917,15 +1096,10 @@ export function initTelemetry(): void {
 			for (const std of STANDARD_RATES) bucketCounts[std] = 0;
 
 			for (const d of valid) {
-				const instHz = 1000 / d;
-				for (const std of STANDARD_RATES) {
-					const nominal = 1000 / std;
-					const tol = nominal * 0.12;
-					if (Math.abs(d - nominal) <= tol || Math.abs(instHz - std) <= 5) {
-						bucketCounts[std]++;
-						totalRateCounts[std] = (totalRateCounts[std] || 0) + 1;
-						break;
-					}
+				const matched = matchNearestStandardRate(d);
+				if (matched !== null) {
+					bucketCounts[matched]++;
+					totalRateCounts[matched] = (totalRateCounts[matched] || 0) + 1;
 				}
 			}
 
@@ -937,14 +1111,8 @@ export function initTelemetry(): void {
 			if (detectedRates.length === 0) {
 				const sorted = [...valid].sort((a, b) => a - b);
 				const median = sorted[Math.floor(sorted.length / 2)];
-				let measured = Math.round(1000 / median);
-				for (const std of STANDARD_RATES) {
-					if (Math.abs(measured - std) <= 4) {
-						measured = std;
-						break;
-					}
-				}
-				detectedRates.push(measured);
+				const snapped = matchNearestStandardRate(median);
+				detectedRates.push(snapped ?? Math.round(1000 / median));
 			}
 
 			const maxRate = Math.max(...detectedRates);
@@ -1119,16 +1287,41 @@ export function initTelemetry(): void {
 		window.addEventListener('touchstart', () => triggerInteractionBoost(false), { passive: true });
 		window.addEventListener('touchmove', () => triggerInteractionBoost(false), { passive: true });
 
-		retestRefresh = () => {
+		retestRefresh = (reset = false) => {
+			if (reset) resetRefreshState();
+			refreshInitialized = true;
 			measureRefreshBurst(45);
 			probeWorkerRefresh();
 			triggerInteractionBoost(true);
 		};
 
-		measureRefreshBurst(40);
-		probeWorkerRefresh();
+		let waitingForVisibleProbe = false;
+		startInitialRefreshProbe = () => {
+			if (refreshInitialized) return;
+			if (!isSectionOpen(debugSection)) return;
+			if (document.visibilityState !== 'visible') {
+				if (waitingForVisibleProbe) return;
+				waitingForVisibleProbe = true;
+				const onVisible = () => {
+					if (document.visibilityState === 'visible') {
+						waitingForVisibleProbe = false;
+						document.removeEventListener('visibilitychange', onVisible);
+						startInitialRefreshProbe();
+					}
+				};
+				document.addEventListener('visibilitychange', onVisible);
+				return;
+			}
+			refreshInitialized = true;
+			measureRefreshBurst(40);
+			probeWorkerRefresh();
+		};
 
-		document.addEventListener('fullscreenchange', () => retestRefresh());
+		document.addEventListener('fullscreenchange', () => {
+			if (isSectionOpen(debugSection) && isDebugIntersecting && document.visibilityState === 'visible') {
+				retestRefresh(true);
+			}
+		});
 
 		const refreshTip =
 			'Refresh rate measured via requestAnimationFrame VSYNC timing; gamut & HDR evaluated via CSS media queries. Note: Safari limits WebKit rAF to 60 Hz on ProMotion displays unless "Prefer Page Rendering Updates near 60fps" is disabled. Click to re-probe.';
@@ -1142,11 +1335,11 @@ export function initTelemetry(): void {
 			itemRefresh.setAttribute('role', 'button');
 			itemRefresh.setAttribute('tabindex', '0');
 			itemRefresh.title = refreshTip;
-			itemRefresh.addEventListener('click', () => retestRefresh());
+			itemRefresh.addEventListener('click', () => retestRefresh(true));
 			itemRefresh.addEventListener('keydown', (e) => {
 				if (e.key === 'Enter' || e.key === ' ') {
 					e.preventDefault();
-					retestRefresh();
+					retestRefresh(true);
 				}
 			});
 		}
@@ -1233,12 +1426,16 @@ export function initTelemetry(): void {
 				return;
 			}
 			const actx = new AudioCtx();
-			const baseLatMs = ((actx.baseLatency || 0.005) * 1000).toFixed(1);
-			const rateKhz = (actx.sampleRate / 1000).toFixed(0);
+			const hasBaseLat = typeof actx.baseLatency === 'number' && Number.isFinite(actx.baseLatency) && actx.baseLatency > 0;
+			const baseLatText = hasBaseLat ? `${(actx.baseLatency * 1000).toFixed(1)} ms buffer` : 'Buffer: N/A';
+			const rateKhzRaw = actx.sampleRate / 1000;
+			const rateKhz = Number.isInteger(rateKhzRaw) ? String(rateKhzRaw) : rateKhzRaw.toFixed(1).replace(/\.0$/, '');
 			const ch = actx.destination.maxChannelCount || 2;
 			const chLabel = ch === 1 ? '1ch Mono' : ch === 2 ? '2ch Stereo' : `${ch}ch Surround`;
-			audioEl.textContent = `${baseLatMs} ms buffer ▪ ${rateKhz} kHz ▪ ${chLabel}`;
-			audioEl.title = `Hardware DAC output: ${actx.sampleRate} Hz sample rate, ${chLabel} channel configuration, and ${baseLatMs} ms buffer latency via Web Audio API.`;
+			audioEl.textContent = `${baseLatText} ▪ ${rateKhz} kHz ▪ ${chLabel}`;
+			audioEl.title = hasBaseLat
+				? `Web Audio API output: ${actx.sampleRate} Hz sample rate, ${chLabel}, and ${(actx.baseLatency * 1000).toFixed(1)} ms Web Audio buffer latency (baseLatency).`
+				: `Web Audio API output: ${actx.sampleRate} Hz sample rate, ${chLabel}. Web Audio buffer latency (baseLatency) is not reported by this browser.`;
 			actx.close?.().catch(() => {});
 		} catch {
 			audioEl.textContent = 'Hardware Audio Output';
@@ -1290,6 +1487,7 @@ export function initTelemetry(): void {
 		const probeResults = await Promise.all(
 			candidates.map(async (c) => {
 				let isHw = false;
+				let isUnconfirmed = false;
 				let hasExplicitSwOnly = false;
 
 				if (navigator.mediaCapabilities?.decodingInfo) {
@@ -1309,7 +1507,7 @@ export function initTelemetry(): void {
 					}
 				}
 
-				if (typeof VideoDecoder !== 'undefined' && typeof VideoDecoder.isConfigSupported === 'function') {
+				if (!isHw && !hasExplicitSwOnly && typeof VideoDecoder !== 'undefined' && typeof VideoDecoder.isConfigSupported === 'function') {
 					for (const codec of c.wcCodecs) {
 						try {
 							const wcRes = await VideoDecoder.isConfigSupported({
@@ -1318,30 +1516,32 @@ export function initTelemetry(): void {
 								codedHeight: 1080,
 								hardwareAcceleration: 'prefer-hardware',
 							});
-							if (wcRes?.supported === false) {
-								continue;
-							}
-							if (wcRes?.supported === true && !hasExplicitSwOnly) {
-								if (!wcRes.config?.hardwareAcceleration || wcRes.config.hardwareAcceleration === 'prefer-hardware') {
-									isHw = true;
-									break;
-								}
+							if (wcRes?.supported === true) {
+								isUnconfirmed = true;
+								break;
 							}
 						} catch {}
 					}
 				}
 
-				return isHw && !hasExplicitSwOnly ? c.name : null;
+				return { name: c.name, isHw: isHw && !hasExplicitSwOnly, isUnconfirmed };
 			})
 		);
-		const supported = probeResults.filter((name): name is string => !!name);
+		const hwSupported = probeResults.filter((r) => r.isHw).map((r) => r.name);
+		const unconfirmedSupported = probeResults.filter((r) => !r.isHw && r.isUnconfirmed).map((r) => r.name);
 
-		if (supported.length > 0) {
-			codecsEl.textContent = supported.join(' ▪ ');
-			codecsEl.title = 'Probed via MediaCapabilities (powerEfficient: true) and WebCodecs hardware ASIC decoder profiles.';
+		if (hwSupported.length > 0 && unconfirmedSupported.length === 0) {
+			codecsEl.textContent = hwSupported.join(' ▪ ');
+			codecsEl.title = 'Hardware-accelerated video decoding confirmed via MediaCapabilities (powerEfficient: true).';
+		} else if (hwSupported.length > 0) {
+			codecsEl.textContent = `${hwSupported.join(' ▪ ')} ▪ ${unconfirmedSupported.join(' / ')} (HW unconfirmed)`;
+			codecsEl.title = 'Confirmed hardware decoding via MediaCapabilities (powerEfficient: true); other listed codecs reported supported by WebCodecs prefer-hardware without hardware confirmation.';
+		} else if (unconfirmedSupported.length > 0) {
+			codecsEl.textContent = `${unconfirmedSupported.join(' ▪ ')} — Supported (HW unconfirmed)`;
+			codecsEl.title = 'WebCodecs prefer-hardware reported support, but MediaCapabilities did not confirm power-efficient hardware decoding.';
 		} else {
 			codecsEl.textContent = 'Software / CPU Decoding';
-			codecsEl.title = 'No hardware ASIC decoders detected; media decoded via software/CPU.';
+			codecsEl.title = 'No hardware video decoders confirmed; media decoded via software/CPU.';
 		}
 	}
 
@@ -1386,6 +1586,7 @@ export function initTelemetry(): void {
 		const encResults = await Promise.all(
 			encCandidates.map(async (c) => {
 				let isHw = false;
+				let isUnconfirmed = false;
 				let hasMcSwOnly = false;
 				if (navigator.mediaCapabilities?.encodingInfo) {
 					for (const cfg of c.mcConfigs) {
@@ -1415,25 +1616,32 @@ export function initTelemetry(): void {
 								framerate: 60,
 								hardwareAcceleration: 'prefer-hardware',
 							});
-							if (res?.supported === true && (!res.config?.hardwareAcceleration || res.config.hardwareAcceleration === 'prefer-hardware')) {
-								isHw = true;
+							if (res?.supported === true) {
+								isUnconfirmed = true;
 								break;
 							}
 						} catch {}
 					}
 				}
 
-				return isHw ? c.name : null;
+				return { name: c.name, isHw, isUnconfirmed };
 			})
 		);
-		const supported = encResults.filter((name): name is string => !!name);
+		const hwSupported = encResults.filter((r) => r.isHw).map((r) => r.name);
+		const unconfirmedSupported = encResults.filter((r) => !r.isHw && r.isUnconfirmed).map((r) => r.name);
 
-		if (supported.length > 0) {
-			encoderEl.textContent = supported.join(' ▪ ');
-			encoderEl.title = 'Probed via MediaCapabilities (powerEfficient: true) and WebCodecs hardware ASIC encoder profiles.';
+		if (hwSupported.length > 0 && unconfirmedSupported.length === 0) {
+			encoderEl.textContent = hwSupported.join(' ▪ ');
+			encoderEl.title = 'Hardware-accelerated video encoding confirmed via MediaCapabilities (powerEfficient: true).';
+		} else if (hwSupported.length > 0) {
+			encoderEl.textContent = `${hwSupported.join(' ▪ ')} ▪ ${unconfirmedSupported.join(' / ')} (HW unconfirmed)`;
+			encoderEl.title = 'Confirmed hardware encoding via MediaCapabilities (powerEfficient: true); other listed codecs reported supported by WebCodecs prefer-hardware without hardware confirmation.';
+		} else if (unconfirmedSupported.length > 0) {
+			encoderEl.textContent = `${unconfirmedSupported.join(' ▪ ')} — Supported (HW unconfirmed)`;
+			encoderEl.title = 'WebCodecs prefer-hardware reported support, but MediaCapabilities did not confirm power-efficient hardware encoding.';
 		} else {
 			encoderEl.textContent = 'Software / CPU Encoding';
-			encoderEl.title = 'No hardware ASIC encoders detected; media encoded via software/CPU.';
+			encoderEl.title = 'No hardware video encoders confirmed; media encoded via software/CPU.';
 		}
 	}
 
@@ -1449,12 +1657,12 @@ export function initTelemetry(): void {
 			{
 				id: 'com.widevine.alpha',
 				name: 'Widevine',
-				config: [{ initDataTypes: ['cenc'], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }] }],
+				config: [{ initDataTypes: ['cenc'], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"', robustness: 'SW_SECURE_CRYPTO' }] }],
 				hwConfig: [{ initDataTypes: ['cenc'], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"', robustness: 'HW_SECURE_ALL' }] }],
 			},
 			{
 				id: 'com.microsoft.playready.recommendation',
-				name: 'PlayReady (Hardware)',
+				name: 'PlayReady',
 				config: [{ initDataTypes: ['cenc'], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }] }],
 			},
 			{
@@ -1476,16 +1684,21 @@ export function initTelemetry(): void {
 
 		const rawDrmResults = await Promise.all(
 			drmCandidates.map(async (item) => {
-				try {
-					await navigator.requestMediaKeySystemAccess(item.id, item.config as any);
-					if (item.id === 'com.widevine.alpha' && item.hwConfig) {
+				if (item.id === 'com.widevine.alpha' && item.hwConfig) {
+					try {
+						await navigator.requestMediaKeySystemAccess(item.id, item.hwConfig as any);
+						return 'Widevine L1 (Hardware)';
+					} catch {
 						try {
-							await navigator.requestMediaKeySystemAccess(item.id, item.hwConfig as any);
-							return 'Widevine L1 (Hardware TrustZone)';
-						} catch {
+							await navigator.requestMediaKeySystemAccess(item.id, item.config as any);
 							return 'Widevine L3 (Software CDM)';
+						} catch {
+							return null;
 						}
 					}
+				}
+				try {
+					await navigator.requestMediaKeySystemAccess(item.id, item.config as any);
 					return item.name;
 				} catch {
 					return null;
@@ -1533,7 +1746,32 @@ export function initTelemetry(): void {
 	}
 
 	// --- 13. Cloudflare Edge & Dual-Stack IP ---
-	async function probeVisitorInfo() {
+	async function probeVisitorInfo(): Promise<boolean> {
+		const itemLocation = document.getElementById('item-location');
+		const openEdgeMapBtn = document.getElementById('open-edge-map-btn') as HTMLButtonElement | null;
+		const itemEdge = document.getElementById('item-edge');
+		const resetMapControls = () => {
+			if (openMapBtn) {
+				openMapBtn.disabled = true;
+				openMapBtn.classList.remove('interactive');
+				openMapBtn.onclick = null;
+				openMapBtn.title = 'Location detected via edge headers';
+			}
+			if (itemLocation) {
+				itemLocation.classList.remove('telemetry-item-clickable');
+				itemLocation.onclick = null;
+			}
+			if (openEdgeMapBtn) {
+				openEdgeMapBtn.disabled = true;
+				openEdgeMapBtn.classList.remove('interactive');
+				openEdgeMapBtn.onclick = null;
+			}
+			if (itemEdge) {
+				itemEdge.classList.remove('telemetry-item-clickable');
+				itemEdge.onclick = null;
+			}
+		};
+
 		try {
 			const data = await getVisitorInfoCached();
 			if (!data) throw new Error('Edge endpoint responded with non-200');
@@ -1586,9 +1824,9 @@ export function initTelemetry(): void {
 
 			const lat = parseFloat(String(data.latitude ?? ''));
 			const lon = parseFloat(String(data.longitude ?? ''));
-			const itemLocation = document.getElementById('item-location');
+			const hasValidCoords = Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0);
 
-			if (!Number.isNaN(lat) && !Number.isNaN(lon) && (lat !== 0 || lon !== 0)) {
+			if (hasValidCoords) {
 				prewarmMapDns();
 				if (openMapBtn) {
 					openMapBtn.disabled = false;
@@ -1608,15 +1846,7 @@ export function initTelemetry(): void {
 					};
 				}
 			} else {
-				if (openMapBtn) {
-					openMapBtn.disabled = true;
-					openMapBtn.classList.remove('interactive');
-					openMapBtn.title = 'Location detected via edge headers';
-				}
-				if (itemLocation) {
-					itemLocation.classList.remove('telemetry-item-clickable');
-					itemLocation.onclick = null;
-				}
+				resetMapControls();
 			}
 
 			if (edgeEl) {
@@ -1626,10 +1856,9 @@ export function initTelemetry(): void {
 				edgeEl.textContent = edgeLabel;
 				edgeEl.title = 'Nearest Cloudflare Anycast point of presence (PoP) terminating the TLS connection (IATA airport code).';
 
-				const openEdgeMapBtn = document.getElementById('open-edge-map-btn') as HTMLButtonElement | null;
-				const itemEdge = document.getElementById('item-edge');
 				const edgeCoords = coloCode ? COLO_COORDS[coloCode] : undefined;
-				if (openEdgeMapBtn && edgeCoords && !isNaN(lat) && !isNaN(lon)) {
+				if (openEdgeMapBtn && edgeCoords && hasValidCoords) {
+					prewarmMapDns();
 					const openEdgeHandler = (e: Event) => {
 						e.stopPropagation();
 						openMapApplet({
@@ -1649,6 +1878,16 @@ export function initTelemetry(): void {
 						itemEdge.title = `View ${edgeLabel} route on interactive OpenStreetMap`;
 						itemEdge.onclick = openEdgeHandler;
 					}
+				} else {
+					if (openEdgeMapBtn) {
+						openEdgeMapBtn.disabled = true;
+						openEdgeMapBtn.classList.remove('interactive');
+						openEdgeMapBtn.onclick = null;
+					}
+					if (itemEdge) {
+						itemEdge.classList.remove('telemetry-item-clickable');
+						itemEdge.onclick = null;
+					}
 				}
 			}
 
@@ -1665,27 +1904,49 @@ export function initTelemetry(): void {
 					new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
 				]);
 			}
+			return true;
 		} catch {
 			currentIpv4 = 'Unavailable';
-			currentIpv6 = 'none';
+			currentIpv6 = 'unavailable';
 			renderIpDisplay();
+			resetMapControls();
 			if (locEl) locEl.textContent = 'Unavailable';
 			if (edgeEl) edgeEl.textContent = 'Edge unreachable';
 			if (ispEl) ispEl.textContent = 'Unavailable';
+			return false;
 		}
 	}
 
 	let heavyProbesPromise: Promise<void> | null = null;
+	let staticProbesDone = false;
+	let visitorProbeOk = false;
 	function runHeavyTelemetryProbes(): Promise<void> {
+		startInitialRefreshProbe();
 		if (!heavyProbesPromise) {
-			heavyProbesPromise = Promise.allSettled([
-				probeWebGPU(),
-				Promise.resolve(probeDAC()),
-				probeCodecs(),
-				probeEncoder(),
-				probeDRM(),
-				probeVisitorInfo(),
-			]).then(() => undefined);
+			const tasks: Promise<unknown>[] = [];
+			if (!staticProbesDone) {
+				staticProbesDone = true;
+				ensureGpuString();
+				tasks.push(
+					probeWebGPU(),
+					Promise.resolve(probeDAC()),
+					probeCodecs(),
+					probeEncoder(),
+					probeDRM()
+				);
+			}
+			if (!visitorProbeOk) {
+				tasks.push(
+					probeVisitorInfo().then((ok) => {
+						visitorProbeOk = ok;
+					})
+				);
+			}
+			heavyProbesPromise = Promise.allSettled(tasks).then(() => {
+				if (!visitorProbeOk) {
+					heavyProbesPromise = null;
+				}
+			});
 		}
 		return heavyProbesPromise;
 	}

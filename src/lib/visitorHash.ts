@@ -1,9 +1,16 @@
 // Shared pure helpers for privacy-preserving visitor counter hashing & bot filtering
 
 export const BOT_UA_REGEX =
-	/bot|spider|crawl|slurp|curl|wget|python|httpclient|postman|go-http|facebookexternalhit|bytespider|gptbot|claudebot|headless|lighthouse|inspect/i;
+	/\b(?:bot|spider|crawl|slurp|curl|wget|python|httpclient|postman|go-http|facebookexternalhit|bytespider|gptbot|claudebot|headless|lighthouse|inspect|playwright|puppeteer|undici|axios|deno|bun)\b|gptbot|claudebot|bytespider|facebookexternalhit/i;
 
-export function isLikelyBot(request: Request, cf: any): boolean {
+export interface CloudflareBotInfo {
+	botManagement?: {
+		verifiedBot?: boolean;
+		score?: number;
+	};
+}
+
+export function isLikelyBot(request: Request, cf?: CloudflareBotInfo): boolean {
 	const userAgent = request.headers.get('user-agent') || '';
 	if (!userAgent || BOT_UA_REGEX.test(userAgent)) {
 		return true;
@@ -19,7 +26,7 @@ export function isLikelyBot(request: Request, cf: any): boolean {
 
 /**
  * Normalizes a client IP in volatile memory before hashing:
- * - IPv4 addresses are kept as-is (including ::ffff: mapped forms).
+ * - IPv4 addresses are kept as-is (including all ::ffff: mapped forms, dotted or hex).
  * - IPv6 addresses are truncated to their /64 network prefix.
  */
 export function normalizeIpForHash(rawIp: string): string {
@@ -35,31 +42,52 @@ export function normalizeIpForHash(rawIp: string): string {
 			.slice(lastColon + 1)
 			.split('.')
 			.map((n) => Number(n));
-		if (ipv4Parts.length === 4 && ipv4Parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
-			if (working.startsWith('::ffff:')) {
-				return ipv4Parts.join('.');
-			}
-			const hi = ((ipv4Parts[0] << 8) | ipv4Parts[1]).toString(16);
-			const lo = ((ipv4Parts[2] << 8) | ipv4Parts[3]).toString(16);
-			working = `${working.slice(0, lastColon)}:${hi}:${lo}`;
+		if (ipv4Parts.length !== 4 || !ipv4Parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
+			return ip;
 		}
+		const hi = ((ipv4Parts[0] << 8) | ipv4Parts[1]).toString(16);
+		const lo = ((ipv4Parts[2] << 8) | ipv4Parts[3]).toString(16);
+		working = `${working.slice(0, lastColon)}:${hi}:${lo}`;
 	}
 
 	const parts = working.split('::');
 	if (parts.length > 2) return ip;
 
-	const left = parts[0] ? parts[0].split(':').filter(Boolean) : [];
-	const right = parts.length === 2 && parts[1] ? parts[1].split(':').filter(Boolean) : [];
+	const left = parts[0] ? parts[0].split(':') : [];
+	const right = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
+	if (left.some((g) => !/^[0-9a-f]{1,4}$/.test(g)) || right.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) {
+		return ip;
+	}
+
 	const missing = 8 - (left.length + right.length);
-	if (missing < 0) return ip;
+	// RFC 4291: '::' must compress at least one 16-bit group (missing >= 1)
+	if (parts.length === 2 ? missing < 1 : missing !== 0) {
+		return ip;
+	}
 
-	const expanded = [
-		...left,
-		...Array(parts.length === 2 ? missing : 0).fill('0'),
-		...right,
-	].map((h) => h.padStart(4, '0'));
+	const expandedNums = [
+		...left.map((h) => parseInt(h, 16)),
+		...(parts.length === 2 ? new Array<number>(missing).fill(0) : []),
+		...right.map((h) => parseInt(h, 16)),
+	];
 
-	if (expanded.length !== 8) return ip;
+	if (expandedNums.length !== 8) return ip;
+
+	// Collapse all IPv4-mapped IPv6 representations (::ffff:a.b.c.d, ::ffff:AABB:CCDD, 0:0:0:0:0:ffff:...)
+	if (
+		expandedNums[0] === 0 &&
+		expandedNums[1] === 0 &&
+		expandedNums[2] === 0 &&
+		expandedNums[3] === 0 &&
+		expandedNums[4] === 0 &&
+		expandedNums[5] === 0xffff
+	) {
+		const hi = expandedNums[6];
+		const lo = expandedNums[7];
+		return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+	}
+
+	const expanded = expandedNums.map((n) => n.toString(16).padStart(4, '0'));
 	return `${expanded.slice(0, 4).join(':')}::/64`;
 }
 

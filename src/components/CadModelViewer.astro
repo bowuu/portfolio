@@ -11,6 +11,24 @@ const groupedModels = manifest.reduce<Array<{ category: string; items: typeof ma
 	return acc;
 }, []);
 const defaultModel = manifest[0];
+const defaultDims = defaultModel.dimensions.split('x').map((s) => parseFloat(s.trim()) || 0);
+const defaultHeightMm = Math.max(1, defaultDims[1] || 28);
+const defaultTotalLayers = Math.max(1, Math.round(defaultHeightMm / 0.2));
+const defaultMeshVol = defaultModel.meshVolCm3 ?? 0;
+const defaultVolText =
+	defaultMeshVol <= 0.01
+		? '— cm³'
+		: defaultMeshVol < 1
+			? `${defaultMeshVol.toFixed(2)} cm³`
+			: defaultMeshVol < 100
+				? `${defaultMeshVol.toFixed(1)} cm³`
+				: `${Math.round(defaultMeshVol)} cm³`;
+const defaultPlasticVol = defaultModel.plasticVolCm3 ?? 0;
+const defaultFilamentG = defaultPlasticVol > 0 ? Math.max(1, Math.round(defaultPlasticVol * 1.27)) : 0;
+const defaultTotalMins = defaultPlasticVol > 0 ? Math.max(5, Math.round(defaultPlasticVol * 2.2)) : 0;
+const defaultEstHours = Math.floor(defaultTotalMins / 60);
+const defaultEstMins = defaultTotalMins % 60;
+const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${defaultEstMins}m`;
 ---
 
 <div class="cad-viewer-container" id="cad-viewer" data-manifest={JSON.stringify(manifest)}>
@@ -78,31 +96,31 @@ const defaultModel = manifest[0];
 
 	<!-- 3D WEBGL CANVAS -->
 	<div class="canvas-wrapper" id="canvas-container">
-		<canvas id="cad-canvas" tabindex="0" aria-label="Interactive 3D CAD model viewer. Drag to orbit or use arrow keys to rotate and R to reset view."></canvas>
+		<canvas id="cad-canvas" tabindex="0" aria-label="Interactive 3D CAD model viewer. Drag to orbit, use Left and Right arrow keys to rotate, and R to reset view."></canvas>
 		<div class="cad-viewport-overlay" role="group" aria-label="Viewport Controls">
 			<button id="cad-reset-cam-btn" class="cad-mini-btn" type="button" title="Reset Viewpoint (R)">Reset</button>
 			<button id="cad-grid-btn" class="cad-mini-btn active" type="button" aria-pressed="true" title="Toggle XY Build Plate Grid">Grid</button>
 			<button id="cad-wireframe-btn" class="cad-mini-btn" type="button" aria-pressed="false" title="Toggle Wireframe Overlay">Wireframe</button>
 		</div>
-		<div id="cad-centrifuge-hud" class="cad-centrifuge-hud hidden">
-			<span class="hud-pulse-dot"></span>
+		<div id="cad-centrifuge-hud" class="cad-centrifuge-hud hidden" role="status" aria-live="polite">
+			<span class="hud-pulse-dot" aria-hidden="true"></span>
 			<span>CENTRIFUGE STRESS TEST: <strong id="hud-rpm-val">0 RPM</strong> ▪ PEAK LOAD: <strong id="hud-g-val">0G</strong> ▪ DYNAMIC IMBALANCE: <span id="hud-vib-val">0.0G</span></span>
 		</div>
 		<div id="cad-slicer-hud" class="cad-slicer-hud hidden">
 			<div class="slicer-hud-info">
-				<span class="slicer-pulse-dot"></span>
+				<span class="slicer-pulse-dot" aria-hidden="true"></span>
 				<span class="slicer-hud-title">FDM TOOLPATH SLICER:</span>
-				<strong id="slicer-hud-layer">Layer 140 / 140</strong>
-				<span class="slicer-hud-sub" id="slicer-hud-mm">(28.0 mm)</span>
-				<span class="slicer-hud-sep">▪</span>
-				<span id="slicer-hud-filament">PETG: ~50g</span>
-				<span class="slicer-hud-sep">▪</span>
-				<span id="slicer-hud-time">Est: 1h 42m</span>
+				<strong id="slicer-hud-layer">Layer {defaultTotalLayers} / {defaultTotalLayers}</strong>
+				<span class="slicer-hud-sub" id="slicer-hud-mm">({defaultHeightMm.toFixed(1)} mm)</span>
+				<span class="slicer-hud-sep" aria-hidden="true">▪</span>
+				<span id="slicer-hud-filament">PETG: ~{defaultFilamentG}g</span>
+				<span class="slicer-hud-sep" aria-hidden="true">▪</span>
+				<span id="slicer-hud-time">Est: {defaultTimeText}</span>
 			</div>
 			<div class="slicer-slider-bar">
 				<span class="slicer-bound">0mm</span>
 				<input type="range" id="cad-slicer-slider" min="0" max="100" value="100" class="slicer-range-input" aria-label="Slicer Layer Height">
-				<span class="slicer-bound" id="slicer-bound-max">76mm</span>
+				<span class="slicer-bound" id="slicer-bound-max">{Math.round(defaultHeightMm)}mm</span>
 			</div>
 		</div>
 		<div id="cad-loading-overlay" class="cad-loading hidden" role="status" aria-live="polite">
@@ -134,8 +152,8 @@ const defaultModel = manifest[0];
 			<button type="button" class="color-dot" data-color="#1e293b" title="Matte Black PETG" aria-label="Matte Black PETG" aria-pressed="false" style="background: #1e293b;"></button>
 		</div>
 		<div class="cad-specs" id="cad-specs">
-			<span class="spec-tag" id="spec-dim">241 x 28 x 76 mm</span>
-			<span class="spec-tag" id="spec-vol" title="Actual solid mesh volume">— cm³</span>
+			<span class="spec-tag" id="spec-dim">{defaultModel.dimensions}</span>
+			<span class="spec-tag" id="spec-vol" title="Actual solid mesh volume">{defaultVolText}</span>
 		</div>
 	</div>
 </div>
@@ -177,10 +195,14 @@ const defaultModel = manifest[0];
 		bbox: { width: number; height: number; depth: number };
 		triangles: number;
 		vertices: number;
-		positions: number[];
-		normals: number[];
-		indices: number[];
+		meshVolCm3?: number;
+		plasticVolCm3?: number;
+		positions: Float32Array | number[];
+		normals: Float32Array | number[];
+		indices: Uint16Array | Uint32Array | number[];
 	}
+
+	const MAX_UPLOADED_MODELS = 5;
 
 	function initCadViewer() {
 		const viewerContainer = document.getElementById('cad-viewer');
@@ -192,6 +214,7 @@ const defaultModel = manifest[0];
 
 		// Preserve session-uploaded meshes across WebGL context loss/restore without holding disposed BufferGeometries
 		const uploadedPayloads: Record<string, { data: MeshPayload; zUp: boolean }> = {};
+		const uploadedIds: string[] = [];
 		const preinitManifest: Record<string, ModelMeta> = {};
 		const rawPreinitManifest = viewerContainer.getAttribute('data-manifest');
 		if (rawPreinitManifest) {
@@ -261,10 +284,24 @@ const defaultModel = manifest[0];
 			toggleSlicerExternal?.(layerPct);
 		};
 
+		const loadingDismissEl = document.getElementById('cad-loading-dismiss');
+		loadingDismissEl?.addEventListener('click', () => {
+			const loadingOverlay = document.getElementById('cad-loading-overlay');
+			loadingOverlay?.classList.add('hidden');
+			loadingDismissEl.classList.add('hidden');
+			const loadingSpinner = document.getElementById('cad-loading-spinner');
+			if (loadingSpinner) loadingSpinner.style.display = '';
+		});
+
 		async function startCadScene() {
 			if (isViewerInitialized || isSceneStarting) return;
 			isSceneStarting = true;
 			const loadingOverlay = document.getElementById('cad-loading-overlay');
+			const loadingSpinner = document.getElementById('cad-loading-spinner');
+			const loadingText = document.getElementById('cad-loading-text');
+			loadingDismissEl?.classList.add('hidden');
+			if (loadingSpinner) loadingSpinner.style.display = '';
+			if (loadingText) loadingText.textContent = 'Loading 3D CAD Mesh...';
 			if (loadingOverlay) loadingOverlay.classList.remove('hidden');
 
 			let THREE: typeof import('../lib/threeCad');
@@ -278,7 +315,10 @@ const defaultModel = manifest[0];
 				OrbitControls = orbitMod.OrbitControls;
 			} catch (err) {
 				isSceneStarting = false;
-				if (loadingOverlay) loadingOverlay.classList.add('hidden');
+				if (loadingSpinner) loadingSpinner.style.display = 'none';
+				if (loadingText) loadingText.textContent = 'Unable to initialize 3D viewer. Please refresh or try again.';
+				loadingDismissEl?.classList.remove('hidden');
+				if (loadingOverlay) loadingOverlay.classList.remove('hidden');
 				console.error('Failed to load Three.js:', err);
 				return;
 			}
@@ -435,8 +475,11 @@ const defaultModel = manifest[0];
 			scene.add(toolpathGroup);
 			toolpathGroup.visible = false;
 
-			// Model Group
+			// Model Group (YXZ keeps world-Y centrifuge spin cleanly decoupled from local Z-up tilt)
 			const modelGroup = new THREE.Group();
+			modelGroup.rotation.order = 'YXZ';
+			const orientGroup = new THREE.Group();
+			modelGroup.add(orientGroup);
 			scene.add(modelGroup);
 
 			// Material (Default to vibrant Orange for high contrast)
@@ -471,7 +514,9 @@ const defaultModel = manifest[0];
 				if (indices instanceof Uint16Array || indices instanceof Uint32Array) {
 					geometry.setIndex(new THREE.BufferAttribute(indices, 1));
 				} else {
-					geometry.setIndex(Array.from(indices));
+					const vertCount = posArr.length / 3;
+					const idxArr = vertCount <= 65535 ? new Uint16Array(indices) : new Uint32Array(indices);
+					geometry.setIndex(new THREE.BufferAttribute(idxArr, 1));
 				}
 				geometry.computeBoundingBox();
 				return geometry;
@@ -499,9 +544,10 @@ const defaultModel = manifest[0];
 			const colorDots = document.querySelectorAll('.color-dot');
 
 			let centrifugeActive = false;
-			let centrifugeSpeed = 0;
+			let centrifugeSpeed = 0; // rad/s
 			let currentRpm = 0;
-			const TARGET_CENTRIFUGE_SPEED = 1.35;
+			let lastFrameTime = 0;
+			const TARGET_CENTRIFUGE_SPEED = 1.35 * 60; // rad/s (~81 rad/s)
 			const TARGET_RPM = 10000;
 			let activeModelRadiusM = 0.1205;
 			let activeModelMinY = -18;
@@ -537,7 +583,7 @@ const defaultModel = manifest[0];
 				const currentMm = (activeModelHeightMm * pct).toFixed(1);
 
 				// PETG mass (~1.27 g/cm³) from actual mesh shell (6 walls) + 20% crosshatch infill volume
-				const estFilamentG = Math.max(1, Math.round(activePlasticVolumeCm3 * 1.27 * pct));
+				const estFilamentG = pct === 0 ? 0 : Math.max(1, Math.round(activePlasticVolumeCm3 * 1.27 * pct));
 				const estTotalMins = Math.max(5, Math.round(activePlasticVolumeCm3 * 2.2));
 				const elapsedMins = Math.round(estTotalMins * pct);
 				const estHours = Math.floor(elapsedMins / 60);
@@ -676,9 +722,14 @@ const defaultModel = manifest[0];
 			});
 			resizeObserver.observe(container!);
 
+			let sectionToggleRaf = 0;
 			const projectsSection = document.getElementById('projects');
 			projectsSection?.addEventListener('section-toggle', () => {
-				requestAnimationFrame(resize);
+				if (sectionToggleRaf) cancelAnimationFrame(sectionToggleRaf);
+				sectionToggleRaf = requestAnimationFrame(() => {
+					sectionToggleRaf = 0;
+					resize();
+				});
 			}, { signal });
 
 			function formatVolumeCm3(volCm3: number): string {
@@ -695,7 +746,9 @@ const defaultModel = manifest[0];
 				h: number,
 				d: number
 			) {
-				modelGroup.rotation.x = zUp ? -Math.PI / 2 : 0;
+				orientGroup.rotation.x = zUp ? -Math.PI / 2 : 0;
+				const horizMax = zUp ? Math.max(w, h) : Math.max(w, d);
+				activeModelRadiusM = horizMax > 0 ? horizMax / 2 / 1000 : 0.05;
 				if (!geometry.boundingBox) return;
 
 				const minY = zUp ? geometry.boundingBox.min.z : geometry.boundingBox.min.y;
@@ -719,13 +772,13 @@ const defaultModel = manifest[0];
 
 			function applyModelData(entry: CachedModelEntry, meta?: ModelMeta) {
 				if (currentMeshObj) {
-					modelGroup.remove(currentMeshObj);
+					orientGroup.remove(currentMeshObj);
 					currentMeshObj = null;
 				}
 
 				activeModelId = entry.id;
 				currentMeshObj = new THREE.Mesh(entry.geometry, material);
-				modelGroup.add(currentMeshObj);
+				orientGroup.add(currentMeshObj);
 
 				const w = entry.bbox.width || (meta ? parseInt(meta.dimensions.split('x')[0]) : 0);
 				const h = entry.bbox.height || (meta ? parseInt(meta.dimensions.split('x')[1]) : 0);
@@ -737,10 +790,9 @@ const defaultModel = manifest[0];
 				if (entry.geometry.boundingBox) {
 					updateBoundsFromOrientation(entry.geometry, isZUp, w, h, d);
 				} else {
-					modelGroup.rotation.x = 0;
+					orientGroup.rotation.x = 0;
+					activeModelRadiusM = Math.max(w, d) > 0 ? Math.max(w, d) / 2 / 1000 : 0.05;
 				}
-
-				activeModelRadiusM = Math.max(w, d) > 0 ? Math.max(w, d) / 2 / 1000 : 0.05;
 				if (specDimEl) specDimEl.textContent = `${w} x ${h} x ${d} mm`;
 				if (specVolEl) specVolEl.textContent = formatVolumeCm3(entry.meshVolCm3);
 				const desc = meta?.desc || entry.desc;
@@ -834,7 +886,9 @@ const defaultModel = manifest[0];
 						uploaded.data.bbox,
 						geometry,
 						uploaded.data.positions,
-						uploaded.data.indices
+						uploaded.data.indices,
+						uploaded.data.meshVolCm3,
+						uploaded.data.plasticVolCm3
 					);
 					geometryCache[id] = entry;
 					applyModelData(entry, meta);
@@ -941,6 +995,19 @@ const defaultModel = manifest[0];
 				}, { signal });
 			}
 
+			function evictOldestUploads() {
+				const group = document.getElementById('cad-uploaded-group');
+				while (uploadedIds.length > MAX_UPLOADED_MODELS) {
+					const evictIdx = uploadedIds.findIndex((uid) => uid !== activeModelId);
+					if (evictIdx === -1) break;
+					const [oldId] = uploadedIds.splice(evictIdx, 1);
+					geometryCache[oldId]?.geometry.dispose();
+					delete geometryCache[oldId];
+					delete uploadedPayloads[oldId];
+					group?.querySelector(`option[value="${CSS.escape(oldId)}"]`)?.remove();
+				}
+			}
+
 			async function handleCadFileUpload(file: File) {
 				const seq = ++activeLoadSeq;
 				activeLoadController?.abort();
@@ -953,8 +1020,8 @@ const defaultModel = manifest[0];
 				if (loadingOverlay) loadingOverlay.classList.remove('hidden');
 
 				try {
-					const { convertCadFileToJson } = await import('../lib/cadConverter');
-					const payload = await convertCadFileToJson(file);
+					const { convertCadFileToTyped } = await import('../lib/cadConverter');
+					const payload = await convertCadFileToTyped(file);
 					if (seq !== activeLoadSeq) return;
 
 					const geometry = buildGeometryFromArrays(payload.positions, payload.normals, payload.indices);
@@ -964,10 +1031,13 @@ const defaultModel = manifest[0];
 						payload.bbox,
 						geometry,
 						payload.positions,
-						payload.indices
+						payload.indices,
+						payload.meshVolCm3,
+						payload.plasticVolCm3
 					);
 
 					uploadedPayloads[payload.id] = { data: payload, zUp: false };
+					uploadedIds.push(payload.id);
 					geometryCache[payload.id] = entry;
 
 					if (selectEl) {
@@ -986,6 +1056,7 @@ const defaultModel = manifest[0];
 					}
 
 					applyModelData(entry);
+					evictOldestUploads();
 					if (loadingOverlay) loadingOverlay.classList.add('hidden');
 				} catch (err: any) {
 					console.error('CAD upload conversion error:', err);
@@ -997,14 +1068,6 @@ const defaultModel = manifest[0];
 					}
 				}
 			}
-
-			const loadingDismissEl = document.getElementById('cad-loading-dismiss');
-			loadingDismissEl?.addEventListener('click', () => {
-				loadingOverlay?.classList.add('hidden');
-				loadingDismissEl.classList.add('hidden');
-				const loadingSpinner = document.getElementById('cad-loading-spinner');
-				if (loadingSpinner) loadingSpinner.style.display = '';
-			}, { signal });
 
 			if (uploadBtn && uploadInput) {
 				uploadBtn.addEventListener('click', () => uploadInput.click(), { signal });
@@ -1035,7 +1098,20 @@ const defaultModel = manifest[0];
 				exportJsonBtn.addEventListener('click', () => {
 					const entry = uploadedPayloads[activeModelId];
 					if (!entry) return;
-					const blob = new Blob([JSON.stringify(entry.data)], { type: 'application/json' });
+					const jsonPayload = {
+						id: entry.data.id,
+						name: entry.data.name,
+						file: entry.data.file,
+						category: entry.data.category,
+						desc: entry.data.desc,
+						bbox: entry.data.bbox,
+						triangles: entry.data.triangles,
+						vertices: entry.data.vertices,
+						positions: Array.from(entry.data.positions),
+						normals: Array.from(entry.data.normals),
+						indices: Array.from(entry.data.indices),
+					};
+					const blob = new Blob([JSON.stringify(jsonPayload)], { type: 'application/json' });
 					const url = URL.createObjectURL(blob);
 					const a = document.createElement('a');
 					const baseName = entry.data.file.replace(/\.[^.]+$/, '') || entry.data.id;
@@ -1048,19 +1124,23 @@ const defaultModel = manifest[0];
 
 			let dragDepth = 0;
 			container!.addEventListener('dragenter', (e) => {
+				if (!e.dataTransfer?.types?.includes('Files')) return;
 				e.preventDefault();
 				dragDepth++;
 				dropOverlay?.classList.remove('hidden');
 			}, { signal });
 			container!.addEventListener('dragover', (e) => {
+				if (!e.dataTransfer?.types?.includes('Files')) return;
 				e.preventDefault();
 				if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
 			}, { signal });
 			container!.addEventListener('dragleave', () => {
+				if (dragDepth === 0) return;
 				dragDepth = Math.max(0, dragDepth - 1);
 				if (dragDepth === 0) dropOverlay?.classList.add('hidden');
 			}, { signal });
 			container!.addEventListener('drop', (e) => {
+				if (!e.dataTransfer?.types?.includes('Files')) return;
 				e.preventDefault();
 				dragDepth = 0;
 				dropOverlay?.classList.add('hidden');
@@ -1117,12 +1197,14 @@ const defaultModel = manifest[0];
 
 			startAnimationLoop = () => {
 				if (isViewerVisible && !isPausedByEasterEgg && animationFrameId === null) {
+					lastFrameTime = performance.now();
 					animationFrameId = requestAnimationFrame(animate);
 				}
 			};
 
 			window.addEventListener('pause-cad-render', () => {
 				isPausedByEasterEgg = true;
+				lastFrameTime = 0;
 				if (animationFrameId !== null) {
 					cancelAnimationFrame(animationFrameId);
 					animationFrameId = null;
@@ -1137,15 +1219,27 @@ const defaultModel = manifest[0];
 
 			function animate() {
 				animationFrameId = null;
-				if (!isViewerVisible || isPausedByEasterEgg) return;
+				if (!isViewerVisible || isPausedByEasterEgg) {
+					lastFrameTime = 0;
+					return;
+				}
+
+				const now = performance.now();
+				const dt = lastFrameTime > 0 ? Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000)) : 1 / 60;
+				lastFrameTime = now;
 
 				const dampingMoving = controls.update();
 				let physicsActive = false;
 
+				const rampAlpha = 1 - Math.exp(-3.7 * dt);
+				const rpmDownAlpha = 1 - Math.exp(-5.7 * dt);
+				const posAlpha = 1 - Math.exp(-6.3 * dt);
+				const minSpinSpeed = 0.03; // rad/s
+
 				if (centrifugeActive) {
 					physicsActive = true;
-					centrifugeSpeed = THREE.MathUtils.lerp(centrifugeSpeed, TARGET_CENTRIFUGE_SPEED, 0.06);
-					currentRpm = THREE.MathUtils.lerp(currentRpm, TARGET_RPM, 0.06);
+					centrifugeSpeed = THREE.MathUtils.lerp(centrifugeSpeed, TARGET_CENTRIFUGE_SPEED, rampAlpha);
+					currentRpm = THREE.MathUtils.lerp(currentRpm, TARGET_RPM, rampAlpha);
 
 					const omega = (currentRpm * 2 * Math.PI) / 60;
 					const currentG = (omega * omega * activeModelRadiusM) / 9.80665;
@@ -1157,13 +1251,13 @@ const defaultModel = manifest[0];
 					if (hudRpmEl) hudRpmEl.textContent = Math.round(currentRpm).toLocaleString() + ' RPM';
 					if (hudGEl) hudGEl.textContent = Math.round(currentG).toLocaleString() + 'G';
 					if (hudVibEl) hudVibEl.textContent = (currentRpm > 100 ? vibG.toFixed(1) : '0.0') + 'G';
-				} else if (centrifugeSpeed > 0.0005 || currentRpm > 1 || Math.abs(modelGroup.position.x) > 0.001) {
+				} else if (centrifugeSpeed > minSpinSpeed || currentRpm > 1 || Math.abs(modelGroup.position.x) > 0.001) {
 					physicsActive = true;
-					centrifugeSpeed = THREE.MathUtils.lerp(centrifugeSpeed, 0, 0.06);
-					currentRpm = THREE.MathUtils.lerp(currentRpm, 0, 0.09);
-					modelGroup.position.x = THREE.MathUtils.lerp(modelGroup.position.x, 0, 0.1);
-					modelGroup.position.z = THREE.MathUtils.lerp(modelGroup.position.z, 0, 0.1);
-					if (centrifugeSpeed <= 0.0005) {
+					centrifugeSpeed = THREE.MathUtils.lerp(centrifugeSpeed, 0, rampAlpha);
+					currentRpm = THREE.MathUtils.lerp(currentRpm, 0, rpmDownAlpha);
+					modelGroup.position.x = THREE.MathUtils.lerp(modelGroup.position.x, 0, posAlpha);
+					modelGroup.position.z = THREE.MathUtils.lerp(modelGroup.position.z, 0, posAlpha);
+					if (centrifugeSpeed <= minSpinSpeed) {
 						centrifugeSpeed = 0;
 						currentRpm = 0;
 						modelGroup.position.set(0, 0, 0);
@@ -1180,8 +1274,8 @@ const defaultModel = manifest[0];
 					}
 				}
 
-				if (centrifugeSpeed > 0.0005) {
-					modelGroup.rotation.y += centrifugeSpeed;
+				if (centrifugeSpeed > minSpinSpeed) {
+					modelGroup.rotation.y += centrifugeSpeed * dt;
 				}
 
 				renderer.render(scene, camera);
@@ -1189,6 +1283,8 @@ const defaultModel = manifest[0];
 				// Only keep rAF alive when interacting, OrbitControls damping, or centrifuge spin is active (0% idle GPU)
 				if (isUserInteracting || dampingMoving || physicsActive) {
 					animationFrameId = requestAnimationFrame(animate);
+				} else {
+					lastFrameTime = 0;
 				}
 			}
 
@@ -1198,16 +1294,37 @@ const defaultModel = manifest[0];
 				queued.forEach((fn) => fn());
 			}
 
+			function disposeHelperMaterial(mat: ThreeTypes.Material | ThreeTypes.Material[]) {
+				if (Array.isArray(mat)) {
+					mat.forEach((m) => m.dispose());
+				} else {
+					mat.dispose();
+				}
+			}
+
 			sceneCleanup = () => {
 				ac.abort();
 				if (activeLoadController) activeLoadController.abort();
 				if (clickTimer) clearTimeout(clickTimer);
+				if (cadResizeRaf) {
+					cancelAnimationFrame(cadResizeRaf);
+					cadResizeRaf = 0;
+				}
+				if (sectionToggleRaf) {
+					cancelAnimationFrame(sectionToggleRaf);
+					sectionToggleRaf = 0;
+				}
 				resizeObserver.disconnect();
 				cadThemeObserver.disconnect();
 				if (animationFrameId !== null) {
 					cancelAnimationFrame(animationFrameId);
 					animationFrameId = null;
 				}
+				lastFrameTime = 0;
+				grid.geometry.dispose();
+				disposeHelperMaterial(grid.material);
+				toolpathGrid.geometry.dispose();
+				disposeHelperMaterial(toolpathGrid.material);
 				Object.values(geometryCache).forEach((entry) => entry.geometry.dispose());
 				material.dispose();
 				renderer.dispose();
@@ -1230,7 +1347,7 @@ const defaultModel = manifest[0];
 					animationFrameId = null;
 				}
 			},
-			{ rootMargin: '300px' }
+			{ rootMargin: '120px' }
 		);
 		viewerObserver.observe(viewerContainer);
 
@@ -1245,7 +1362,6 @@ const defaultModel = manifest[0];
 	}
 
 	initCadViewer();
-	document.addEventListener('astro:page-load', initCadViewer);
 </script>
 
 <style>
@@ -1352,7 +1468,7 @@ const defaultModel = manifest[0];
 		gap: 0.4em;
 	}
 	.cad-download-btn {
-		color: var(--accent);
+		color: var(--accent-text);
 		border-color: rgba(var(--accent-rgb), 0.4);
 		font-weight: 700;
 	}
@@ -1371,7 +1487,7 @@ const defaultModel = manifest[0];
 		background: var(--accent-fill);
 		border-color: var(--accent-fill);
 		color: #ffffff;
-		box-shadow: 0 0 10px rgba(234, 88, 12, 0.35);
+		box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.35);
 	}
 	@media (hover: hover) {
 		.cad-download-btn:hover {
@@ -1389,7 +1505,7 @@ const defaultModel = manifest[0];
 
 	.cad-centrifuge-hud {
 		position: absolute;
-		top: 50px;
+		top: 54px;
 		left: 50%;
 		transform: translateX(-50%);
 		width: max-content;
@@ -1397,8 +1513,8 @@ const defaultModel = manifest[0];
 		background: rgba(15, 23, 42, 0.88);
 		backdrop-filter: blur(8px);
 		-webkit-backdrop-filter: blur(8px);
-		border: 1px solid #ea580c;
-		box-shadow: 0 0 16px rgba(234, 88, 12, 0.35);
+		border: 1px solid var(--accent);
+		box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.35);
 		color: #f8fafc;
 		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 		font-size: 0.76em;
@@ -1447,7 +1563,7 @@ const defaultModel = manifest[0];
 	}
 	.cad-slicer-hud {
 		position: absolute;
-		top: 50px;
+		top: 54px;
 		left: 50%;
 		transform: translateX(-50%);
 		background: rgba(15, 23, 42, 0.92);
@@ -1495,7 +1611,7 @@ const defaultModel = manifest[0];
 		color: #94a3b8;
 	}
 	.slicer-hud-sep {
-		color: #475569;
+		color: #94a3b8;
 	}
 	.slicer-slider-bar {
 		display: flex;
@@ -1516,7 +1632,7 @@ const defaultModel = manifest[0];
 		height: 4px;
 	}
 	.cad-mini-btn.active-slicer {
-		background: #0284c7;
+		background: #0369a1;
 		border-color: #0ea5e9;
 		color: #ffffff;
 		box-shadow: 0 0 10px rgba(14, 165, 233, 0.35);
@@ -1525,8 +1641,8 @@ const defaultModel = manifest[0];
 		width: 8px;
 		height: 8px;
 		border-radius: 50%;
-		background: #ea580c;
-		box-shadow: 0 0 8px #ea580c;
+		background: var(--accent);
+		box-shadow: 0 0 8px var(--accent);
 		animation: pulseDot 0.8s infinite alternate ease-in-out;
 	}
 	@keyframes pulseDot {
@@ -1621,7 +1737,9 @@ const defaultModel = manifest[0];
 		left: 14px;
 		display: flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 0.35em;
+		max-width: calc(100% - 28px);
 		z-index: 10;
 	}
 	.cad-viewport-overlay .cad-mini-btn {
@@ -1711,7 +1829,7 @@ const defaultModel = manifest[0];
 	}
 	.color-dot.active {
 		transform: scale(1.08);
-		box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px #fb923c, 0 0 8px rgba(251, 146, 60, 0.35);
+		box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--accent-text), 0 0 8px rgba(var(--accent-rgb), 0.35);
 	}
 
 	.cad-specs {
@@ -1784,6 +1902,7 @@ const defaultModel = manifest[0];
 		.cad-viewport-overlay {
 			top: 10px;
 			left: 10px;
+			max-width: calc(100% - 20px);
 		}
 		.canvas-wrapper {
 			height: 370px;
@@ -1822,13 +1941,14 @@ const defaultModel = manifest[0];
 		}
 	}
 
-	.print-only {
-		display: none;
-	}
-	@media print {
-		.print-only {
-			display: block !important;
+	@media (max-width: 380px) {
+		.cad-centrifuge-hud,
+		.cad-slicer-hud {
+			top: 82px;
 		}
+	}
+
+	@media print {
 		.cad-print-summary {
 			margin: 0.5rem 0 0.25rem 0;
 			font-size: 9.5pt;

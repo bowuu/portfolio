@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { computeEpochHash, isLikelyBot, normalizeIpForHash, sha256Hex } from '../../lib/visitorHash';
+import { API_JSON_SECURITY_HEADERS } from '../../lib/apiSecurity';
+import { computeEpochHash, isLikelyBot, normalizeIpForHash, sha256Hex, type CloudflareBotInfo } from '../../lib/visitorHash';
 
 export const prerender = false;
 
@@ -15,48 +16,45 @@ const EPOCH_MS = EPOCH_DAYS * 86_400_000;
 // Only allow live counter increments on production hostnames (preview/staging stays read-only)
 const PRODUCTION_HOSTS = new Set(['brob.uk', 'www.brob.uk']);
 
-let tablesEnsured = false;
-let saltWarningLogged = false;
+interface CounterEnv extends Partial<Env> {
+	VISITOR_SALT?: string;
+	OWNER_IP_HASHES?: string;
+}
 
-const NO_STORE_JSON_HEADERS = {
-	'Content-Type': 'application/json',
-	'Cache-Control': 'no-store, no-cache, must-revalidate',
-	'X-Content-Type-Options': 'nosniff',
-	'X-Frame-Options': 'DENY',
-	'Referrer-Policy': 'strict-origin-when-cross-origin',
-} as const;
+let tablesEnsured = false;
 
 function jsonResponse(payload: unknown, status = 200): Response {
 	return new Response(JSON.stringify(payload), {
 		status,
-		headers: NO_STORE_JSON_HEADERS,
+		headers: API_JSON_SECURITY_HEADERS,
 	});
 }
 
-function getEnvVar(key: string): string | undefined {
+function getRuntimeEnv(): CounterEnv | undefined {
 	try {
-		const value = (env as unknown as Record<string, unknown> | undefined)?.[key];
-		return typeof value === 'string' ? value : undefined;
-	} catch (_) {
+		return env as CounterEnv | undefined;
+	} catch {
 		return undefined;
 	}
+}
+
+function getEnvVar(key: 'VISITOR_SALT' | 'OWNER_IP_HASHES'): string | undefined {
+	const value = getRuntimeEnv()?.[key];
+	return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
 function getDB(): D1Database | undefined {
-	try {
-		return (env as Env | undefined)?.DB;
-	} catch (_) {
-		return undefined;
-	}
+	return getRuntimeEnv()?.DB;
 }
 
-function getVisitorSalt(hostname?: string): string {
+function getVisitorSalt(hostname: string): string | null {
 	const secret = getEnvVar('VISITOR_SALT');
-	if (!secret && hostname && PRODUCTION_HOSTS.has(hostname) && !saltWarningLogged) {
-		saltWarningLogged = true;
-		console.warn(JSON.stringify({ message: 'VISITOR_SALT Worker secret is not configured in production; using fallback salt' }));
+	if (secret) return secret;
+	if (PRODUCTION_HOSTS.has(hostname)) {
+		console.error(JSON.stringify({ message: 'VISITOR_SALT Worker secret is missing in production; failing closed', hostname }));
+		return null;
 	}
-	return secret || 'brob-local-dev-salt';
+	return 'brob-local-dev-salt';
 }
 
 function getOwnerIpHashes(): Set<string> {
@@ -100,8 +98,9 @@ function isMissingTableError(err: unknown): boolean {
 async function withTablesEnsured<T>(db: D1Database, op: () => Promise<T>): Promise<T> {
 	try {
 		return await op();
-	} catch (err) {
-		if (!tablesEnsured && isMissingTableError(err)) {
+	} catch (err: unknown) {
+		if (isMissingTableError(err)) {
+			tablesEnsured = false;
 			await ensureTables(db);
 			return await op();
 		}
@@ -124,7 +123,7 @@ export const GET: APIRoute = async () => {
 		});
 
 		return jsonResponse({ count });
-	} catch (err: any) {
+	} catch (err: unknown) {
 		console.error(JSON.stringify({ message: 'Failed to read visitor count from D1', error: err instanceof Error ? err.message : String(err) }));
 		return jsonResponse({ error: 'Database read error' }, 503);
 	}
@@ -132,7 +131,7 @@ export const GET: APIRoute = async () => {
 
 // POST: Increment visitor count after verified human interaction with 30-day network-level salted hash deduplication
 export const POST: APIRoute = async ({ request, locals }) => {
-	const cf = (request as Request & { cf?: Record<string, any> }).cf || {};
+	const cf = (request as Request & { cf?: Partial<IncomingRequestCfProperties> & CloudflareBotInfo }).cf;
 
 	// 1. Filter bots and automated scrapers
 	if (isLikelyBot(request, cf)) {
@@ -176,13 +175,18 @@ export const POST: APIRoute = async ({ request, locals }) => {
 			return jsonResponse({ count, mode: 'preview' });
 		}
 
+		// Fail closed on production if VISITOR_SALT secret is absent (never persist weak-salted hashes)
+		const salt = getVisitorSalt(hostname);
+		if (!salt) {
+			return jsonResponse({ error: 'Counter secret unavailable' }, 503);
+		}
+
 		// Extract and normalize connection IP (prefer Cloudflare's verified cf-connecting-ip edge header)
 		const cfIp = request.headers.get('cf-connecting-ip');
 		const rawIp = cfIp ||
 			(request.headers.get('x-forwarded-for')?.split(',')[0].trim()) ||
 			'127.0.0.1';
 		const normalizedIp = normalizeIpForHash(rawIp);
-		const salt = getVisitorSalt(hostname);
 		const ownerHashes = getOwnerIpHashes();
 		const now = Date.now();
 		const epochIndex = Math.floor(now / EPOCH_MS);
@@ -223,7 +227,12 @@ export const POST: APIRoute = async ({ request, locals }) => {
 		});
 
 		if (shouldPurge) {
-			const purgePromise = db.prepare(`DELETE FROM daily_visitors WHERE day <= ?1;`).bind(today).run().catch(() => {});
+			const purgePromise = db.prepare(`DELETE FROM daily_visitors WHERE day <= ?1;`).bind(today).run().catch((err: unknown) => {
+				console.error(JSON.stringify({
+					message: 'Failed to purge expired daily_visitors hashes',
+					error: err instanceof Error ? err.message : String(err),
+				}));
+			});
 			const ctx = locals?.cfContext;
 			if (ctx && typeof ctx.waitUntil === 'function') {
 				ctx.waitUntil(purgePromise);
@@ -233,7 +242,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
 		}
 
 		return jsonResponse({ count });
-	} catch (err: any) {
+	} catch (err: unknown) {
 		console.error(JSON.stringify({ message: 'Failed to process visitor count in D1', error: err instanceof Error ? err.message : String(err) }));
 		return jsonResponse({ error: 'Database write error' }, 503);
 	}

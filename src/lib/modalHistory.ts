@@ -7,7 +7,12 @@ export interface ModalHistoryEntry {
 	onEscape?: () => boolean | void;
 }
 
+export interface PopModalHistoryOptions {
+	replaceForNavigation?: boolean;
+}
+
 const modalStack: ModalHistoryEntry[] = [];
+const pushedEntries: string[] = [];
 const escapeFallbacks: Array<() => boolean> = [];
 let isPoppingFromBrowser = false;
 let pendingHistoryUnwind = 0;
@@ -47,7 +52,7 @@ function scheduleRestoreScrollRestoration(delayMs = 0) {
 	}
 	scrollRestorationTimer = setTimeout(() => {
 		scrollRestorationTimer = null;
-		if (modalStack.length > 0 || pendingHistoryUnwind > 0 || ignoredPopEvents > 0) return;
+		if (pushedEntries.length > 0 || pendingHistoryUnwind > 0 || ignoredPopEvents > 0) return;
 		const prev = savedScrollRestoration;
 		savedScrollRestoration = null;
 		if (prev === null) return;
@@ -86,6 +91,33 @@ function scheduleHistoryUnwind() {
 	});
 }
 
+function buildModalState(id: string, stackDepth: number): Record<string, unknown> {
+	const existing =
+		typeof window !== 'undefined' &&
+		window.history.state &&
+		typeof window.history.state === 'object'
+			? (window.history.state as Record<string, unknown>)
+			: {};
+	return { ...existing, appletModalId: id, stackDepth };
+}
+
+function stripModalState(): Record<string, unknown> | null {
+	const existing = window.history.state;
+	if (!existing || typeof existing !== 'object') return null;
+	const { appletModalId: _a, stackDepth: _b, ...rest } = existing as Record<string, unknown>;
+	return Object.keys(rest).length > 0 ? rest : null;
+}
+
+function drainOrphanedPushedEntries() {
+	while (
+		pushedEntries.length > 0 &&
+		!modalStack.some((m) => m.id === pushedEntries[pushedEntries.length - 1])
+	) {
+		pushedEntries.pop();
+		pendingHistoryUnwind++;
+	}
+}
+
 export function pushModalHistory(
 	id: string,
 	closeFn: () => void,
@@ -101,42 +133,69 @@ export function pushModalHistory(
 	disableScrollRestorationDuringUnwind();
 	modalStack.push({ id, close: closeFn, onEscape });
 
-	const state = { appletModalId: id, stackDepth: modalStack.length };
+	const state = buildModalState(id, modalStack.length);
+	const usedReplaceState = pendingHistoryUnwind === 1;
 	try {
-		if (pendingHistoryUnwind > 0) {
+		if (usedReplaceState) {
 			// A sibling modal closed synchronously in the same turn (e.g. drawer -> dialog):
 			// swap the closing entry in-place rather than racing async history.back() + pushState().
 			pendingHistoryUnwind--;
 			window.history.replaceState(state, '');
+			pushedEntries.push(id);
 		} else {
 			window.history.pushState(state, '');
+			pushedEntries.push(id);
 		}
-	} catch (_) {}
+	} catch (_) {
+		if (usedReplaceState) {
+			pendingHistoryUnwind++;
+		}
+		if (pushedEntries.length === 0 && pendingHistoryUnwind === 0 && ignoredPopEvents === 0) {
+			scheduleRestoreScrollRestoration(0);
+		}
+	}
 }
 
-export function popModalHistory(id: string) {
+export function popModalHistory(id: string, options?: PopModalHistoryOptions) {
 	if (typeof window === 'undefined') return;
 	const idx = modalStack.findIndex((m) => m.id === id);
 	if (idx === -1) return;
 
-	const isTop = idx === modalStack.length - 1;
 	modalStack.splice(idx, 1);
 
-	if (
-		!isPoppingFromBrowser &&
-		isTop &&
-		window.history.state &&
-		window.history.state.appletModalId === id
-	) {
+	const pushedIdx = pushedEntries.lastIndexOf(id);
+	const isTopPushed = pushedIdx !== -1 && pushedIdx === pushedEntries.length - 1;
+	const stateMatches =
+		pendingHistoryUnwind > 0 ||
+		Boolean(window.history.state && window.history.state.appletModalId === id);
+
+	if (!isPoppingFromBrowser && isTopPushed && stateMatches) {
+		pushedEntries.pop();
+		if (options?.replaceForNavigation) {
+			try {
+				window.history.replaceState(stripModalState(), '');
+			} catch (_) {}
+			if (pushedEntries.length === 0 && pendingHistoryUnwind === 0 && ignoredPopEvents === 0) {
+				scheduleRestoreScrollRestoration(0);
+			}
+			return;
+		}
 		pendingHistoryUnwind++;
+		drainOrphanedPushedEntries();
 		scheduleHistoryUnwind();
-	} else if (modalStack.length === 0 && pendingHistoryUnwind === 0 && ignoredPopEvents === 0) {
-		scheduleRestoreScrollRestoration(0);
+	} else {
+		if (!isPoppingFromBrowser && isTopPushed && !stateMatches) {
+			pushedEntries.pop();
+		}
+		if (pushedEntries.length === 0 && pendingHistoryUnwind === 0 && ignoredPopEvents === 0) {
+			scheduleRestoreScrollRestoration(0);
+		}
 	}
 }
 
 export function __resetModalHistoryForTests() {
 	modalStack.length = 0;
+	pushedEntries.length = 0;
 	escapeFallbacks.length = 0;
 	isPoppingFromBrowser = false;
 	pendingHistoryUnwind = 0;
@@ -189,13 +248,20 @@ export function handleBrowserPopState() {
 		isPoppingFromBrowser = true;
 		try {
 			const topModal = modalStack.pop();
+			if (topModal && pushedEntries[pushedEntries.length - 1] === topModal.id) {
+				pushedEntries.pop();
+			}
 			if (topModal && typeof topModal.close === 'function') {
 				topModal.close();
 			}
 		} finally {
 			isPoppingFromBrowser = false;
 		}
-		if (modalStack.length === 0) {
+		const prevPending = pendingHistoryUnwind;
+		drainOrphanedPushedEntries();
+		if (pendingHistoryUnwind > prevPending) {
+			scheduleHistoryUnwind();
+		} else if (pushedEntries.length === 0 && pendingHistoryUnwind === 0 && ignoredPopEvents === 0) {
 			scheduleRestoreScrollRestoration(0);
 		}
 	}

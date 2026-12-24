@@ -78,6 +78,12 @@ export function computeBaselinePing(pings: number[]): number {
 	return Math.round(sorted[idx]);
 }
 
+export function computeMedianPing(pings: number[]): number {
+	if (pings.length === 0) return 0;
+	const sorted = [...pings].sort((a, b) => a - b);
+	return Math.round(sorted[Math.floor(sorted.length / 2)]);
+}
+
 export function createUploadAccumulator(
 	startTime: number,
 	warmupMs = UPLOAD_WARMUP_MS,
@@ -199,14 +205,16 @@ export function createUploadAccumulator(
 }
 
 export function formatTransferSize(bytes: number): string {
-	if (bytes <= 0) return '0 KB';
-	if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+	if (bytes <= 0) return '0 KiB';
+	if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KiB`;
+	return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
 export function classifyUploadFailure(input: {
 	hadProgress: boolean;
 	timedOut: boolean;
-}): 'timed_out' | 'blocked' {
-	return input.timedOut || input.hadProgress ? 'timed_out' : 'blocked';
+}): 'timed_out' | 'interrupted' | 'blocked' {
+	if (input.timedOut) return 'timed_out';
+	if (input.hadProgress) return 'interrupted';
+	return 'blocked';
 }

@@ -271,7 +271,7 @@ export function closeModalFocus(modalEl: HTMLElement | null, restoreFocus = true
 export function hasActiveModal(): boolean {
 	if (typeof document === 'undefined') return false;
 	if (document.querySelector('.terminal-modal.open')) return true;
-	const dialogs = document.querySelectorAll('[role="dialog"], #pixel-modal, #display-fullscreen-modal');
+	const dialogs = document.querySelectorAll('[role="dialog"], #pixel-checker-modal, #display-fullscreen-modal');
 	for (const el of dialogs) {
 		if (!el.closest('.hidden, [inert], [aria-hidden="true"]')) {
 			return true;
@@ -340,9 +340,4 @@ export async function exitAnyFullscreen(): Promise<void> {
 
 if (typeof window !== 'undefined') {
 	(window as any).__openSection = openSection;
-	(window as any).__isSectionOpen = isSectionOpen;
-	(window as any).__openModalFocus = openModalFocus;
-	(window as any).__closeModalFocus = closeModalFocus;
-	(window as any).__escapeHtml = escapeHtml;
-	(window as any).__hasActiveModal = hasActiveModal;
 }

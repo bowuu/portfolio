@@ -7,12 +7,12 @@ interface Props {
 	title: string;
 	description: string;
 	image?: string;
+	noindex?: boolean;
 }
 
-const canonicalURL = new URL(Astro.url.pathname, Astro.site);
-const ogImageURL = Astro.props.image ? new URL(Astro.props.image, Astro.site) : new URL('/og-image.png', Astro.site);
-
-const { title, description, image = '/og-image.png' } = Astro.props;
+const { title, description, image = '/og-image.png', noindex = false } = Astro.props;
+const canonicalURL = !noindex ? new URL(Astro.url.pathname, Astro.site) : undefined;
+const ogImageURL = image ? new URL(image, Astro.site) : undefined;
 ---
 
 <!-- Global Metadata -->
@@ -20,15 +20,15 @@ const { title, description, image = '/og-image.png' } = Astro.props;
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-<meta name="generator" content={Astro.generator} />
 <meta name="theme-color" id="meta-theme-color" content="#090a0d" />
+{noindex && <meta name="robots" content="noindex, nofollow" />}
 
 <!-- Font preloads -->
 <link rel="preload" href="/fonts/atkinson-regular.woff" as="font" type="font/woff" crossorigin />
 <link rel="preload" href="/fonts/atkinson-bold.woff" as="font" type="font/woff" crossorigin />
 
 <!-- Canonical URL -->
-<link rel="canonical" href={canonicalURL} />
+{canonicalURL && <link rel="canonical" href={canonicalURL} />}
 
 <!-- Primary Meta Tags -->
 <title>{title}</title>
@@ -37,20 +37,27 @@ const { title, description, image = '/og-image.png' } = Astro.props;
 
 <!-- Open Graph / Facebook -->
 <meta property="og:type" content="website" />
-<meta property="og:url" content={canonicalURL} />
+<meta property="og:site_name" content="Bo Wu" />
+{canonicalURL && <meta property="og:url" content={canonicalURL} />}
 <meta property="og:title" content={title} />
 <meta property="og:description" content={description} />
-{image && (
+{ogImageURL && (
 	<>
 		<meta property="og:image" content={ogImageURL} />
 		<meta property="og:image:width" content="1200" />
 		<meta property="og:image:height" content="630" />
+		<meta property="og:image:alt" content={title} />
 	</>
 )}
 
 <!-- Twitter -->
-<meta name="twitter:card" content={image ? "summary_large_image" : "summary"} />
-<meta name="twitter:url" content={canonicalURL} />
+<meta name="twitter:card" content={ogImageURL ? "summary_large_image" : "summary"} />
+{canonicalURL && <meta name="twitter:url" content={canonicalURL} />}
 <meta name="twitter:title" content={title} />
 <meta name="twitter:description" content={description} />
-{image && <meta name="twitter:image" content={ogImageURL} />}
+{ogImageURL && (
+	<>
+		<meta name="twitter:image" content={ogImageURL} />
+		<meta name="twitter:image:alt" content={title} />
+	</>
+)}

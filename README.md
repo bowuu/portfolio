@@ -5,7 +5,7 @@
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-f38020?logo=cloudflare)](https://developers.cloudflare.com/workers/)
 [![Three.js](https://img.shields.io/badge/Three.js-WebGL-000000?logo=three.js)](https://threejs.org/)
 
-Personal portfolio for **Bo Wu**, Computer Engineer specializing in silicon testing, Automated Test Equipment (ATE), and embedded Linux.
+Personal portfolio for **Bo Wu**, Hardware Engineer specializing in silicon testing, Automated Test Equipment (ATE), and embedded Linux.
 
 **Live site:** [https://brob.uk](https://brob.uk)
 
@@ -15,8 +15,8 @@ Personal portfolio for **Bo Wu**, Computer Engineer specializing in silicon test
 
 - **3D Models:** Interactive WebGL CAD viewer rendering authentic B-Rep geometry tessellated directly from CAD STEP models using Open CASCADE, plus client-side STEP/IGES/STL/OBJ/3MF/GLB upload.
 - **Playkeys for Plex Web:** Manifest V3 browser extension for global media keys, playback status badges, and self-hosted Plex servers.
-- **Interactive Test Suites (`#lab`):** Network Anycast benchmark, Display motion blur & pixel checker, Audio DAC & 20 Hz–20 kHz analyzer, WebCodecs hardware/software video studio, Mouse polling oscilloscope, and 104-key NKRO switch matrix.
-- **brobOS Console (`Ctrl+K` / Header Terminal):** Virtual repository filesystem browser (`ls`, `cat`, `grep`, `tree`), JSON diagnostics export (`diag`), and interactive ATE/VLSI Easter eggs.
+- **Interactive Test Suites (`#lab`):** Network Anycast benchmark, Display motion blur & pixel checker, Audio DAC & 20 Hz–20 kHz analyzer, WebCodecs hardware/software video studio, Mouse polling oscilloscope & Optical Loop Latency benchmark, and 104-key NKRO switch matrix.
+- **brobOS Console (`` ` `` / `~` or Header Terminal):** Virtual repository filesystem browser (`ls`, `cat`, `grep`, `tree`), JSON diagnostics export (`diag`), and interactive ATE/VLSI Easter eggs.
 - **Debug:** Client-side telemetry dashboard displaying local GPU, CPU, RAM, display scaling, media codecs, and Cloudflare edge data with zero telemetry persistence.
 
 ---

@@ -15,12 +15,12 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 		<div class="nav-left">
 			<!-- Mobile Hamburger Toggle Button (Hidden on desktop) -->
 			<button id="mobile-menu-btn" class="mobile-menu-btn" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-nav-dropdown">
-				<svg class="hamburger-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+				<svg class="hamburger-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 					<line x1="3" y1="6" x2="21" y2="6"></line>
 					<line x1="3" y1="12" x2="21" y2="12"></line>
 					<line x1="3" y1="18" x2="21" y2="18"></line>
 				</svg>
-				<svg class="close-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+				<svg class="close-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 					<line x1="18" y1="6" x2="6" y2="18"></line>
 					<line x1="6" y1="6" x2="18" y2="18"></line>
 				</svg>
@@ -28,19 +28,19 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 			<div class="social-links">
 				<a href="https://www.linkedin.com/in/bowu/" target="_blank" rel="noopener noreferrer" title="LinkedIn">
 					<span class="sr-only">LinkedIn Profile</span>
-					<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+					<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
 						<path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"/>
 					</svg>
 				</a>
 				<a href="https://github.com/bowuu" target="_blank" rel="noopener noreferrer" title="GitHub">
 					<span class="sr-only">GitHub Profile</span>
-					<svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor">
+					<svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true">
 						<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
 					</svg>
 				</a>
 				<a href="https://makerworld.com/en/@brob" target="_blank" rel="noopener noreferrer" title="MakerWorld Portfolio">
 					<span class="sr-only">MakerWorld Designs</span>
-					<svg viewBox="0 0 28 28" width="20" height="20" fill="currentColor">
+					<svg viewBox="0 0 28 28" width="20" height="20" fill="currentColor" aria-hidden="true">
 						<path d="M27.2867 2.68142L20.8492 0.160571L20.4386 0L20.0257 0.160571L13.9977 2.51861L7.96978 0.160571L7.56139 0L7.15188 0.160571L0.713275 2.68142L0 2.96102V25.0401L0.713275 25.3186L7.15188 27.8394L7.56139 28L7.97091 27.8394L14 25.4814L20.028 27.8394L20.4386 28L20.8492 27.8394L27.2867 25.3186L28 25.0401V2.96102L27.2867 2.68142ZM20.4386 1.20372L26.8772 3.7257V12.8356L20.4386 10.3158V1.20372ZM14.4095 13.8787L20.4386 11.5207L26.4677 13.8787L26.7748 13.9989L26.4677 14.119L20.4386 16.4771L14.4095 14.119L14.1024 13.9989L14.4095 13.8787ZM7.56139 1.20372L14 3.7257V12.8356L7.56139 10.3147V1.20372ZM1.53343 13.8787L7.56139 11.5207L13.5905 13.8787L13.8976 13.9989L13.5905 14.119L7.56139 16.4771L1.53343 14.119L1.22629 13.9989L1.53343 13.8787ZM1.12504 24.2732V15.1588L7.56365 17.6785V26.7895L1.12504 24.2732ZM14.0022 24.2732V15.1588L20.4409 17.6785V26.7895L14.0022 24.2732Z"/>
 					</svg>
 				</a>
@@ -49,7 +49,7 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 
 		<!-- Center: Desktop Navigation Links (Omitted on mobile top bar) -->
 		<div class="internal-links" id="nav-links">
-			<a href="/#about" class:list={['nav-link', { active: activeNav }]}>About</a>
+			<a href="/#about" class:list={['nav-link', { active: activeNav }]} aria-current={activeNav ? 'location' : undefined}>About</a>
 			<a href="/#skills" class="nav-link">Skills</a>
 			<a href="/#projects" class="nav-link">Projects</a>
 			<a href="/#lab" class="nav-link">Tests</a>
@@ -74,7 +74,7 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 
 	<!-- Mobile Dropdown Navigation Menu (Hidden on desktop) -->
 	<div id="mobile-nav-dropdown" class="mobile-nav-dropdown" aria-hidden="true" inert>
-		<a href="/#about" class:list={['mobile-nav-link', { active: activeNav }]}>About</a>
+		<a href="/#about" class:list={['mobile-nav-link', { active: activeNav }]} aria-current={activeNav ? 'location' : undefined}>About</a>
 		<a href="/#skills" class="mobile-nav-link">Skills</a>
 		<a href="/#projects" class="mobile-nav-link">Projects</a>
 		<a href="/#lab" class="mobile-nav-link">Tests</a>
@@ -96,16 +96,19 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 
 		// 1. Mobile Menu Toggle
 		if (menuBtn && dropdown) {
-			function closeMenu() {
+			function closeMenu(options?: { replaceForNavigation?: boolean }) {
 				if (!dropdown?.classList.contains('open')) return;
-				const restoreFocus = document.activeElement instanceof Node && dropdown.contains(document.activeElement);
+				const restoreFocus =
+					!options?.replaceForNavigation &&
+					document.activeElement instanceof Node &&
+					dropdown.contains(document.activeElement);
 				dropdown.classList.remove('open');
 				menuBtn?.classList.remove('open');
 				menuBtn?.setAttribute('aria-expanded', 'false');
 				dropdown.setAttribute('aria-hidden', 'true');
 				dropdown.setAttribute('inert', '');
 				if (restoreFocus) menuBtn?.focus({ preventScroll: true });
-				popModalHistory('mobile-menu');
+				popModalHistory('mobile-menu', options?.replaceForNavigation ? { replaceForNavigation: true } : undefined);
 			}
 
 			function toggleMenu() {
@@ -115,7 +118,10 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 				dropdown?.setAttribute('aria-hidden', String(!isOpen));
 				if (isOpen) {
 					dropdown?.removeAttribute('inert');
-					pushModalHistory('mobile-menu', closeMenu);
+					pushModalHistory('mobile-menu', () => closeMenu());
+					requestAnimationFrame(() => {
+						dropdown?.querySelector<HTMLAnchorElement>('.mobile-nav-link')?.focus({ preventScroll: true });
+					});
 				} else {
 					dropdown?.setAttribute('inert', '');
 					popModalHistory('mobile-menu');
@@ -129,8 +135,15 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 
 			dropdown.querySelectorAll('.mobile-nav-link').forEach((link) => {
 				link.addEventListener('click', () => {
-					closeMenu();
+					closeMenu({ replaceForNavigation: true });
 				});
+			});
+
+			dropdown.addEventListener('focusout', (e) => {
+				if (!dropdown.classList.contains('open')) return;
+				const next = e.relatedTarget as Node | null;
+				if (next && (dropdown.contains(next) || menuBtn.contains(next))) return;
+				if (next) closeMenu();
 			});
 
 			document.addEventListener('click', (e) => {
@@ -239,14 +252,18 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 			});
 		});
 
+		const activeIntersecting = new Set<string>();
 		const observer = new IntersectionObserver(
 			(entries) => {
-				if (scrollSpyLocked) return;
 				entries.forEach((entry) => {
-					if (entry.isIntersecting && sectionIds.includes(entry.target.id)) {
-						setActive(entry.target.id);
+					if (sectionIds.includes(entry.target.id)) {
+						if (entry.isIntersecting) activeIntersecting.add(entry.target.id);
+						else activeIntersecting.delete(entry.target.id);
 					}
 				});
+				if (scrollSpyLocked) return;
+				const topmost = sectionIds.find((id) => activeIntersecting.has(id));
+				if (topmost) setActive(topmost);
 			},
 			{ root: null, rootMargin: '-20% 0px -60% 0px', threshold: 0 }
 		);
@@ -284,7 +301,6 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 	}
 
 	setupHeader();
-	document.addEventListener('astro:page-load', setupHeader);
 </script>
 
 <style>
@@ -395,8 +411,8 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 		.terminal-toggle-btn:hover {
 			background: #27272a;
 			color: #ffffff;
-			border-color: rgba(249, 115, 22, 0.65);
-			box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22), 0 0 8px rgba(249, 115, 22, 0.25);
+			border-color: rgba(var(--accent-rgb), 0.65);
+			box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22), 0 0 8px rgba(var(--accent-rgb), 0.25);
 			transform: translateY(-1px);
 		}
 	}
@@ -409,9 +425,9 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 	@media (hover: hover) {
 		:global(html[data-theme="dark"]) .terminal-toggle-btn:hover {
 			background: #000000;
-			color: #f97316;
-			border-color: rgba(249, 115, 22, 0.75);
-			box-shadow: 0 0 14px rgba(249, 115, 22, 0.28);
+			color: var(--accent-text);
+			border-color: rgba(var(--accent-rgb), 0.75);
+			box-shadow: 0 0 14px rgba(var(--accent-rgb), 0.28);
 			transform: translateY(-1px);
 		}
 	}
@@ -440,7 +456,7 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 	}
 	:global(html[data-theme="dark"]) .mobile-menu-btn {
 		color: #cbd5e1;
-		border-color: rgba(255, 255, 255, 0.15);
+		border-color: var(--border-strong);
 	}
 	@media (hover: hover) {
 		:global(html[data-theme="dark"]) .mobile-menu-btn:hover {
@@ -520,9 +536,9 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 		.mobile-nav-dropdown {
 			display: none;
 			flex-direction: column;
-			width: calc(100% + 1.7rem);
-			margin: 0 -0.85rem;
-			padding: 0.5rem 0.85rem 0.85rem;
+			width: calc(100% + max(0.85rem, env(safe-area-inset-left)) + max(0.85rem, env(safe-area-inset-right)));
+			margin: 0 calc(-1 * max(0.85rem, env(safe-area-inset-right))) 0 calc(-1 * max(0.85rem, env(safe-area-inset-left)));
+			padding: 0.5rem max(0.85rem, env(safe-area-inset-right)) 0.85rem max(0.85rem, env(safe-area-inset-left));
 			background: var(--header-bg);
 			border-top: 1px solid var(--border-color);
 			box-shadow: 0 10px 25px rgba(0, 0, 0, 0.12);

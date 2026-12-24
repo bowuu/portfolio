@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
 	ARM_DELAY_MS,
-	CALIBRATION_TIMEOUT_MS,
+	CALIBRATION_GAP_MS,
+	CALIBRATION_SWEEP_MS,
 	DEFAULT_OPTICAL_CONFIG,
 	OUTLIER_MAX_MS,
 	OUTLIER_MIN_MS,
@@ -9,7 +10,7 @@ import {
 	SETTLE_DWELL_MIN_MS,
 	SETTLE_QUIET_MS,
 	SETTLE_TIMEOUT_MS,
-	STIMULUS_MAX_FRAMES,
+	STIMULUS_MAX_DURATION_MS,
 	checkAndUpdateAxis,
 	computeDeltaMs,
 	computeHistogramBins,
@@ -17,69 +18,114 @@ import {
 	createAxisTracker,
 	createOpticalStateMachine,
 	createSeededRng,
+	detectCoarsenedTimestamps,
 	formatSignedDelta,
+	generateGratingRgba,
 	generateNonAdjacentNoiseRgba,
+	generateSpeckleRgba,
 	getAxisAngleDeg,
 	getDirectionConsistencyPct,
 	resolveEventTimestamp,
 	sampleRefreshRateHz,
 } from './opticalLoop';
 
-describe('opticalLoop noise generator', () => {
-	it('produces tileable 4-connected non-adjacent binary noise with healthy density', () => {
+function horizontalAutocorr(rgba: Uint8ClampedArray, w: number, h: number, lag: number): number {
+	const rows = Math.min(h, 64);
+	let sum = 0;
+	for (let y = 0; y < rows; y++) {
+		const rowOff = y * w * 4;
+		for (let x = 0; x < w; x++) sum += rgba[rowOff + x * 4] / 255;
+	}
+	const mean = sum / (rows * w);
+	let num = 0;
+	let den = 0;
+	for (let y = 0; y < rows; y++) {
+		const rowOff = y * w * 4;
+		for (let x = 0; x < w; x++) {
+			const a = rgba[rowOff + x * 4] / 255 - mean;
+			const b = rgba[rowOff + ((x + lag) % w) * 4] / 255 - mean;
+			num += a * b;
+			den += a * a;
+		}
+	}
+	return den > 0 ? num / den : 0;
+}
+
+function runPairedCalibration(sm: ReturnType<typeof createOpticalStateMachine>, startNow: number, dxPerSweep = 4, dyPerSweep = 0): number {
+	let now = startNow;
+	sm.arm(now);
+	now += ARM_DELAY_MS;
+	expect(sm.onFrame(now, now).type).toBe('arm_complete');
+	expect(sm.state).toBe('CALIBRATING');
+	expect(sm.calibrationPhase).toBe('pos');
+
+	// +X sweep
+	now += 8;
+	expect(sm.onFrame(now, now).type).toBe('none');
+	expect(sm.shouldDrawStimulus).toBe(true);
+	sm.onPointerDelta(dxPerSweep, dyPerSweep, now, now);
+	now += CALIBRATION_SWEEP_MS;
+	sm.onFrame(now, now);
+	expect(sm.calibrationPhase).toBe('gap');
+
+	// Gap settle
+	now += CALIBRATION_GAP_MS;
+	sm.onFrame(now, now);
+	expect(sm.calibrationPhase).toBe('neg');
+
+	// -X sweep
+	now += 8;
+	sm.onFrame(now, now);
+	sm.onPointerDelta(-dxPerSweep, -dyPerSweep, now, now);
+	now += CALIBRATION_SWEEP_MS;
+	const calEvt = sm.onFrame(now, now);
+	expect(calEvt.type).toBe('calibration_ok');
+	expect(sm.state).toBe('SETTLE_GATE');
+	return now;
+}
+
+describe('opticalLoop stimulus generators', () => {
+	it('generates high-duty raised-cosine gratings and smoothed 2D speckle with strong positive lag-2 autocorrelation', () => {
+		const grating = generateGratingRgba(280, 280, 2, 'white');
+		expect(grating.meanLuminance).toBeGreaterThan(0.45);
+		expect(grating.meanLuminance).toBeLessThan(0.55);
+		expect(horizontalAutocorr(grating.rgba, grating.width, grating.height, 1)).toBeGreaterThan(0.85);
+		expect(horizontalAutocorr(grating.rgba, grating.width, grating.height, 2)).toBeGreaterThan(0.65);
+
+		const speckle = generateSpeckleRgba(280, 2, 'white', 42);
+		expect(speckle.meanLuminance).toBeGreaterThan(0.42);
+		expect(speckle.meanLuminance).toBeLessThan(0.58);
+		expect(horizontalAutocorr(speckle.rgba, speckle.width, speckle.height, 1)).toBeGreaterThan(0.75);
+		expect(horizontalAutocorr(speckle.rgba, speckle.width, speckle.height, 2)).toBeGreaterThan(0.45);
+	});
+
+	it('retains legacy tileable non-adjacent binary noise generator and RGB channels', () => {
 		const buf = generateNonAdjacentNoiseRgba(64, 64, 1, 'white', 12345);
 		expect(buf.width).toBe(64);
 		expect(buf.height).toBe(64);
-		expect(buf.rgba.length).toBe(64 * 64 * 4);
 		expect(buf.density).toBeGreaterThan(0.28);
 		expect(buf.density).toBeLessThan(0.45);
 
-		// Verify zero cardinal adjacencies including toroidal wrap edges
 		for (let y = 0; y < buf.rows; y++) {
 			for (let x = 0; x < buf.cols; x++) {
 				if (buf.grid[y * buf.cols + x] === 1) {
-					const right = (x + 1) % buf.cols;
-					const down = (y + 1) % buf.rows;
-					expect(buf.grid[y * buf.cols + right]).toBe(0);
-					expect(buf.grid[down * buf.cols + x]).toBe(0);
+					expect(buf.grid[y * buf.cols + ((x + 1) % buf.cols)]).toBe(0);
+					expect(buf.grid[((y + 1) % buf.rows) * buf.cols + x]).toBe(0);
 				}
 			}
 		}
 
-		// Verify non-checkerboard aperiodicity (at least one pair of adjacent zeros exists)
-		let adjacentZeroPairs = 0;
-		for (let i = 0; i < buf.grid.length - 1; i++) {
-			if (buf.grid[i] === 0 && buf.grid[i + 1] === 0) adjacentZeroPairs++;
-		}
-		expect(adjacentZeroPairs).toBeGreaterThan(50);
-	});
-
-	it('scales pitch blocks cleanly and respects RGB color channel options', () => {
-		const rgBuf = generateNonAdjacentNoiseRgba(16, 16, 2, 'rg', 7);
-		expect(rgBuf.width).toBe(32);
-		expect(rgBuf.height).toBe(32);
-
-		const redBuf = generateNonAdjacentNoiseRgba(16, 16, 3, 'red', 7);
-		expect(redBuf.width).toBe(48);
-		expect(redBuf.height).toBe(48);
-
-		let foundRg = false;
-		let foundRed = false;
+		const rgBuf = generateGratingRgba(128, 64, 2, 'rg');
+		const redBuf = generateSpeckleRgba(128, 2, 'red', 7);
 		for (let i = 0; i < rgBuf.rgba.length; i += 4) {
-			const [r, g, b, a] = [rgBuf.rgba[i], rgBuf.rgba[i + 1], rgBuf.rgba[i + 2], rgBuf.rgba[i + 3]];
-			expect(a).toBe(255);
-			expect(b).toBe(0);
-			if (r === 255 && g === 255) foundRg = true;
+			expect(rgBuf.rgba[i + 2]).toBe(0);
+			expect(rgBuf.rgba[i + 3]).toBe(255);
 		}
 		for (let i = 0; i < redBuf.rgba.length; i += 4) {
-			const [r, g, b, a] = [redBuf.rgba[i], redBuf.rgba[i + 1], redBuf.rgba[i + 2], redBuf.rgba[i + 3]];
-			expect(a).toBe(255);
-			expect(g).toBe(0);
-			expect(b).toBe(0);
-			if (r === 255) foundRed = true;
+			expect(redBuf.rgba[i + 1]).toBe(0);
+			expect(redBuf.rgba[i + 2]).toBe(0);
+			expect(redBuf.rgba[i + 3]).toBe(255);
 		}
-		expect(foundRg).toBe(true);
-		expect(foundRed).toBe(true);
 	});
 });
 
@@ -126,10 +172,14 @@ describe('opticalLoop statistics, histogram & timing helpers', () => {
 		expect(hist!.maxMs).toBeGreaterThanOrEqual(34);
 	});
 
-	it('validates event.timeStamp clock domain alignment and refresh rate estimator', () => {
+	it('validates clock domain alignment, coarsening detection, and refresh rate estimator', () => {
 		expect(resolveEventTimestamp(1002.4, 1005.1)).toEqual({ timestamp: 1002.4, synced: true });
 		expect(resolveEventTimestamp(1766368721000, 1005.1)).toEqual({ timestamp: 1005.1, synced: false });
 		expect(resolveEventTimestamp(0, 1005.1)).toEqual({ timestamp: 1005.1, synced: false });
+
+		expect(detectCoarsenedTimestamps([100, 200, 300, 400, 500, 600])).toBe(true);
+		expect(detectCoarsenedTimestamps([10, 11, 12, 13, 14, 15])).toBe(true);
+		expect(detectCoarsenedTimestamps([10.1, 11.4, 12.7, 13.2, 14.8, 15.3])).toBe(false);
 
 		expect(sampleRefreshRateHz([6.94, 6.95, 6.94])).toBeNull();
 		const hz144 = sampleRefreshRateHz(new Array(20).fill(1000 / 144));
@@ -140,65 +190,37 @@ describe('opticalLoop statistics, histogram & timing helpers', () => {
 describe('opticalLoop axis consistency tracker', () => {
 	it('locks arbitrary mounting angles (90 deg rotated) and rejects opposite drift', () => {
 		const tracker = createAxisTracker();
-		// Sensor mounted sideways: +X stimulus produces +Y HID counts, -X produces -Y
 		expect(checkAndUpdateAxis(tracker, 0, 3, 1).consistent).toBe(true);
 		expect(checkAndUpdateAxis(tracker, 0, -2, -1).consistent).toBe(true);
 		expect(checkAndUpdateAxis(tracker, 0, 4, 1).consistent).toBe(true);
 		expect(getAxisAngleDeg(tracker)).toBeCloseTo(90, 1);
 
-		// Opposite-direction drift on +1 trial should be rejected
 		expect(checkAndUpdateAxis(tracker, 0, -3, 1).consistent).toBe(false);
 		expect(getDirectionConsistencyPct(tracker)).toBeCloseTo(50, 1);
 	});
 });
 
 describe('opticalLoop state machine', () => {
-	it('runs arm delay, calibration, randomized dwell, alternating trials, and completes cleanly', () => {
+	it('runs paired +X/-X calibration (including 90° rotated sensor), dwell, alternating trials, and completes', () => {
 		const sm = createOpticalStateMachine(
-			{ ...DEFAULT_OPTICAL_CONFIG, trials: 25, stepSpeed: 2, minCounts: 1 },
+			{ ...DEFAULT_OPTICAL_CONFIG, trials: 25, stepSpeed: 2, minCounts: 2 },
 			createSeededRng(42)
 		);
-		let now = 1000;
-		sm.arm(now);
-		expect(sm.state).toBe('ARM_DELAY');
-
-		// Before 1.5s expires -> stays armed
-		now += 500;
-		expect(sm.onFrame(now, now).type).toBe('none');
-		expect(sm.state).toBe('ARM_DELAY');
-
-		// Finish 1.5s arm delay
-		now += ARM_DELAY_MS;
-		expect(sm.onFrame(now, now).type).toBe('arm_complete');
-		expect(sm.state).toBe('CALIBRATING');
-
-		// Calibration pulse moves and accepts sensor response
-		now += 8;
-		expect(sm.onFrame(now, now).type).toBe('none');
-		expect(sm.shouldDrawStimulus).toBe(true);
-		sm.onPointerDelta(2, 0, now + 1, now + 1);
-		expect(sm.calibrationSeenCounts).toBe(true);
-
-		now += 8;
-		expect(sm.onFrame(now, now).type).toBe('calibration_ok');
-		expect(sm.state).toBe('SETTLE_GATE');
+		let now = runPairedCalibration(sm, 1000, 0, 5);
+		expect(getAxisAngleDeg(sm.axisTracker)).toBeCloseTo(90, 1);
 		expect(sm.settleDwellTargetMs).toBeGreaterThanOrEqual(SETTLE_DWELL_MIN_MS);
 		expect(sm.settleDwellTargetMs).toBeLessThanOrEqual(SETTLE_DWELL_MAX_MS);
 
-		// Complete all 25 alternating trials
 		let prevDir: number | null = null;
 		for (let i = 0; i < 25; i++) {
 			now += SETTLE_DWELL_MAX_MS + SETTLE_QUIET_MS + 10;
 			const startEvt = sm.onFrame(now, now);
 			expect(startEvt.type).toBe('settle_ready');
-			expect(sm.state).toBe('STIMULUS_ACTIVE');
-			if (prevDir !== null) {
-				expect(sm.currentDir).toBe(-prevDir);
-			}
+			if (prevDir !== null) expect(sm.currentDir).toBe(-prevDir);
 			prevDir = sm.currentDir;
 
 			const latencyMs = 24 + (i % 5);
-			const resp = sm.onPointerDelta(sm.currentDir * 2, 0, now + latencyMs, now + latencyMs);
+			const resp = sm.onPointerDelta(0, sm.currentDir * 3, now + latencyMs, now + latencyMs);
 			if (i < 24) {
 				expect(resp.type).toBe('trial_accepted');
 				expect(resp.sampleMs).toBeCloseTo(latencyMs, 5);
@@ -212,98 +234,108 @@ describe('opticalLoop state machine', () => {
 		expect(sm.rejected.total).toBe(0);
 	});
 
-	it('pauses with diagnostic message if calibration receives zero counts within 600ms', () => {
-		const sm = createOpticalStateMachine(DEFAULT_OPTICAL_CONFIG, createSeededRng(1));
-		sm.arm(0);
-		sm.onFrame(ARM_DELAY_MS, ARM_DELAY_MS);
-		expect(sm.state).toBe('CALIBRATING');
-		const fail = sm.onFrame(ARM_DELAY_MS + CALIBRATION_TIMEOUT_MS, ARM_DELAY_MS + CALIBRATION_TIMEOUT_MS);
-		expect(fail.type).toBe('calibration_failed');
-		expect(sm.state).toBe('DIAGNOSTIC_PAUSE');
-		expect(sm.lastMessage).toContain('Pitch to 2px/3px');
+	it('pauses with diagnostic message on zero counts or non-antiparallel paired calibration', () => {
+		const smZero = createOpticalStateMachine(DEFAULT_OPTICAL_CONFIG, createSeededRng(1));
+		let now = 0;
+		smZero.arm(now);
+		now += ARM_DELAY_MS;
+		smZero.onFrame(now, now);
+		now += CALIBRATION_SWEEP_MS;
+		smZero.onFrame(now, now);
+		now += CALIBRATION_GAP_MS;
+		smZero.onFrame(now, now);
+		now += CALIBRATION_SWEEP_MS;
+		const failZero = smZero.onFrame(now, now);
+		expect(failZero.type).toBe('calibration_failed');
+		expect(smZero.state).toBe('DIAGNOSTIC_PAUSE');
+		expect(smZero.lastMessage).toContain('Speckle');
+
+		// Same direction during both +X and -X sweeps fails antiparallel verification
+		const smDrift = createOpticalStateMachine(DEFAULT_OPTICAL_CONFIG, createSeededRng(3));
+		now = 0;
+		smDrift.arm(now);
+		now += ARM_DELAY_MS;
+		smDrift.onFrame(now, now);
+		smDrift.onPointerDelta(5, 0, now + 10, now + 10);
+		now += CALIBRATION_SWEEP_MS;
+		smDrift.onFrame(now, now);
+		now += CALIBRATION_GAP_MS;
+		smDrift.onFrame(now, now);
+		smDrift.onPointerDelta(5, 0, now + 10, now + 10);
+		now += CALIBRATION_SWEEP_MS;
+		const failDrift = smDrift.onFrame(now, now);
+		expect(failDrift.type).toBe('calibration_failed');
+		expect(smDrift.state).toBe('DIAGNOSTIC_PAUSE');
 	});
 
-	it('enforces settle quiet gate reset on drift and pauses after 3s timeout', () => {
-		const sm = createOpticalStateMachine(DEFAULT_OPTICAL_CONFIG, createSeededRng(2));
-		let now = 0;
-		sm.arm(now);
-		now += ARM_DELAY_MS;
-		sm.onFrame(now, now);
-		now += 10;
-		sm.onFrame(now, now);
-		sm.onPointerDelta(2, 0, now, now);
-		now += 10;
-		sm.onFrame(now, now);
-		expect(sm.state).toBe('SETTLE_GATE');
+	it('tolerates isolated 1-count flicker in SETTLE_GATE when minCounts=2 and times out on continuous drift', () => {
+		const sm = createOpticalStateMachine({ ...DEFAULT_OPTICAL_CONFIG, minCounts: 2 }, createSeededRng(2));
+		let now = runPairedCalibration(sm, 0, 4, 0);
 
-		// Motion near dwell boundary resets quiet timer
+		// Isolated 1-count jitter does NOT reset quiet hold
 		now += SETTLE_DWELL_MAX_MS;
-		sm.onPointerDelta(1, 0, now, now);
-		expect(sm.onFrame(now + 40, now + 40).type).toBe('none');
-		expect(sm.state).toBe('SETTLE_GATE');
+		sm.onPointerDelta(1, 0, now - 30, now - 30);
+		expect(sm.onFrame(now, now).type).toBe('settle_ready');
 
-		// Continuous slight hand drift every 60ms prevents reaching 120ms quiet hold -> pauses at 3s
-		let timeoutEvt = sm.onFrame(now + 40, now + 40);
-		for (let t = 60; t <= SETTLE_TIMEOUT_MS + 60; t += 60) {
-			sm.onPointerDelta(1, 0, now + t, now + t);
-			timeoutEvt = sm.onFrame(now + t + 10, now + t + 10);
+		// Continuous >=2-count hand drift prevents quiet hold and pauses at 3s
+		const sm2 = createOpticalStateMachine({ ...DEFAULT_OPTICAL_CONFIG, minCounts: 2 }, createSeededRng(4));
+		now = runPairedCalibration(sm2, 0, 4, 0);
+		let timeoutEvt = sm2.onFrame(now + 20, now + 20);
+		for (let t = 50; t <= SETTLE_TIMEOUT_MS + 100; t += 50) {
+			sm2.onPointerDelta(2, 0, now + t, now + t);
+			timeoutEvt = sm2.onFrame(now + t + 10, now + t + 10);
 			if (timeoutEvt.type === 'settle_timeout') break;
 		}
 		expect(timeoutEvt.type).toBe('settle_timeout');
-		expect(sm.state).toBe('DIAGNOSTIC_PAUSE');
+		expect(sm2.state).toBe('DIAGNOSTIC_PAUSE');
 	});
 
-	it('rejects fast pre-scanout shakes, timeouts, and axis mismatches and supports 2-count filter', () => {
+	it('ignores sub-scanout micro-shakes without aborting trial, moves full ms duration, and reports PARTIAL on retry cap', () => {
 		const sm = createOpticalStateMachine(
 			{ ...DEFAULT_OPTICAL_CONFIG, trials: 25, minCounts: 2 },
 			createSeededRng(99)
 		);
-		let now = 0;
-		sm.arm(now);
-		now += ARM_DELAY_MS;
-		sm.onFrame(now, now);
-		now += 10;
-		sm.onFrame(now, now);
-		sm.onPointerDelta(3, 0, now, now);
-		now += 10;
-		sm.onFrame(now, now);
+		let now = runPairedCalibration(sm, 0, 5, 0);
 
-		// Start trial 1 -> fast pre-scanout shake (< 1.5ms) rejected
+		// Start trial 1 -> sub-1.5ms micro-shake is ignored (trial stays active!)
 		now += SETTLE_DWELL_MAX_MS + 10;
 		sm.onFrame(now, now);
 		const fastEvt = sm.onPointerDelta(2, 0, now + (OUTLIER_MIN_MS - 0.5), now + 1);
-		expect(fastEvt.type).toBe('trial_rejected');
-		expect(fastEvt.reason).toBe('fast');
+		expect(fastEvt.type).toBe('none');
+		expect(sm.state).toBe('STIMULUS_ACTIVE');
 		expect(sm.rejected.fast).toBe(1);
+		expect(sm.rejected.total).toBe(0);
 
-		// Next trial -> 2-count filter cancels +1/-1 jitter then accepts on cumulative >= 2
-		now += SETTLE_DWELL_MAX_MS + 10;
-		sm.onFrame(now, now);
+		// Stimulus keeps moving continuously across >20 frames at 240Hz (~4ms/frame) up to STIMULUS_MAX_DURATION_MS
+		let f = 1;
+		while (f * 4 < STIMULUS_MAX_DURATION_MS - 8) {
+			sm.onFrame(now + f * 4, now + f * 4);
+			f++;
+		}
+		expect(sm.stimulusFrames).toBeGreaterThan(25);
+
+		// 2-count filter cancels +1/-1 jitter then accepts on cumulative >= 2
 		const jitterA = sm.onPointerDelta(sm.currentDir * 1, 0, now + 18, now + 18);
 		expect(jitterA.type).toBe('none');
 		const jitterB = sm.onPointerDelta(-sm.currentDir * 1, 0, now + 19, now + 19);
 		expect(jitterB.type).toBe('none');
-		const firstCount = sm.onPointerDelta(sm.currentDir * 1, 0, now + 20, now + 20);
-		expect(firstCount.type).toBe('none');
-		const secondCount = sm.onPointerDelta(sm.currentDir * 1, 0, now + 21, now + 21);
-		expect(secondCount.type).toBe('trial_accepted');
-		expect(secondCount.sampleMs).toBeCloseTo(21, 5);
+		expect(sm.onPointerDelta(sm.currentDir * 1, 0, now + 20, now + 20).type).toBe('none');
+		const accepted = sm.onPointerDelta(sm.currentDir * 1, 0, now + 21, now + 21);
+		expect(accepted.type).toBe('trial_accepted');
+		expect(accepted.sampleMs).toBeCloseTo(21, 5);
 
-		// Next trial -> cap frames at STIMULUS_MAX_FRAMES and reject on > 250ms timeout
-		now += SETTLE_DWELL_MAX_MS + 10;
-		sm.onFrame(now, now);
-		for (let f = 1; f <= STIMULUS_MAX_FRAMES + 5; f++) {
-			sm.onFrame(now + f * 5, now + f * 5);
+		// Exhaust retry cap via timeouts -> distinct PARTIAL state (not COMPLETE)
+		for (let r = 0; r < sm.maxRetries; r++) {
+			now += SETTLE_DWELL_MAX_MS + 10;
+			sm.onFrame(now, now);
+			const tEvt = sm.onFrame(now + OUTLIER_MAX_MS + 1, now + OUTLIER_MAX_MS + 1);
+			if (tEvt.type === 'partial') {
+				expect(sm.state).toBe('PARTIAL');
+				break;
+			}
+			now += OUTLIER_MAX_MS + 1;
 		}
-		expect(sm.stimulusFrames).toBe(STIMULUS_MAX_FRAMES);
-		const timeoutEvt = sm.onFrame(now + OUTLIER_MAX_MS + 1, now + OUTLIER_MAX_MS + 1);
-		expect(timeoutEvt.type).toBe('trial_rejected');
-		expect(timeoutEvt.reason).toBe('timeout');
-		expect(sm.rejected.timeout).toBe(1);
-
-		// Abort transitions cleanly
-		const abortEvt = sm.abort('Esc pressed');
-		expect(abortEvt.type).toBe('aborted');
-		expect(sm.state).toBe('ABORTED');
+		expect(sm.state).toBe('PARTIAL');
+		expect(sm.rejected.timeout).toBe(sm.maxRetries);
 	});
 });

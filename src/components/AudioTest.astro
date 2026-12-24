@@ -24,9 +24,9 @@
 			<!-- Telemetry HUD Badge -->
 			<div class="header-hud-badge" id="hero-hud-overlay">
 				<div class="hud-badge-wrap" id="hud-badge-wrap">
-					<span id="hero-hud-main" class="hud-main-text mono">Standby</span>
+					<span id="hero-hud-sub" class="hud-sub-text">Standby</span>
 					<span class="hud-sep">▪</span>
-					<span id="hero-hud-sub" class="hud-sub-text">Select Test</span>
+					<span id="hero-hud-main" class="hud-main-text mono">Select Test</span>
 				</div>
 			</div>
 			<span id="audio-live-status" class="audio-sr-only" aria-live="polite" aria-atomic="true"></span>
@@ -791,8 +791,8 @@
 			try {
 				if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
 					if (heroHudMain && heroHudSub) {
-						heroHudMain.textContent = 'Mic Unsupported';
-						heroHudSub.textContent = 'API Unavailable';
+						heroHudSub.textContent = 'Mic Error';
+						heroHudMain.textContent = 'API Unavailable';
 					}
 					announceStatus('Microphone API unavailable in this browser.');
 					return false;
@@ -822,8 +822,8 @@
 								micVisualizerGain.gain.setTargetAtTime(0.0, now, 0.02);
 							}
 							if (heroHudMain && heroHudSub) {
-								heroHudMain.textContent = 'Mic Ended';
-								heroHudSub.textContent = 'Switched to Sim';
+								heroHudSub.textContent = 'Mic Ended';
+								heroHudMain.textContent = 'Switched to Sim';
 							}
 							syncAudioIdleHint();
 							announceStatus('Microphone input ended; switched back to simulated audio.');
@@ -839,8 +839,8 @@
 				if (myMicToken !== micRequestToken) return false;
 				console.warn('Microphone access denied or error:', err);
 				if (heroHudMain && heroHudSub) {
-					heroHudMain.textContent = 'Mic Blocked';
-					heroHudSub.textContent = 'Permission Denied';
+					heroHudSub.textContent = 'Mic Blocked';
+					heroHudMain.textContent = 'Permission Denied';
 				}
 				announceStatus('Microphone permission denied or unavailable.');
 				return false;
@@ -916,44 +916,44 @@
 			if (!heroHudMain || !heroHudSub) return;
 
 			if (currentSourceMode === 'mic') {
-				heroHudMain.textContent = 'Microphone';
 				heroHudSub.textContent = 'Live Capture';
+				heroHudMain.textContent = 'Microphone';
 				return;
 			}
 
 			const prefix = currentSourceMode === 'both' ? 'Mic + ' : '';
 
 			if (activeMode === 'none') {
-				heroHudMain.textContent = currentSourceMode === 'both' ? 'Mic Active' : 'Standby';
-				heroHudSub.textContent = currentSourceMode === 'both' ? 'Sim Ready' : 'Select Test';
+				heroHudSub.textContent = currentSourceMode === 'both' ? 'Mic Active' : 'Standby';
+				heroHudMain.textContent = currentSourceMode === 'both' ? 'Sim Ready' : 'Select Test';
 				return;
 			}
 
 			if (activeMode === 'left') {
+				heroHudSub.textContent = voiceFallbackActive ? 'Fallback 1k' : '100% Left';
 				heroHudMain.textContent = `${prefix}Left Channel`;
-				heroHudSub.textContent = voiceFallbackActive ? 'Fallback 1 kHz' : '100% Left';
 			} else if (activeMode === 'right') {
+				heroHudSub.textContent = voiceFallbackActive ? 'Fallback 1k' : '100% Right';
 				heroHudMain.textContent = `${prefix}Right Channel`;
-				heroHudSub.textContent = voiceFallbackActive ? 'Fallback 1 kHz' : '100% Right';
 			} else if (activeMode === 'inphase') {
+				heroHudSub.textContent = voiceFallbackActive ? 'Fallback 1k' : 'In-Phase';
 				heroHudMain.textContent = `${prefix}Center (0°)`;
-				heroHudSub.textContent = voiceFallbackActive ? 'Fallback 1 kHz' : 'In-Phase';
 			} else if (activeMode === 'outphase') {
+				heroHudSub.textContent = voiceFallbackActive ? 'Fallback 1k' : 'Inverted';
 				heroHudMain.textContent = `${prefix}Out-of-Phase (180°)`;
-				heroHudSub.textContent = voiceFallbackActive ? 'Fallback 1 kHz' : 'Inverted Polarity';
 			} else if (activeMode === 'tone') {
-				heroHudMain.textContent = `${prefix}${Math.round(currentToneHz).toLocaleString()} Hz`;
 				heroHudSub.textContent = toneNyquistCapped ? 'Nyquist Cap' : getBandTag(currentToneHz);
-			} else if (activeMode === 'sweep') {
 				heroHudMain.textContent = `${prefix}${Math.round(currentToneHz).toLocaleString()} Hz`;
+			} else if (activeMode === 'sweep') {
 				heroHudSub.textContent = 'Auto Sweep';
+				heroHudMain.textContent = `${prefix}${Math.round(currentToneHz).toLocaleString()} Hz`;
 			} else if (activeMode === 'noise') {
 				if (activeNoiseType === 'pink') {
-					heroHudMain.textContent = `${prefix}Pink (1/f)`;
-					heroHudSub.textContent = 'Equal Energy/Oct';
+					heroHudSub.textContent = '1/f Noise';
+					heroHudMain.textContent = `${prefix}Pink Noise`;
 				} else {
-					heroHudMain.textContent = `${prefix}White Noise`;
 					heroHudSub.textContent = 'Flat PSD';
+					heroHudMain.textContent = `${prefix}White Noise`;
 				}
 			}
 		}
@@ -1249,8 +1249,8 @@
 			if (myToken !== playToken) return;
 			if (ctx.state !== 'running') {
 				if (heroHudMain && heroHudSub) {
-					heroHudMain.textContent = 'Audio Blocked';
-					heroHudSub.textContent = 'Tap to Retry';
+					heroHudSub.textContent = 'Blocked';
+					heroHudMain.textContent = 'Tap to Retry';
 				}
 				announceStatus('Audio context is suspended; interact with the page and retry the sweep.');
 				return;
@@ -1292,8 +1292,8 @@
 				if (!audioCtx || audioCtx.state === 'suspended') {
 					stopAllAudio();
 					if (heroHudMain && heroHudSub) {
-						heroHudMain.textContent = 'Sweep Paused';
-						heroHudSub.textContent = 'Audio Suspended';
+						heroHudSub.textContent = 'Paused';
+						heroHudMain.textContent = 'Audio Suspended';
 					}
 					announceStatus('Frequency sweep stopped because audio was suspended.');
 					return;
@@ -2906,21 +2906,41 @@
 
 	.audio-idle-hint {
 		position: absolute;
-		inset: 0;
-		display: flex;
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
+		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		gap: 0.45em;
-		padding: 0 1em;
+		max-width: calc(100% - 2em);
+		padding: 0.34em 0.85em;
+		border-radius: 999px;
+		background: #d9dee5;
+		border: 1px solid rgba(15, 23, 42, 0.1);
 		text-align: center;
 		font-size: 0.78em;
 		font-weight: 500;
-		color: rgba(var(--gray), 0.72);
+		color: rgba(var(--gray), 0.78);
 		letter-spacing: 0.01em;
+		line-height: 1.25;
+		white-space: nowrap;
 		pointer-events: none;
 		z-index: 1;
 		opacity: 1;
-		transition: opacity 0.2s ease;
+		transition: opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
+	}
+	:global(html[data-theme="dark"]) .audio-idle-hint {
+		background: #090a0d;
+		border-color: rgba(255, 255, 255, 0.08);
+		color: rgba(var(--gray), 0.74);
+	}
+	@media (max-width: 440px) {
+		.audio-idle-hint {
+			white-space: normal;
+			border-radius: 10px;
+			padding: 0.38em 0.75em;
+		}
 	}
 	.audio-idle-hint.is-hidden {
 		opacity: 0;
@@ -3005,11 +3025,12 @@
 	}
 
 	.hud-main-text {
-		font-size: 1.05em;
+		font-size: 1.02em;
 		font-weight: 800;
 		color: rgb(var(--black));
 		line-height: 1;
 		white-space: nowrap;
+		font-variant-numeric: tabular-nums;
 	}
 
 	:global(html[data-theme="dark"]) .hud-main-text {

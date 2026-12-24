@@ -45,7 +45,7 @@
 		<div class="section-content-inner">
 
 	<p class="benchmark-desc">
-		Inspect monitor pixel response times, sample-and-hold motion blur, overdrive coronas, dead/stuck pixels, panel uniformity, and local dimming blooming.
+		Inspect motion blur, pixel response, overdrive coronas, dead/stuck pixels, uniformity, and local dimming.
 	</p>
 
 	<!-- MOTION CONTROLS TOOLBAR -->
@@ -71,11 +71,60 @@
 			<button class="seg-btn active" data-trajectory="wrap" aria-pressed="true" type="button" title="Continuous pursuit tracking (wrap-around)">Wrap</button>
 			<button class="seg-btn" data-trajectory="bounce" aria-pressed="false" type="button" title="Bidirectional rebound (ping-pong)">Bounce</button>
 		</div>
+
+		<button id="open-motion-fullscreen-btn" class="motion-fs-btn" type="button" title="Open Motion Test in Fullscreen" aria-label="Open motion test in fullscreen">
+			<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+				<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+			</svg>
+			<span>Fullscreen</span>
+		</button>
 	</div>
 
 	<!-- MOTION CANVAS VIEWPORT -->
-	<div class="motion-viewport-wrap" id="motion-viewport-wrap">
+	<div class="motion-viewport-wrap" id="motion-viewport-wrap" tabindex="-1">
 		<canvas id="motion-canvas" width="960" height="150" class="motion-canvas" role="img" aria-label="Display motion blur and ghosting test canvas"></canvas>
+		<div class="motion-fs-hud hidden" id="motion-fs-hud" aria-label="Fullscreen Motion Controls">
+			<div class="motion-fs-readout mono" id="motion-fs-readout" aria-live="off">
+				<span id="motion-fs-fps">-- FPS</span>
+				<span class="motion-fs-sep" aria-hidden="true">▪</span>
+				<span id="motion-fs-jitter">&plusmn;0.00 ms</span>
+			</div>
+			<div class="motion-fs-controls">
+				<div class="segmented-control motion-fs-seg" role="group" aria-label="Fullscreen Motion Speed">
+					<button class="seg-btn" data-speed="240" aria-pressed="false" type="button" title="240 pixels per second">240</button>
+					<button class="seg-btn active" data-speed="480" aria-pressed="true" type="button" title="480 pixels per second">480</button>
+					<button class="seg-btn" data-speed="960" aria-pressed="false" type="button" title="960 pixels per second">960</button>
+				</div>
+				<div class="segmented-control motion-fs-seg" role="group" aria-label="Fullscreen Motion Pattern">
+					<button class="seg-btn active" data-pattern="chip" aria-pressed="true" type="button" title="Silicon IC Package">Chip</button>
+					<button class="seg-btn" data-pattern="bars" aria-pressed="false" type="button" title="Pursuit Bars">Bars</button>
+					<button class="seg-btn" data-pattern="checker" aria-pressed="false" type="button" title="Checkerboard">Checker</button>
+				</div>
+				<div class="segmented-control motion-fs-seg" role="group" aria-label="Fullscreen Motion Direction">
+					<button class="seg-btn" data-direction="left" aria-pressed="false" type="button" title="Move Left" aria-label="Move Left">L</button>
+					<button class="seg-btn active" data-direction="right" aria-pressed="true" type="button" title="Move Right" aria-label="Move Right">R</button>
+				</div>
+				<div class="segmented-control motion-fs-seg" role="group" aria-label="Fullscreen Motion Trajectory">
+					<button class="seg-btn active" data-trajectory="wrap" aria-pressed="true" type="button" title="Wrap-around">Wrap</button>
+					<button class="seg-btn" data-trajectory="bounce" aria-pressed="false" type="button" title="Ping-pong bounce">Bounce</button>
+				</div>
+				<button id="motion-fs-toggle-btn" class="motion-fs-action-btn" type="button" aria-pressed="false" title="Start / Stop (Space)" aria-label="Start display motion benchmark">
+					<svg id="motion-fs-icon-stop" viewBox="0 0 24 24" width="12" height="12" fill="currentColor" class="hidden" aria-hidden="true">
+						<rect x="5" y="5" width="14" height="14" rx="2"/>
+					</svg>
+					<svg id="motion-fs-icon-play" viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true">
+						<polygon points="5 3 19 12 5 21 5 3"/>
+					</svg>
+					<span id="motion-fs-toggle-text">Start</span>
+				</button>
+				<button id="motion-fs-exit-btn" class="motion-fs-close-btn" type="button" aria-label="Exit Fullscreen Motion Test" title="Exit Fullscreen (Esc)">
+					<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+						<line x1="18" y1="6" x2="6" y2="18"></line>
+						<line x1="6" y1="6" x2="18" y2="18"></line>
+					</svg>
+				</button>
+			</div>
+		</div>
 	</div>
 
 	<!-- VSYNC & HARDWARE TIMING HUD -->
@@ -274,6 +323,8 @@
 		let rafId: number | null = null;
 		let isVisible = false;
 		let isMotionRunning = false;
+		let isMotionFullscreen = false;
+		let motionEnteredNativeFs = false;
 		let isDocHidden = document.hidden;
 		let isDarkTheme = document.documentElement.getAttribute('data-theme') === 'dark';
 		const isMobileTouch =
@@ -288,6 +339,15 @@
 		const droppedEl = document.getElementById('display-dropped');
 		const hdrTagEl = document.getElementById('display-hdr-tag');
 		const depthTagEl = document.getElementById('display-depth-tag');
+		const openMotionFsBtn = document.getElementById('open-motion-fullscreen-btn');
+		const motionFsHud = document.getElementById('motion-fs-hud');
+		const motionFsFpsEl = document.getElementById('motion-fs-fps');
+		const motionFsJitterEl = document.getElementById('motion-fs-jitter');
+		const motionFsToggleBtn = document.getElementById('motion-fs-toggle-btn');
+		const motionFsStopIcon = document.getElementById('motion-fs-icon-stop');
+		const motionFsPlayIcon = document.getElementById('motion-fs-icon-play');
+		const motionFsToggleText = document.getElementById('motion-fs-toggle-text');
+		const motionFsExitBtn = document.getElementById('motion-fs-exit-btn');
 
 		let frameTimes: number[] = [];
 		let lastFpsUpdate = 0;
@@ -335,8 +395,9 @@
 			const rect = viewportWrap?.getBoundingClientRect();
 			if (!rect || rect.width === 0) return;
 			const dpr = window.devicePixelRatio || 1;
+			const cssH = isMotionFullscreen ? Math.max(150, Math.round(rect.height || window.innerHeight)) : 150;
 			const targetW = Math.round(rect.width * dpr);
-			const targetH = Math.round(150 * dpr);
+			const targetH = Math.round(cssH * dpr);
 			const cssWidth = targetW / dpr;
 			let justInitialized = false;
 			if (!hasInitializedPos) {
@@ -466,14 +527,15 @@
 			const totalWidth = barWidth * 8;
 			const startX = Math.round(x - totalWidth / 2);
 			const marginY = Math.round(12 * dpr);
-			const barHeight = h - marginY * 2;
+			const barHeight = Math.min(h - marginY * 2, Math.round(420 * dpr));
+			const startY = Math.round(h / 2 - barHeight / 2);
 			const tickH = Math.round(8 * dpr);
 
 			ctx.save();
 			for (let i = 0; i < 8; i++) {
 				const bx = startX + i * barWidth;
 				ctx.fillStyle = (i % 2 === 0) ? (isDark ? '#fafafa' : '#0f172a') : (isDark ? '#09090b' : '#f8fafc');
-				ctx.fillRect(bx, marginY, barWidth, barHeight);
+				ctx.fillRect(bx, startY, barWidth, barHeight);
 
 				// Contrast tick markers
 				ctx.fillStyle = (i % 2 === 0) ? '#f97316' : '#38bdf8';
@@ -652,6 +714,8 @@
 					jitterEl.classList.remove('is-idle');
 					jitterEl.title = 'Standard deviation of frame intervals (excludes stalls >100 ms)';
 				}
+				if (motionFsFpsEl) motionFsFpsEl.textContent = `${currentFps} FPS`;
+				if (motionFsJitterEl) motionFsJitterEl.textContent = `±${stdDev.toFixed(2)} ms`;
 				if (droppedEl) droppedEl.textContent = `${droppedFrames} dropped`;
 			}
 
@@ -695,6 +759,42 @@
 		const toggleDisplayPlayIcon = document.getElementById('toggle-display-icon-play');
 		const toggleDisplayText = document.getElementById('toggle-display-text');
 
+		function syncMotionToggleUI(running: boolean) {
+			const label = running ? 'Stop' : 'Start';
+			const title = running ? 'Stop display motion benchmark' : 'Start display motion benchmark';
+			toggleDisplayBtn?.setAttribute('aria-pressed', String(running));
+			toggleDisplayStopIcon?.classList.toggle('hidden', !running);
+			toggleDisplayPlayIcon?.classList.toggle('hidden', running);
+			if (toggleDisplayText) toggleDisplayText.textContent = label;
+			toggleDisplayBtn?.setAttribute('title', title);
+			toggleDisplayBtn?.setAttribute('aria-label', title);
+
+			motionFsToggleBtn?.setAttribute('aria-pressed', String(running));
+			motionFsStopIcon?.classList.toggle('hidden', !running);
+			motionFsPlayIcon?.classList.toggle('hidden', running);
+			if (motionFsToggleText) motionFsToggleText.textContent = label;
+			motionFsToggleBtn?.setAttribute('aria-label', title);
+		}
+
+		function startMotion() {
+			isMotionRunning = true;
+			frameTimes = [];
+			droppedFrames = 0;
+			expectedFrameMs = 16.67;
+			lastFpsUpdate = 0;
+			if (jitterEl) jitterEl.textContent = '±0.00';
+			if (motionFsFpsEl) motionFsFpsEl.textContent = '-- FPS';
+			if (motionFsJitterEl) motionFsJitterEl.textContent = '±0.00 ms';
+			if (droppedEl) droppedEl.textContent = '0 dropped';
+			if (frameTimeEl) frameTimeEl.title = '';
+			if (fpsUnitEl) fpsUnitEl.classList.remove('hidden');
+			syncMotionToggleUI(true);
+			lastTimestamp = performance.now();
+			if ((isVisible || isMotionFullscreen) && !isDocHidden && !rafId) {
+				rafId = requestAnimationFrame(renderLoop);
+			}
+		}
+
 		function stopMotion() {
 			isMotionRunning = false;
 			if (rafId) {
@@ -705,12 +805,7 @@
 			droppedFrames = 0;
 			expectedFrameMs = 16.67;
 			lastFpsUpdate = 0;
-			toggleDisplayBtn?.setAttribute('aria-pressed', 'false');
-			toggleDisplayStopIcon?.classList.add('hidden');
-			toggleDisplayPlayIcon?.classList.remove('hidden');
-			if (toggleDisplayText) toggleDisplayText.textContent = 'Start';
-			toggleDisplayBtn?.setAttribute('title', 'Start display motion benchmark');
-			toggleDisplayBtn?.setAttribute('aria-label', 'Start display motion benchmark');
+			syncMotionToggleUI(false);
 			if (fpsEl) {
 				fpsEl.textContent = '--';
 				fpsEl.classList.add('is-idle');
@@ -724,46 +819,36 @@
 				jitterEl.textContent = '±0.00';
 				jitterEl.classList.add('is-idle');
 			}
+			if (motionFsFpsEl) motionFsFpsEl.textContent = '-- FPS';
+			if (motionFsJitterEl) motionFsJitterEl.textContent = '±0.00 ms';
 			if (droppedEl) droppedEl.textContent = '0 dropped';
 			drawFrame();
 		}
 
-		toggleDisplayBtn?.addEventListener('click', () => {
+		function toggleMotion() {
 			if (isMotionRunning) {
 				stopMotion();
 			} else {
-				isMotionRunning = true;
-				toggleDisplayBtn.setAttribute('aria-pressed', 'true');
-				frameTimes = [];
-				droppedFrames = 0;
-				expectedFrameMs = 16.67;
-				lastFpsUpdate = 0;
-				if (jitterEl) jitterEl.textContent = '±0.00';
-				if (droppedEl) droppedEl.textContent = '0 dropped';
-				if (frameTimeEl) frameTimeEl.title = '';
-				toggleDisplayStopIcon?.classList.remove('hidden');
-				toggleDisplayPlayIcon?.classList.add('hidden');
-				if (toggleDisplayText) toggleDisplayText.textContent = 'Stop';
-				toggleDisplayBtn.setAttribute('title', 'Stop display motion benchmark');
-				toggleDisplayBtn.setAttribute('aria-label', 'Stop display motion benchmark');
-				if (fpsUnitEl) fpsUnitEl.classList.remove('hidden');
-				lastTimestamp = performance.now();
-				if (isVisible && !isDocHidden && !rafId) {
-					rafId = requestAnimationFrame(renderLoop);
-				}
+				startMotion();
 			}
-		});
+		}
+
+		toggleDisplayBtn?.addEventListener('click', toggleMotion);
+		motionFsToggleBtn?.addEventListener('click', toggleMotion);
+
+		function syncSegGroup(btns: NodeListOf<Element>, attr: string, activeValue: string) {
+			btns.forEach((b) => {
+				const isMatch = b.getAttribute(attr) === activeValue;
+				b.classList.toggle('active', isMatch);
+				b.setAttribute('aria-pressed', String(isMatch));
+			});
+		}
 
 		// Direction button controls (Left / Right)
 		const directionBtns = document.querySelectorAll('.display-test-card .seg-btn[data-direction]');
 		function updateDirectionUI(dir: 1 | -1) {
 			motionDir = dir;
-			directionBtns.forEach((btn) => {
-				const bDir = btn.getAttribute('data-direction');
-				const isActive = (dir === -1 && bDir === 'left') || (dir === 1 && bDir === 'right');
-				btn.classList.toggle('active', isActive);
-				btn.setAttribute('aria-pressed', String(isActive));
-			});
+			syncSegGroup(directionBtns, 'data-direction', dir === -1 ? 'left' : 'right');
 		}
 
 		directionBtns.forEach((btn) => {
@@ -777,14 +862,9 @@
 		const trajectoryBtns = document.querySelectorAll('.display-test-card .seg-btn[data-trajectory]');
 		trajectoryBtns.forEach((btn) => {
 			btn.addEventListener('click', () => {
-				trajectoryBtns.forEach(b => {
-					b.classList.remove('active');
-					b.setAttribute('aria-pressed', 'false');
-				});
-				btn.classList.add('active');
-				btn.setAttribute('aria-pressed', 'true');
 				const trajAttr = btn.getAttribute('data-trajectory');
 				motionTrajectory = trajAttr === 'bounce' ? 'bounce' : 'wrap';
+				syncSegGroup(trajectoryBtns, 'data-trajectory', motionTrajectory);
 				if (motionTrajectory === 'bounce') {
 					const halfW = patternType === 'checker' ? 100 : (patternType === 'bars' ? 96 : 63);
 					const curDpr = window.devicePixelRatio || 1;
@@ -815,14 +895,9 @@
 		const speedBtns = document.querySelectorAll('.display-test-card .seg-btn[data-speed]');
 		speedBtns.forEach((btn) => {
 			btn.addEventListener('click', () => {
-				speedBtns.forEach(b => {
-					b.classList.remove('active');
-					b.setAttribute('aria-pressed', 'false');
-				});
-				btn.classList.add('active');
-				btn.setAttribute('aria-pressed', 'true');
-				const spd = parseInt(btn.getAttribute('data-speed') || '480', 10);
-				speedPxPerSec = spd;
+				const spdStr = btn.getAttribute('data-speed') || '480';
+				speedPxPerSec = parseInt(spdStr, 10);
+				syncSegGroup(speedBtns, 'data-speed', String(speedPxPerSec));
 			});
 		});
 
@@ -830,14 +905,9 @@
 		const patternBtns = document.querySelectorAll('.display-test-card .seg-btn[data-pattern]');
 		patternBtns.forEach((btn) => {
 			btn.addEventListener('click', () => {
-				patternBtns.forEach(b => {
-					b.classList.remove('active');
-					b.setAttribute('aria-pressed', 'false');
-				});
-				btn.classList.add('active');
-				btn.setAttribute('aria-pressed', 'true');
 				const patAttr = btn.getAttribute('data-pattern');
 				patternType = patAttr === 'bars' || patAttr === 'checker' ? patAttr : 'chip';
+				syncSegGroup(patternBtns, 'data-pattern', patternType);
 				if (motionTrajectory === 'bounce') {
 					const halfW = patternType === 'checker' ? 100 : (patternType === 'bars' ? 96 : 63);
 					const curDpr = window.devicePixelRatio || 1;
@@ -1506,8 +1576,88 @@
 			jumpToGroup(nextGroupIdx);
 		}
 
+		function getFullscreenElement(): Element | null {
+			const doc = document as Document & {
+				webkitFullscreenElement?: Element | null;
+				mozFullScreenElement?: Element | null;
+				msFullscreenElement?: Element | null;
+			};
+			return (
+				document.fullscreenElement ||
+				doc.webkitFullscreenElement ||
+				doc.mozFullScreenElement ||
+				doc.msFullscreenElement ||
+				null
+			);
+		}
+
+		async function enterMotionFullscreen() {
+			if (!viewportWrap || isMotionFullscreen) return;
+			if (pixelModal && !pixelModal.classList.contains('hidden')) {
+				closePixelChecker();
+			}
+			isMotionFullscreen = true;
+			motionEnteredNativeFs = false;
+			viewportWrap.classList.add('is-fullscreen');
+			viewportWrap.setAttribute('role', 'dialog');
+			viewportWrap.setAttribute('aria-modal', 'true');
+			viewportWrap.setAttribute('aria-label', 'Fullscreen Motion Test');
+			motionFsHud?.classList.remove('hidden');
+			document.documentElement.classList.add('pixel-checker-active');
+			document.body.classList.add('pixel-checker-active');
+			document.documentElement.style.overflow = 'hidden';
+			document.body.style.overflow = 'hidden';
+			pushModalHistory('motion-fullscreen', () => exitMotionFullscreen());
+			requestAnimationFrame(() => {
+				resizeCanvas();
+				if (!isMotionRunning) {
+					startMotion();
+				} else {
+					drawFrame();
+				}
+				viewportWrap.focus({ preventScroll: true });
+			});
+
+			const entered = await requestElementFullscreen(viewportWrap);
+			if (entered) {
+				if (!isMotionFullscreen) {
+					await exitAnyFullscreen();
+				} else {
+					motionEnteredNativeFs = true;
+				}
+			}
+		}
+
+		function exitMotionFullscreen(alsoExitNativeFs = true) {
+			if (!viewportWrap || !isMotionFullscreen) return;
+			isMotionFullscreen = false;
+			const shouldExitNative = alsoExitNativeFs && motionEnteredNativeFs;
+			motionEnteredNativeFs = false;
+			viewportWrap.classList.remove('is-fullscreen');
+			viewportWrap.removeAttribute('role');
+			viewportWrap.removeAttribute('aria-modal');
+			viewportWrap.removeAttribute('aria-label');
+			motionFsHud?.classList.add('hidden');
+			document.documentElement.classList.remove('pixel-checker-active');
+			document.body.classList.remove('pixel-checker-active');
+			document.documentElement.style.overflow = '';
+			document.body.style.overflow = '';
+			if (shouldExitNative) {
+				void exitAnyFullscreen();
+			}
+			popModalHistory('motion-fullscreen');
+			requestAnimationFrame(() => {
+				resizeCanvas();
+				drawFrame();
+				openMotionFsBtn?.focus({ preventScroll: true });
+			});
+		}
+
 		async function openPixelChecker() {
 			if (!pixelModal) return;
+			if (isMotionFullscreen) {
+				exitMotionFullscreen(false);
+			}
 			pixelModal.classList.remove('hidden');
 			openModalFocus(pixelModal, pixelModal);
 			document.documentElement.classList.add('pixel-checker-active');
@@ -1565,23 +1715,23 @@
 		}
 
 		function onFullscreenChange() {
-			const doc = document as Document & {
-				webkitFullscreenElement?: Element | null;
-				mozFullScreenElement?: Element | null;
-				msFullscreenElement?: Element | null;
-			};
-			const isFs = !!(
-				document.fullscreenElement ||
-				doc.webkitFullscreenElement ||
-				doc.mozFullScreenElement ||
-				doc.msFullscreenElement
-			);
-			if (!isFs && pixelModal && !pixelModal.classList.contains('hidden')) {
+			const isFs = !!getFullscreenElement();
+			if (!isFs && isMotionFullscreen && motionEnteredNativeFs) {
+				exitMotionFullscreen(false);
+			} else if (!isFs && pixelModal && !pixelModal.classList.contains('hidden')) {
 				closePixelChecker();
 			}
 		}
 
 		const onDocumentKeyDown = (e: KeyboardEvent) => {
+			if (isMotionFullscreen) {
+				const target = e.target as HTMLElement | null;
+				if (e.key === ' ' && !target?.closest('button, a, input, select, [role="button"]')) {
+					e.preventDefault();
+					toggleMotion();
+				}
+				return;
+			}
 			if (!pixelModal || pixelModal.classList.contains('hidden')) return;
 			const target = e.target as HTMLElement | null;
 			if (e.key === 'm' || e.key === 'M') {
@@ -1692,6 +1842,7 @@
 		displayCard.addEventListener('section-toggle', (e: Event) => {
 			const open = (e as CustomEvent<{ open?: boolean }>).detail?.open ?? true;
 			if (!open) {
+				if (isMotionFullscreen) exitMotionFullscreen();
 				stopMotion();
 			} else {
 				requestAnimationFrame(resizeCanvas);
@@ -1719,6 +1870,9 @@
 			if (wheelResetTimer !== null) {
 				window.clearTimeout(wheelResetTimer);
 				wheelResetTimer = null;
+			}
+			if (isMotionFullscreen) {
+				exitMotionFullscreen();
 			}
 			if (pixelModal && !pixelModal.classList.contains('hidden')) {
 				closePixelChecker();
@@ -1752,6 +1906,8 @@
 			}
 		});
 
+		if (openMotionFsBtn) openMotionFsBtn.addEventListener('click', () => void enterMotionFullscreen());
+		if (motionFsExitBtn) motionFsExitBtn.addEventListener('click', () => exitMotionFullscreen());
 		if (openPixelBtn) openPixelBtn.addEventListener('click', openPixelChecker);
 		if (hidePixelBtn) hidePixelBtn.addEventListener('click', (e) => {
 			e.stopPropagation();
@@ -1948,6 +2104,33 @@
 		margin-bottom: 0.85em;
 	}
 
+	.motion-fs-btn {
+		margin-left: auto;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.42em;
+		height: 31px;
+		padding: 0 0.72em;
+		border-radius: 8px;
+		border: 1px solid var(--border-strong);
+		background: var(--bg-well);
+		color: rgb(var(--gray-dark));
+		font-family: inherit;
+		font-size: 0.78em;
+		font-weight: 700;
+		cursor: pointer;
+		white-space: nowrap;
+		transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+	}
+
+	@media (hover: hover) {
+		.motion-fs-btn:hover {
+			color: rgb(var(--black));
+			background: var(--bg-control-hover);
+			border-color: var(--panel-hover-border);
+		}
+	}
+
 	@media (max-width: 640px) {
 		.motion-toolbar {
 			display: grid;
@@ -1964,6 +2147,12 @@
 			flex: 1;
 			padding: 0.35em 0.3em;
 			font-size: 0.72em;
+		}
+
+		.motion-fs-btn {
+			grid-column: 1 / -1;
+			margin-left: 0;
+			justify-content: center;
 		}
 	}
 	@media (max-width: 400px) {
@@ -2010,6 +2199,211 @@
 
 	:global(html[data-theme="dark"]) .motion-canvas {
 		background-color: var(--bg-well);
+	}
+
+	/* FULLSCREEN MOTION VIEWPORT & FLOATING HUD */
+	.motion-viewport-wrap.is-fullscreen {
+		position: fixed;
+		inset: 0;
+		width: 100vw;
+		height: 100vh;
+		height: 100dvh;
+		margin: 0;
+		border-radius: 0;
+		z-index: 999999;
+		background: #d9dee5;
+		outline: none;
+	}
+
+	:global(html[data-theme="dark"]) .motion-viewport-wrap.is-fullscreen {
+		background: #090a0d;
+	}
+
+	.motion-viewport-wrap.is-fullscreen::after {
+		display: none;
+	}
+
+	.motion-viewport-wrap.is-fullscreen .motion-canvas {
+		height: 100%;
+		border-radius: 0;
+		background: #d9dee5;
+	}
+
+	:global(html[data-theme="dark"]) .motion-viewport-wrap.is-fullscreen .motion-canvas {
+		background: #090a0d;
+	}
+
+	.motion-viewport-wrap:fullscreen,
+	.motion-viewport-wrap:-webkit-full-screen {
+		width: 100vw;
+		height: 100vh;
+		margin: 0;
+		border-radius: 0;
+		background: #d9dee5;
+		outline: none;
+	}
+
+	:global(html[data-theme="dark"]) .motion-viewport-wrap:fullscreen,
+	:global(html[data-theme="dark"]) .motion-viewport-wrap:-webkit-full-screen {
+		background: #090a0d;
+	}
+
+	.motion-viewport-wrap:fullscreen::after,
+	.motion-viewport-wrap:-webkit-full-screen::after {
+		display: none;
+	}
+
+	.motion-viewport-wrap:fullscreen .motion-canvas,
+	.motion-viewport-wrap:-webkit-full-screen .motion-canvas {
+		height: 100%;
+		border-radius: 0;
+		background: #d9dee5;
+	}
+
+	:global(html[data-theme="dark"]) .motion-viewport-wrap:fullscreen .motion-canvas,
+	:global(html[data-theme="dark"]) .motion-viewport-wrap:-webkit-full-screen .motion-canvas {
+		background: #090a0d;
+	}
+
+	.motion-fs-hud {
+		position: absolute;
+		bottom: max(20px, env(safe-area-inset-bottom));
+		left: 50%;
+		transform: translateX(-50%);
+		display: flex;
+		align-items: center;
+		flex-wrap: nowrap;
+		justify-content: center;
+		gap: 0.65em;
+		width: max-content;
+		max-width: calc(100vw - 24px);
+		padding: 0.42em 0.6em 0.42em 0.78em;
+		border-radius: 12px;
+		background: rgba(18, 18, 22, 0.86);
+		backdrop-filter: blur(12px);
+		-webkit-backdrop-filter: blur(12px);
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		box-shadow: 0 8px 28px rgba(0, 0, 0, 0.48);
+		z-index: 3;
+		box-sizing: border-box;
+	}
+
+	@media (max-width: 820px) {
+		.motion-fs-hud {
+			flex-wrap: wrap;
+			padding: 0.5em 0.65em;
+		}
+	}
+
+	.motion-fs-readout {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45em;
+		font-size: 0.74em;
+		font-weight: 700;
+		color: rgba(255, 255, 255, 0.9);
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+		padding: 0 0.3em;
+	}
+
+	.motion-fs-sep {
+		color: rgba(255, 255, 255, 0.38);
+		font-size: 0.85em;
+	}
+
+	.motion-fs-controls {
+		display: flex;
+		align-items: center;
+		flex-wrap: nowrap;
+		justify-content: center;
+		gap: 0.45em;
+	}
+
+	@media (max-width: 820px) {
+		.motion-fs-controls {
+			flex-wrap: wrap;
+		}
+	}
+
+	.motion-fs-seg {
+		background: rgba(255, 255, 255, 0.08);
+		border-color: rgba(255, 255, 255, 0.14);
+		height: 30px;
+	}
+
+	.motion-fs-seg .seg-btn {
+		color: rgba(255, 255, 255, 0.82);
+		height: 24px;
+		font-size: 0.74em;
+		padding: 0 8px;
+	}
+
+	@media (hover: hover) {
+		.motion-fs-seg .seg-btn:hover:not(.active) {
+			color: #ffffff;
+			background: rgba(255, 255, 255, 0.12);
+		}
+	}
+
+	.motion-fs-action-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.38em;
+		height: 30px;
+		min-width: 72px;
+		padding: 0 0.75em;
+		border-radius: 8px;
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		background: var(--accent-fill);
+		color: #ffffff;
+		font-family: inherit;
+		font-size: 0.74em;
+		font-weight: 700;
+		cursor: pointer;
+		white-space: nowrap;
+		transition: filter 0.15s ease;
+	}
+
+	@media (hover: hover) {
+		.motion-fs-action-btn:hover {
+			filter: brightness(1.08);
+		}
+	}
+
+	.motion-fs-close-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 30px;
+		height: 30px;
+		border-radius: 50%;
+		border: 1px solid rgba(255, 255, 255, 0.2);
+		background: rgba(255, 255, 255, 0.08);
+		color: #ffffff;
+		cursor: pointer;
+		flex-shrink: 0;
+		transition: background-color 0.15s ease, border-color 0.15s ease;
+	}
+
+	@media (hover: hover) {
+		.motion-fs-close-btn:hover {
+			background: #ef4444;
+			border-color: #ef4444;
+		}
+	}
+
+	@media (max-width: 640px) {
+		.motion-fs-hud {
+			width: calc(100vw - 20px);
+			padding: 0.45em 0.55em;
+			gap: 0.45em;
+		}
+		.motion-fs-seg .seg-btn {
+			padding: 0 6px;
+			font-size: 0.7em;
+		}
 	}
 
 	/* HUD TILES */

@@ -794,7 +794,9 @@
 					bestReflex = reactionDelta;
 				}
 				if (reactionBestSub) {
-					reactionBestSub.textContent = `Best: ${bestReflex} ms (${reactionScores.length} test${reactionScores.length === 1 ? '' : 's'})`;
+					const count = reactionScores.length;
+					reactionBestSub.textContent = `Best: ${bestReflex} ms (n=${count})`;
+					reactionBestSub.title = `Best: ${bestReflex} ms (${count} test${count === 1 ? '' : 's'})`;
 				}
 
 				if (reactionTimeVal) reactionTimeVal.textContent = `${reactionDelta}`;
@@ -1102,7 +1104,10 @@
 				if (pollPeakSub) pollPeakSub.textContent = 'Peak: 0 Hz';
 				if (pollStabilityVal) pollStabilityVal.textContent = '\u00B10.0';
 				if (reactionTimeVal) reactionTimeVal.textContent = '--';
-				if (reactionBestSub) reactionBestSub.textContent = 'Best: -- ms';
+				if (reactionBestSub) {
+					reactionBestSub.textContent = 'Best: -- ms';
+					reactionBestSub.removeAttribute('title');
+				}
 				if (tierBadgeEl) {
 					tierBadgeEl.textContent = 'Idle';
 					tierBadgeEl.className = 'badge mono';
@@ -2734,6 +2739,12 @@
 		color: rgb(var(--gray));
 		line-height: 1.25;
 		word-break: break-word;
+	}
+
+	#reaction-best-sub {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	/* HEADER RESPONSIVE OVERRIDE (match DisplayTest dual-button row on mobile) */

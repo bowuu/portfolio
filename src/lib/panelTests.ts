@@ -54,13 +54,13 @@ export const PANEL_TEST_MODES: readonly PanelTestMode[] = [
 	{ id: 'gray-10', name: '10% Dark Gray (Uniformity & Near-Black Tint)', menuLabel: '10% Dark Gray (Near-Black Tint)', group: 'pixels', color: '#1a1a1a', pattern: 'solid' },
 
 	// Local Dimming & OLED
-	{ id: 'checker', name: 'Local Dimming (Checkerboard Blooming Check)', menuLabel: 'Checkerboard (Blooming)', group: 'dimming', color: '#000000', pattern: 'checkerboard', swatchClass: 'swatch-checker' },
+	{ id: 'checker', name: 'Local Dimming (Checkerboard)', menuLabel: 'Checkerboard', group: 'dimming', color: '#000000', pattern: 'checkerboard', swatchClass: 'swatch-checker' },
 	{ id: 'checker-lg', name: 'Local Dimming (Large Checkerboard)', menuLabel: 'Large Checkerboard', group: 'dimming', color: '#000000', pattern: 'checkerboard-lg', swatchClass: 'swatch-checker-lg' },
 	{ id: 'moving-rect', name: 'Local Dimming (Moving White Rectangles)', menuLabel: 'Moving White Rectangles', group: 'dimming', color: '#000000', pattern: 'moving-rect', swatchClass: 'swatch-rect', rectW: 72, rectH: 48 },
 	{ id: 'moving-rect-lg', name: 'Local Dimming (Large Moving White Rectangles)', menuLabel: 'Large Moving Rectangles', group: 'dimming', color: '#000000', pattern: 'moving-rect', swatchClass: 'swatch-rect-lg', rectW: 144, rectH: 96 },
 	{ id: 'loopy-circles', name: 'Local Dimming (Erratic White Circles)', menuLabel: 'Erratic White Circles', group: 'dimming', color: '#000000', pattern: 'loopy-circles', swatchClass: 'swatch-loopy-circles' },
 	{ id: 'starfield', name: 'Local Dimming (Moving Starfield)', menuLabel: 'Moving Starfield', group: 'dimming', color: '#000000', pattern: 'starfield', swatchClass: 'swatch-starfield' },
-	{ id: 'subtitle-bloom', name: 'Local Dimming (Letterbox Subtitle Blooming)', menuLabel: 'Letterbox Subtitle Blooming', group: 'dimming', color: '#000000', pattern: 'subtitle-bloom', swatchClass: 'swatch-subtitle' },
+	{ id: 'subtitle-bloom', name: 'Local Dimming (Letterbox Subtitles)', menuLabel: 'Letterbox Subtitles', group: 'dimming', color: '#000000', pattern: 'subtitle-bloom', swatchClass: 'swatch-subtitle' },
 	{ id: 'zone-sweep', name: 'Local Dimming (Zone-Count Hairline Sweep)', menuLabel: 'Zone-Count Hairline Sweep', group: 'dimming', color: '#000000', pattern: 'zone-sweep', swatchClass: 'swatch-sweep' },
 	{ id: 'abl-stepper', name: 'OLED ABL / APL Stepper (5% – 100%)', menuLabel: 'OLED ABL / APL (5%–100%)', group: 'dimming', color: '#000000', pattern: 'abl-stepper', swatchClass: 'swatch-abl' },
 

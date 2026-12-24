@@ -196,6 +196,12 @@
 			</div>
 			<div class="pixel-hud-row">
 				<div id="pixel-mode-menu" class="pixel-mode-menu hidden" role="menu" aria-label="Select Panel Test Mode"></div>
+				<button id="hide-pixel-btn" class="pixel-hide-btn" type="button" aria-label="Hide HUD" title="Hide HUD (H) · Move mouse or tap to show">
+					<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+						<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+						<line x1="1" y1="1" x2="23" y2="23"></line>
+					</svg>
+				</button>
 				<div class="pixel-hud-nav-group">
 					<button id="prev-pixel-btn" class="pixel-nav-btn" type="button" aria-label="Previous panel test" title="Previous test (Up / Scroll Up / Shift+Space)">
 						<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
@@ -847,6 +853,7 @@
 		const pixelGroupName = document.getElementById('pixel-group-name');
 		const pixelGroupCounter = document.getElementById('pixel-group-counter');
 		const openPixelBtn = document.getElementById('open-pixel-checker-btn');
+		const hidePixelBtn = document.getElementById('hide-pixel-btn');
 		const prevPixelBtn = document.getElementById('prev-pixel-btn');
 		const nextPixelBtn = document.getElementById('next-pixel-btn');
 		const closePixelBtn = document.getElementById('close-pixel-btn');
@@ -1732,6 +1739,10 @@
 		});
 
 		if (openPixelBtn) openPixelBtn.addEventListener('click', openPixelChecker);
+		if (hidePixelBtn) hidePixelBtn.addEventListener('click', (e) => {
+			e.stopPropagation();
+			hidePixelHudNow();
+		});
 		if (prevPixelBtn) prevPixelBtn.addEventListener('click', (e) => {
 			e.stopPropagation();
 			stepPixelMode(-1);
@@ -2523,7 +2534,7 @@
 		display: grid;
 		grid-template-columns: 1fr auto 1fr;
 		align-items: center;
-		column-gap: 0.55em;
+		column-gap: 0.95em;
 		pointer-events: none;
 		transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
 	}
@@ -2535,9 +2546,16 @@
 	}
 
 	.pixel-hud.hud-peek .pixel-hud-nav-group,
+	.pixel-hud.hud-peek .pixel-hud-row > .pixel-hide-btn,
 	.pixel-hud.hud-peek .pixel-hud-row > .pixel-close-btn,
 	.pixel-hud.hud-peek .pixel-mode-menu {
 		pointer-events: none;
+	}
+
+	.pixel-hud-row > .pixel-hide-btn {
+		grid-column: 1;
+		justify-self: end;
+		pointer-events: auto;
 	}
 
 	.pixel-hud-nav-group {
@@ -2545,7 +2563,7 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 0.55em;
+		gap: 0.5em;
 		pointer-events: auto;
 	}
 
@@ -2925,19 +2943,20 @@
 			transform: translateY(40px);
 		}
 		.pixel-hud-row {
-			column-gap: 0.4em;
+			column-gap: 0.6em;
 		}
 		.pixel-hud-nav-group {
-			gap: 0.4em;
+			gap: 0.38em;
 		}
 		.pixel-hud-pill {
 			font-size: 0.76em;
 			height: 32px;
 			padding: 0 0.8em;
 			gap: 0.4em;
-			width: min(260px, calc(100vw - 144px));
+			width: min(260px, calc(100vw - 178px));
 		}
 		.pixel-nav-btn,
+		.pixel-hide-btn,
 		.pixel-close-btn {
 			width: 32px;
 			height: 32px;
@@ -2952,12 +2971,12 @@
 
 	@media (max-width: 520px) {
 		.pixel-hud-row {
-			display: inline-flex;
-			gap: 0.4em;
+			column-gap: 0.35em;
 		}
 	}
 
 	.pixel-nav-btn,
+	.pixel-hide-btn,
 	.pixel-close-btn {
 		display: flex;
 		align-items: center;
@@ -2976,7 +2995,8 @@
 	}
 
 	@media (hover: hover) {
-		.pixel-nav-btn:hover {
+		.pixel-nav-btn:hover,
+		.pixel-hide-btn:hover {
 			background: rgba(255, 255, 255, 0.16);
 			border-color: rgba(255, 255, 255, 0.36);
 			transform: scale(1.05);

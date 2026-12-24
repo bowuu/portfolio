@@ -190,14 +190,24 @@
 		</div>
 		<div class="pixel-hud" id="pixel-hud">
 			<div id="pixel-mode-menu" class="pixel-mode-menu hidden" role="menu" aria-label="Select Panel Test Mode"></div>
+			<button id="prev-pixel-btn" class="pixel-nav-btn" type="button" aria-label="Previous panel test" title="Previous test (Left / Up / Scroll Up / Shift+Space)">
+				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+					<polyline points="15 18 9 12 15 6"></polyline>
+				</svg>
+			</button>
 			<button id="pixel-hud-pill" class="pixel-hud-pill" type="button" aria-haspopup="true" aria-expanded="false">
 				<span id="pixel-color-name">Pure Black (Stuck / Bright Pixel Check)</span>
 				<span class="hud-sep">▪</span>
 				<span id="pixel-mode-counter" class="hud-counter mono">1/25</span>
 				<span class="hud-sep hud-hint-sep">▪</span>
-				<span class="hud-hint">Click / Space to cycle ▪ Esc to exit</span>
+				<span class="hud-hint">Scroll / Arrows / Space ▪ M menu ▪ Esc exit</span>
 				<svg class="hud-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
 					<polyline points="18 15 12 9 6 15"></polyline>
+				</svg>
+			</button>
+			<button id="next-pixel-btn" class="pixel-nav-btn" type="button" aria-label="Next panel test" title="Next test (Right / Down / Scroll Down / Space)">
+				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+					<polyline points="9 18 15 12 9 6"></polyline>
 				</svg>
 			</button>
 			<button id="close-pixel-btn" class="pixel-close-btn" type="button" aria-label="Exit Panel Tests">
@@ -826,6 +836,8 @@
 		const pixelColorName = document.getElementById('pixel-color-name');
 		const pixelModeCounter = document.getElementById('pixel-mode-counter');
 		const openPixelBtn = document.getElementById('open-pixel-checker-btn');
+		const prevPixelBtn = document.getElementById('prev-pixel-btn');
+		const nextPixelBtn = document.getElementById('next-pixel-btn');
 		const closePixelBtn = document.getElementById('close-pixel-btn');
 
 		const PIXEL_MODES = PANEL_TEST_MODES;
@@ -835,6 +847,13 @@
 		let shapeRafId: number | null = null;
 		let isModeMenuOpen = false;
 		let hudWasHiddenAtPointerDown = false;
+		let suppressNextPlaneClick = false;
+		let wheelAccum = 0;
+		let lastWheelStepTs = 0;
+		let wheelResetTimer: number | null = null;
+		let touchStartX = 0;
+		let touchStartY = 0;
+		let touchTracking = false;
 		let activeCanvasPattern: PanelTestPattern | null = null;
 		let starfieldState: StarfieldState | null = null;
 		let patternDpr = 1;
@@ -1333,9 +1352,24 @@
 			}
 		}
 
-		function nextPixelColor() {
-			currentPixelIdx = (currentPixelIdx + 1) % PIXEL_MODES.length;
+		function stepPixelMode(delta: number) {
+			currentPixelIdx = (currentPixelIdx + delta + PIXEL_MODES.length) % PIXEL_MODES.length;
 			applyPixelColor();
+		}
+
+		function nextPixelColor() {
+			stepPixelMode(1);
+		}
+
+		function jumpToGroup(groupIndex: number) {
+			const group = PANEL_TEST_GROUPS[groupIndex];
+			if (!group) return;
+			const targetIdx = PIXEL_MODES.findIndex((m) => m.group === group.id);
+			if (targetIdx !== -1) {
+				currentPixelIdx = targetIdx;
+				applyPixelColor();
+				showPixelHud();
+			}
 		}
 
 		async function openPixelChecker() {
@@ -1384,6 +1418,13 @@
 			patternElapsedSec = 0;
 			closeModeMenu();
 			clearPixelHudTimer();
+			if (wheelResetTimer !== null) {
+				window.clearTimeout(wheelResetTimer);
+				wheelResetTimer = null;
+			}
+			wheelAccum = 0;
+			touchTracking = false;
+			suppressNextPlaneClick = false;
 			hudWasHiddenAtPointerDown = false;
 			popModalHistory('pixel-checker-modal');
 		}
@@ -1407,20 +1448,45 @@
 
 		const onDocumentKeyDown = (e: KeyboardEvent) => {
 			if (!pixelModal || pixelModal.classList.contains('hidden')) return;
-			if (isModeMenuOpen && (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) return;
 			const target = e.target as HTMLElement | null;
+			if (e.key === 'm' || e.key === 'M') {
+				e.preventDefault();
+				if (pixelHudPill) {
+					const wasOpen = isModeMenuOpen;
+					toggleModeMenu(e);
+					if (wasOpen) pixelHudPill.focus();
+				}
+				return;
+			}
+			if (isModeMenuOpen && (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Home' || e.key === 'End')) return;
 			if ((e.key === ' ' || e.key === 'Enter') && target?.closest('button, a, input, select, [role="button"], [role="menuitem"]')) {
 				return;
 			}
-			if (e.key === ' ' || e.key === 'ArrowRight' || e.key === 'Enter') {
+			if (e.key === ' ') {
 				e.preventDefault();
-				nextPixelColor();
+				stepPixelMode(e.shiftKey ? -1 : 1);
 				showPixelHud();
-			} else if (e.key === 'ArrowLeft') {
+			} else if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'Enter' || e.key === 'PageDown') {
 				e.preventDefault();
-				currentPixelIdx = (currentPixelIdx - 1 + PIXEL_MODES.length) % PIXEL_MODES.length;
+				stepPixelMode(1);
+				showPixelHud();
+			} else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+				e.preventDefault();
+				stepPixelMode(-1);
+				showPixelHud();
+			} else if (e.key === 'Home') {
+				e.preventDefault();
+				currentPixelIdx = 0;
 				applyPixelColor();
 				showPixelHud();
+			} else if (e.key === 'End') {
+				e.preventDefault();
+				currentPixelIdx = PIXEL_MODES.length - 1;
+				applyPixelColor();
+				showPixelHud();
+			} else if (e.key === '1' || e.key === '2' || e.key === '3') {
+				e.preventDefault();
+				jumpToGroup(parseInt(e.key, 10) - 1);
 			}
 		};
 
@@ -1500,6 +1566,10 @@
 				window.clearTimeout(hudHideTimer);
 				hudHideTimer = null;
 			}
+			if (wheelResetTimer !== null) {
+				window.clearTimeout(wheelResetTimer);
+				wheelResetTimer = null;
+			}
 			if (pixelModal && !pixelModal.classList.contains('hidden')) {
 				closePixelChecker();
 			}
@@ -1533,22 +1603,66 @@
 		});
 
 		if (openPixelBtn) openPixelBtn.addEventListener('click', openPixelChecker);
-		if (closePixelBtn) closePixelBtn.addEventListener('click', closePixelChecker);
-		if (pixelPlane) pixelPlane.addEventListener('click', () => {
-			const wasHidden = hudWasHiddenAtPointerDown || !!pixelHud?.classList.contains('hud-hidden');
-			hudWasHiddenAtPointerDown = false;
-			if (isModeMenuOpen) {
-				closeModeMenu();
-				showPixelHud();
-				return;
-			}
-			if (wasHidden) {
-				showPixelHud();
-				return;
-			}
-			nextPixelColor();
+		if (prevPixelBtn) prevPixelBtn.addEventListener('click', (e) => {
+			e.stopPropagation();
+			stepPixelMode(-1);
 			showPixelHud();
 		});
+		if (nextPixelBtn) nextPixelBtn.addEventListener('click', (e) => {
+			e.stopPropagation();
+			stepPixelMode(1);
+			showPixelHud();
+		});
+		if (closePixelBtn) closePixelBtn.addEventListener('click', closePixelChecker);
+		if (pixelPlane) {
+			pixelPlane.addEventListener('click', () => {
+				if (suppressNextPlaneClick) {
+					suppressNextPlaneClick = false;
+					hudWasHiddenAtPointerDown = false;
+					return;
+				}
+				const wasHidden = hudWasHiddenAtPointerDown || !!pixelHud?.classList.contains('hud-hidden');
+				hudWasHiddenAtPointerDown = false;
+				if (isModeMenuOpen) {
+					closeModeMenu();
+					showPixelHud();
+					return;
+				}
+				if (wasHidden) {
+					showPixelHud();
+					return;
+				}
+				nextPixelColor();
+				showPixelHud();
+			});
+			pixelPlane.addEventListener('touchstart', (e) => {
+				if (isModeMenuOpen || e.touches.length !== 1) {
+					touchTracking = false;
+					return;
+				}
+				touchStartX = e.touches[0].clientX;
+				touchStartY = e.touches[0].clientY;
+				touchTracking = true;
+			}, { passive: true });
+			pixelPlane.addEventListener('touchend', (e) => {
+				if (!touchTracking || isModeMenuOpen || e.changedTouches.length !== 1) {
+					touchTracking = false;
+					return;
+				}
+				touchTracking = false;
+				const dx = e.changedTouches[0].clientX - touchStartX;
+				const dy = e.changedTouches[0].clientY - touchStartY;
+				if (Math.abs(dx) >= 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+					suppressNextPlaneClick = true;
+					hudWasHiddenAtPointerDown = false;
+					stepPixelMode(dx < 0 ? 1 : -1);
+					showPixelHud();
+				}
+			}, { passive: true });
+			pixelPlane.addEventListener('touchcancel', () => {
+				touchTracking = false;
+			}, { passive: true });
+		}
 		if (pixelHudPill) pixelHudPill.addEventListener('click', toggleModeMenu);
 		if (pixelHud) {
 			pixelHud.addEventListener('click', (e) => e.stopPropagation());
@@ -1580,6 +1694,27 @@
 			}, { passive: true });
 			pixelModal.addEventListener('touchstart', captureAndShowHud, { passive: true });
 			pixelModal.addEventListener('mousemove', showPixelHud, { passive: true });
+			pixelModal.addEventListener('wheel', (e) => {
+				if (pixelModal.classList.contains('hidden') || isModeMenuOpen) return;
+				const target = e.target as HTMLElement | null;
+				if (target?.closest('#pixel-mode-menu')) return;
+				e.preventDefault();
+				const unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 200 : 1);
+				wheelAccum += e.deltaY * unit;
+				if (wheelResetTimer !== null) window.clearTimeout(wheelResetTimer);
+				wheelResetTimer = window.setTimeout(() => {
+					wheelAccum = 0;
+					wheelResetTimer = null;
+				}, 250);
+				const now = performance.now();
+				if (Math.abs(wheelAccum) >= 40 && now - lastWheelStepTs >= 110) {
+					const dir = wheelAccum > 0 ? 1 : -1;
+					wheelAccum = 0;
+					lastWheelStepTs = now;
+					stepPixelMode(dir);
+					showPixelHud();
+				}
+			}, { passive: false });
 		}
 	}
 
@@ -2519,10 +2654,18 @@
 	}
 
 	@media (max-width: 640px) {
+		.pixel-hud {
+			gap: 0.45em;
+		}
 		.pixel-hud-pill {
 			font-size: 0.78em;
-			padding: 0.5em 0.9em;
-			max-width: calc(100vw - 72px);
+			padding: 0.5em 0.85em;
+			max-width: calc(100vw - 148px);
+		}
+		.pixel-nav-btn,
+		.pixel-close-btn {
+			width: 32px;
+			height: 32px;
 		}
 		.hud-hint,
 		.hud-hint-sep {
@@ -2538,12 +2681,14 @@
 		}
 	}
 
+	.pixel-nav-btn,
 	.pixel-close-btn {
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		width: 36px;
 		height: 36px;
+		flex-shrink: 0;
 		border-radius: 50%;
 		background: rgba(18, 18, 22, 0.85);
 		backdrop-filter: blur(10px);
@@ -2555,6 +2700,11 @@
 	}
 
 	@media (hover: hover) {
+		.pixel-nav-btn:hover {
+			background: rgba(255, 255, 255, 0.16);
+			border-color: rgba(255, 255, 255, 0.36);
+			transform: scale(1.05);
+		}
 		.pixel-close-btn:hover {
 			background: #ef4444;
 			border-color: #ef4444;

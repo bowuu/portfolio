@@ -120,37 +120,70 @@
 		<div id="pixel-canvas-plane" class="pixel-plane">
 			<canvas id="pixel-pattern-canvas" class="pixel-pattern-canvas hidden" aria-hidden="true"></canvas>
 			<div id="pixel-gamut-overlay" class="pixel-gamut-overlay hidden" aria-hidden="true">
-				<div class="gamut-status-badge mono" id="pixel-gamut-status"></div>
+				<div class="gamut-header">
+					<div class="gamut-status-badge mono" id="pixel-gamut-status"></div>
+					<div class="gamut-instruction">Look for a crisp brighter diamond &amp; <strong>P3</strong> mark inside each solid square. Disable Night Shift / blue-light filters first.</div>
+				</div>
+
 				<div class="gamut-grid">
 					<div class="gamut-card">
-						<div class="gamut-outer gamut-red-p3">
-							<div class="gamut-inner gamut-red-srgb">
-								<span class="gamut-inner-tag">sRGB</span>
+						<div class="gamut-field gamut-red-srgb">
+							<div class="gamut-shape gamut-red-p3">
+								<span class="gamut-mark gamut-mark-red">P3</span>
 							</div>
-							<span class="gamut-outer-tag">Display P3</span>
 						</div>
-						<span class="gamut-label mono">RED</span>
+						<div class="gamut-meta">
+							<span class="gamut-label mono">RED</span>
+							<span class="gamut-strength">Strong P3 gap</span>
+						</div>
 					</div>
 					<div class="gamut-card">
-						<div class="gamut-outer gamut-green-p3">
-							<div class="gamut-inner gamut-green-srgb">
-								<span class="gamut-inner-tag">sRGB</span>
+						<div class="gamut-field gamut-green-srgb">
+							<div class="gamut-shape gamut-green-p3">
+								<span class="gamut-mark gamut-mark-green">P3</span>
 							</div>
-							<span class="gamut-outer-tag">Display P3</span>
 						</div>
-						<span class="gamut-label mono">GREEN</span>
+						<div class="gamut-meta">
+							<span class="gamut-label mono">GREEN</span>
+							<span class="gamut-strength">Strong P3 gap</span>
+						</div>
 					</div>
 					<div class="gamut-card">
-						<div class="gamut-outer gamut-blue-p3">
-							<div class="gamut-inner gamut-blue-srgb">
-								<span class="gamut-inner-tag">sRGB</span>
+						<div class="gamut-field gamut-blue-srgb">
+							<div class="gamut-shape gamut-blue-p3">
+								<span class="gamut-mark gamut-mark-blue">P3</span>
 							</div>
-							<span class="gamut-outer-tag">Display P3</span>
 						</div>
-						<span class="gamut-label mono">BLUE</span>
+						<div class="gamut-meta">
+							<span class="gamut-label mono">BLUE</span>
+							<span class="gamut-strength">Subtle (near sRGB)</span>
+						</div>
 					</div>
 				</div>
-				<div class="gamut-footnote">If inner &amp; outer squares look identical, your display/browser is clamping output to sRGB.</div>
+
+				<div class="gamut-reference">
+					<div class="gamut-ref-heading mono">REFERENCE GUIDE &middot; SIMULATED sRGB ILLUSTRATION (NOT A LIVE TEST)</div>
+					<div class="gamut-ref-grid">
+						<div class="gamut-ref-item">
+							<div class="gamut-ref-swatch gamut-ref-pass">
+								<div class="gamut-ref-diamond">
+									<span>P3</span>
+								</div>
+							</div>
+							<div class="gamut-ref-copy">
+								<div class="gamut-ref-title gamut-ref-title-pass">Expected on Wide-Gamut (P3)</div>
+								<div class="gamut-ref-desc">The diamond &amp; P3 mark stand out inside Red and Green. Blue looks faint even on true P3 panels.</div>
+							</div>
+						</div>
+						<div class="gamut-ref-item">
+							<div class="gamut-ref-swatch gamut-ref-fail"></div>
+							<div class="gamut-ref-copy">
+								<div class="gamut-ref-title gamut-ref-title-fail">Clamped to sRGB</div>
+								<div class="gamut-ref-desc">Squares appear completely flat with no mark visible (sRGB panel, browser, or OS color profile clamping).</div>
+							</div>
+						</div>
+					</div>
+				</div>
 			</div>
 			<div id="pixel-shape-1" class="pixel-moving-shape hidden"></div>
 			<div id="pixel-shape-2" class="pixel-moving-shape hidden"></div>
@@ -1891,8 +1924,8 @@
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		gap: clamp(16px, 3vh, 28px);
-		padding: clamp(20px, 4vw, 48px);
+		gap: clamp(14px, 2.6vh, 24px);
+		padding: clamp(16px, 3vw, 36px) clamp(16px, 3.5vw, 44px) max(86px, calc(env(safe-area-inset-bottom) + 74px));
 		background: #09090b;
 		pointer-events: none;
 		box-sizing: border-box;
@@ -1902,116 +1935,232 @@
 		display: none;
 	}
 
+	.gamut-header {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 6px;
+		text-align: center;
+		max-width: 720px;
+	}
+
 	.gamut-status-badge {
-		font-size: clamp(0.68em, 1.3vw, 0.8em);
+		font-size: clamp(0.68em, 1.25vw, 0.8em);
 		font-weight: 700;
 		letter-spacing: 0.06em;
-		color: rgba(255, 255, 255, 0.78);
-		text-align: center;
+		color: rgba(255, 255, 255, 0.84);
+	}
+
+	.gamut-instruction {
+		font-size: clamp(0.74em, 1.25vw, 0.86em);
+		color: rgba(255, 255, 255, 0.62);
+		line-height: 1.4;
+	}
+
+	.gamut-instruction strong {
+		color: rgba(255, 255, 255, 0.92);
+		font-weight: 700;
 	}
 
 	.gamut-grid {
 		display: grid;
 		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: clamp(14px, 2.8vw, 34px);
-		width: min(100%, 1040px);
+		gap: clamp(10px, 2.4vw, 28px);
+		width: min(100%, 880px);
 	}
 
 	.gamut-card {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: 10px;
+		gap: 9px;
+		min-width: 0;
 	}
 
-	.gamut-outer {
+	.gamut-field {
 		position: relative;
 		width: 100%;
-		aspect-ratio: 1 / 1;
+		aspect-ratio: 1 / 0.92;
+		max-height: 36vh;
 		border-radius: 10px;
 		display: flex;
 		align-items: center;
 		justify-content: center;
+		overflow: hidden;
 	}
 
-	.gamut-inner {
-		position: relative;
-		width: 48%;
-		height: 48%;
-		border-radius: 4px;
+	.gamut-shape {
+		height: 50%;
+		aspect-ratio: 1 / 1;
+		transform: rotate(45deg);
 		display: flex;
 		align-items: center;
 		justify-content: center;
 	}
 
+	.gamut-mark {
+		transform: rotate(-45deg);
+		font-size: clamp(1rem, 3.2vw, 2.4rem);
+		font-weight: 900;
+		letter-spacing: 0.02em;
+		line-height: 1;
+		user-select: none;
+	}
+
+	.gamut-red-srgb { background: #ff0000; }
 	.gamut-red-p3 {
 		background: #ff0000;
 		background: color(display-p3 1 0 0);
 	}
+	.gamut-mark-red { color: #ff0000; }
 
-	.gamut-red-srgb {
-		background: #ff0000;
-	}
-
+	.gamut-green-srgb { background: #00ff00; }
 	.gamut-green-p3 {
 		background: #00ff00;
 		background: color(display-p3 0 1 0);
 	}
+	.gamut-mark-green { color: #00ff00; }
 
-	.gamut-green-srgb {
-		background: #00ff00;
-	}
-
+	.gamut-blue-srgb { background: #0000ff; }
 	.gamut-blue-p3 {
 		background: #0000ff;
 		background: color(display-p3 0 0 1);
 	}
+	.gamut-mark-blue { color: #0000ff; }
 
-	.gamut-blue-srgb {
-		background: #0000ff;
-	}
-
-	.gamut-outer-tag,
-	.gamut-inner-tag {
-		font-size: clamp(0.62em, 1.1vw, 0.72em);
-		font-weight: 700;
-		letter-spacing: 0.04em;
-		padding: 2px 6px;
-		border-radius: 4px;
-		background: rgba(0, 0, 0, 0.5);
-		color: #ffffff;
-	}
-
-	.gamut-outer-tag {
-		position: absolute;
-		bottom: 8px;
-		left: 50%;
-		transform: translateX(-50%);
-		white-space: nowrap;
+	.gamut-meta {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 2px;
+		text-align: center;
 	}
 
 	.gamut-label {
 		font-size: 0.76em;
 		font-weight: 700;
 		letter-spacing: 0.08em;
-		color: rgba(255, 255, 255, 0.7);
+		color: rgba(255, 255, 255, 0.85);
 	}
 
-	.gamut-footnote {
-		font-size: clamp(0.7em, 1.3vw, 0.8em);
-		color: rgba(255, 255, 255, 0.52);
+	.gamut-strength {
+		font-size: clamp(0.64em, 1.05vw, 0.72em);
+		color: rgba(255, 255, 255, 0.5);
+	}
+
+	/* Reference guide: Windows HDR Calibration style pass/clamped examples */
+	.gamut-reference {
+		width: min(100%, 880px);
+		border: 1px solid rgba(255, 255, 255, 0.12);
+		border-radius: 12px;
+		background: rgba(255, 255, 255, 0.035);
+		padding: clamp(10px, 1.6vw, 14px) clamp(12px, 2vw, 18px);
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.gamut-ref-heading {
+		font-size: 0.64em;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		color: rgba(255, 255, 255, 0.48);
 		text-align: center;
-		max-width: 640px;
+	}
+
+	.gamut-ref-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: clamp(10px, 2vw, 22px);
+	}
+
+	.gamut-ref-item {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		min-width: 0;
+	}
+
+	.gamut-ref-swatch {
+		position: relative;
+		width: 60px;
+		height: 60px;
+		border-radius: 7px;
+		flex-shrink: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		overflow: hidden;
+	}
+
+	.gamut-ref-pass {
+		background: #9f1212;
+	}
+
+	.gamut-ref-diamond {
+		width: 54%;
+		height: 54%;
+		background: #ff3030;
+		transform: rotate(45deg);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.gamut-ref-diamond span {
+		transform: rotate(-45deg);
+		color: #9f1212;
+		font-size: 0.72rem;
+		font-weight: 900;
+		line-height: 1;
+	}
+
+	.gamut-ref-fail {
+		background: #9f1212;
+	}
+
+	.gamut-ref-copy {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		min-width: 0;
+	}
+
+	.gamut-ref-title {
+		font-size: 0.78em;
+		font-weight: 700;
+		line-height: 1.25;
+	}
+
+	.gamut-ref-title-pass {
+		color: #4ade80;
+	}
+
+	.gamut-ref-title-fail {
+		color: #fb923c;
+	}
+
+	.gamut-ref-desc {
+		font-size: 0.72em;
+		color: rgba(255, 255, 255, 0.58);
+		line-height: 1.35;
 	}
 
 	@media (max-width: 640px) {
-		.gamut-grid {
-			grid-template-columns: 1fr;
-			width: min(100%, 220px);
-			gap: 12px;
+		.gamut-field {
+			aspect-ratio: 1 / 1;
 		}
-		.gamut-outer {
-			aspect-ratio: 16 / 10;
+		.gamut-ref-grid {
+			grid-template-columns: 1fr;
+			gap: 10px;
+		}
+		.gamut-ref-swatch {
+			width: 48px;
+			height: 48px;
+		}
+		.gamut-ref-diamond span {
+			font-size: 0.62rem;
 		}
 	}
 

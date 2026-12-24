@@ -97,6 +97,10 @@
 				<!-- HERO CANVAS CONTAINER -->
 				<div class="hero-canvas-box" id="hero-canvas-box">
 					<canvas id="audio-hero-canvas" width="600" height="310" role="img" aria-label="Audio signal visualizer canvas"></canvas>
+					<div class="audio-idle-hint" id="audio-idle-hint" aria-hidden="true">
+						<span class="audio-idle-dot"></span>
+						<span>Standby ▪ Select a tone, sweep, or Mic</span>
+					</div>
 
 					<!-- TIME-DOMAIN PHASE CORRELATION BAR (Active in waveform mode) -->
 					<div class="waveform-hud-bar" id="waveform-hud-bar" style="display: none;">
@@ -821,6 +825,7 @@
 								heroHudMain.textContent = 'Mic Ended';
 								heroHudSub.textContent = 'Switched to Sim';
 							}
+							syncAudioIdleHint();
 							announceStatus('Microphone input ended; switched back to simulated audio.');
 						}
 					});
@@ -898,8 +903,16 @@
 		btnSrcSim?.addEventListener('click', () => setSourceMode('sim'));
 		btnSrcBoth?.addEventListener('click', () => setSourceMode('both'));
 
+		function syncAudioIdleHint() {
+			const hintEl = document.getElementById('audio-idle-hint');
+			if (!hintEl) return;
+			const isActive = activeMode !== 'none' || currentSourceMode !== 'sim';
+			hintEl.classList.toggle('is-hidden', isActive);
+		}
+
 		// Update HUD text banner
 		function updateHudOverlay() {
+			syncAudioIdleHint();
 			if (!heroHudMain || !heroHudSub) return;
 
 			if (currentSourceMode === 'mic') {
@@ -2889,6 +2902,35 @@
 
 	:global(html[data-theme="dark"]) #audio-hero-canvas {
 		background-color: var(--bg-well);
+	}
+
+	.audio-idle-hint {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.45em;
+		padding: 0 1em;
+		text-align: center;
+		font-size: 0.78em;
+		font-weight: 500;
+		color: rgba(var(--gray), 0.72);
+		letter-spacing: 0.01em;
+		pointer-events: none;
+		z-index: 1;
+		opacity: 1;
+		transition: opacity 0.2s ease;
+	}
+	.audio-idle-hint.is-hidden {
+		opacity: 0;
+	}
+	.audio-idle-dot {
+		width: 6px;
+		height: 6px;
+		border-radius: 999px;
+		background: rgba(var(--gray), 0.55);
+		flex-shrink: 0;
 	}
 
 	/* HORIZONTAL STEREO PEAK / VU METER BOX */

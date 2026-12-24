@@ -54,7 +54,7 @@
 		<div class="metric-mini">
 			<span class="m-label">Dispatch Latency</span>
 			<div class="m-val-wrap">
-				<span class="m-val mono" id="kb-dispatch-lat">--</span>
+				<span class="m-val mono is-idle" id="kb-dispatch-lat">--</span>
 				<span class="m-unit">ms</span>
 			</div>
 			<span class="m-sub mono" id="kb-dispatch-sub">OS-to-Browser Event Delay</span>
@@ -334,11 +334,11 @@
 				</div>
 				<div class="event-item">
 					<span class="e-tag">KEY</span>
-					<span class="e-val" id="ev-key">--</span>
+					<span class="e-val is-idle" id="ev-key">--</span>
 				</div>
 				<div class="event-item">
 					<span class="e-tag" title="Legacy DOM Level 0/2 numeric key identifier (e.keyCode / e.which)">KEYCODE</span>
-					<span class="e-val" id="ev-which">--</span>
+					<span class="e-val is-idle" id="ev-which">--</span>
 				</div>
 				<div class="event-item">
 					<span class="e-tag">MODIFIERS</span>
@@ -737,8 +737,14 @@
 				virtualPulseTimers.set(mappedCode, timer);
 			}
 			if (evCodeEl) evCodeEl.textContent = mappedCode;
-			if (evKeyEl) evKeyEl.textContent = label === ' ' ? 'Space' : label;
-			if (evWhichEl) evWhichEl.textContent = '--';
+			if (evKeyEl) {
+				evKeyEl.textContent = label === ' ' ? 'Space' : label;
+				evKeyEl.classList.remove('is-idle');
+			}
+			if (evWhichEl) {
+				evWhichEl.textContent = '--';
+				evWhichEl.classList.add('is-idle');
+			}
 			if (evModsEl) evModsEl.textContent = 'IME / Virtual';
 			if (evTsEl) evTsEl.textContent = `+${performance.now().toFixed(1)} ms`;
 			updateRolloverUI();
@@ -794,6 +800,7 @@
 				} else {
 					dispatchLatEl.textContent = 'Clamped';
 				}
+				dispatchLatEl.classList.remove('is-idle');
 			}
 
 			// 2. Switch Chatter / Rebound Bounce Monitor (<15ms repeat on same mapped key; ignore 0ms/coarsened timestamps)
@@ -842,8 +849,15 @@
 						: mappedCode
 					: `${rawCode} (unmapped)`;
 			}
-			if (evKeyEl) evKeyEl.textContent = e.key === ' ' ? 'Space' : e.key;
-			if (evWhichEl) evWhichEl.textContent = (e.keyCode || e.which || '--').toString();
+			if (evKeyEl) {
+				evKeyEl.textContent = e.key === ' ' ? 'Space' : e.key;
+				evKeyEl.classList.remove('is-idle');
+			}
+			if (evWhichEl) {
+				const codeNum = e.keyCode || e.which;
+				evWhichEl.textContent = (codeNum || '--').toString();
+				evWhichEl.classList.toggle('is-idle', !codeNum);
+			}
 			if (evModsEl) {
 				const mods: string[] = [];
 				if (e.shiftKey) mods.push('Shift');
@@ -953,7 +967,10 @@
 
 			if (currentRolloverEl) currentRolloverEl.textContent = '0';
 			if (peakRolloverEl) peakRolloverEl.textContent = 'Peak: 0 (Idle)';
-			if (dispatchLatEl) dispatchLatEl.textContent = '--';
+			if (dispatchLatEl) {
+				dispatchLatEl.textContent = '--';
+				dispatchLatEl.classList.add('is-idle');
+			}
 			if (chatterStatusEl) {
 				chatterStatusEl.textContent = 'Clean';
 				chatterStatusEl.style.color = '';
@@ -967,8 +984,14 @@
 			if (coveragePctEl) coveragePctEl.textContent = '0% matrix verified';
 			if (summaryTagEl) summaryTagEl.textContent = `▪ 0 / ${totalKeys} keys tested (Peak NKRO: 0)`;
 			if (evCodeEl) evCodeEl.textContent = 'None';
-			if (evKeyEl) evKeyEl.textContent = '--';
-			if (evWhichEl) evWhichEl.textContent = '--';
+			if (evKeyEl) {
+				evKeyEl.textContent = '--';
+				evKeyEl.classList.add('is-idle');
+			}
+			if (evWhichEl) {
+				evWhichEl.textContent = '--';
+				evWhichEl.classList.add('is-idle');
+			}
 			if (evModsEl) evModsEl.textContent = 'None';
 			if (evTsEl) evTsEl.textContent = '0.0 ms';
 		}
@@ -991,8 +1014,14 @@
 				updateMatrixCoverageUI();
 
 				if (evCodeEl) evCodeEl.textContent = code;
-				if (evKeyEl) evKeyEl.textContent = keyEl.querySelector('.k-label')?.textContent || code;
-				if (evWhichEl) evWhichEl.textContent = '--';
+				if (evKeyEl) {
+					evKeyEl.textContent = keyEl.querySelector('.k-label')?.textContent || code;
+					evKeyEl.classList.remove('is-idle');
+				}
+				if (evWhichEl) {
+					evWhichEl.textContent = '--';
+					evWhichEl.classList.add('is-idle');
+				}
 				if (evModsEl) evModsEl.textContent = 'Touch / Click';
 				if (evTsEl) evTsEl.textContent = `+${performance.now().toFixed(1)} ms`;
 			});
@@ -1555,9 +1584,14 @@
 		color: #ffffff !important;
 	}
 
-	/* MOBILE INPUT FALLBACK */
+	/* MOBILE INPUT FALLBACK (hidden on non-touch desktop) */
 	.mobile-input-bar {
 		margin-top: 0.85em;
+	}
+	@media (hover: hover) and (pointer: fine) {
+		.mobile-input-bar {
+			display: none;
+		}
 	}
 	.mobile-type-field {
 		width: 100%;
@@ -1634,8 +1668,16 @@
 		font-weight: 600;
 	}
 
+	.m-val.is-idle {
+		color: rgba(var(--gray), 0.72);
+	}
+
 	.e-val {
 		color: var(--accent-text);
 		font-weight: 700;
+		transition: color 0.18s ease;
+	}
+	.e-val.is-idle {
+		color: rgba(var(--gray), 0.72);
 	}
 </style>

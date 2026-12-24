@@ -263,7 +263,38 @@
 		const bloatEl = document.getElementById('speed-bloat');
 		const bloatSubEl = document.getElementById('speed-bloat-sub');
 
+		const finalizePendingSublabels = (label: string) => {
+			const lower = label.toLowerCase();
+			if (lossSubEl?.textContent === 'Probing...') {
+				lossSubEl.textContent = label;
+			}
+			if (downSubEl) {
+				const text = downSubEl.textContent || '';
+				if (text === 'Queued') {
+					downSubEl.textContent = label;
+				} else if (text === 'Measuring...') {
+					downSubEl.textContent = downEl && downEl.textContent !== '--' ? `Partial (${lower})` : label;
+				}
+			}
+			if (upSubEl) {
+				const text = upSubEl.textContent || '';
+				if (text === 'Queued') {
+					upSubEl.textContent = label;
+				} else if (
+					text.startsWith('Measuring') ||
+					text.startsWith('Uploading') ||
+					text.startsWith('Waiting for slow upload')
+				) {
+					upSubEl.textContent = upEl && upEl.textContent !== '--' ? `Partial (${lower})` : label;
+				}
+			}
+			if (bloatSubEl && (bloatSubEl.textContent === 'Queued' || bloatSubEl.textContent === 'Probing queue...')) {
+				bloatSubEl.textContent = label;
+			}
+		};
+
 		const handleCancelled = () => {
+			finalizePendingSublabels('Cancelled');
 			if (statusText) statusText.textContent = 'Network benchmark cancelled.';
 			setFooterState('idle', IDLE_META_LABEL);
 			setProgress(0, 'idle');
@@ -288,7 +319,7 @@
 		if (downEl) downEl.textContent = '--';
 		setTileEmpty(downEl, true);
 		if (downUnitEl) downUnitEl.style.display = '';
-		if (downSubEl) downSubEl.textContent = 'Measuring...';
+		if (downSubEl) downSubEl.textContent = 'Queued';
 		if (upEl) upEl.textContent = '--';
 		setTileEmpty(upEl, true);
 		if (upUnitEl) upUnitEl.style.display = '';
@@ -464,6 +495,7 @@
 			// STAGE 2: MULTI-STREAM SUSTAINED DOWNLOAD (3s)
 			// ==========================================
 			if (statusText) statusText.textContent = 'Measuring multi-stream download throughput...';
+			if (downSubEl) downSubEl.textContent = 'Measuring...';
 			setProgress(30, 'running');
 			setFooterState('running', 'Download ▪ 30%');
 
@@ -997,6 +1029,7 @@
 
 		} catch (err: any) {
 			console.error('Speedtest encountered error:', err);
+			finalizePendingSublabels('Interrupted');
 			setProgress(100, 'error');
 			setFooterState('error', '');
 			if (statusText) statusText.textContent = 'Test interrupted or blocked by browser extensions.';

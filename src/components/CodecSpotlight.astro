@@ -74,15 +74,7 @@
 						</span>
 					</div>
 					<div class="codec-warning-desc">
-						Recommended in <strong>maximized / fullscreen mode</strong> for side-by-side comparison and telemetry. Click the middle
-						<span class="wm-preview-group" aria-hidden="true" title="Middle window button (Maximize / Fullscreen)">
-							<span class="wm-preview-btn">—</span>
-							<span class="wm-preview-btn wm-preview-max">
-								<svg viewBox="0 0 10 10" width="10" height="10"><rect x="1.5" y="1.5" width="7" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
-							</span>
-							<span class="wm-preview-btn">✕</span>
-						</span>
-						titlebar button after launch.
+						Recommended in <strong>maximized / fullscreen mode</strong> for side-by-side comparison and telemetry. Click <span class="wm-inline-phrase">the middle <span class="wm-preview-group" aria-hidden="true" title="Middle window button (Maximize / Fullscreen)"><span class="wm-preview-btn">—</span><span class="wm-preview-btn wm-preview-max"><svg viewBox="0 0 10 10" width="10" height="10"><rect x="1.5" y="1.5" width="7" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><span class="wm-preview-btn">✕</span></span> button</span> after launch.
 					</div>
 				</div>
 			</div>
@@ -420,11 +412,14 @@
 	}
 	.codec-warning-badge-wrap {
 		flex-shrink: 0;
+		min-width: 98px;
 		padding-top: 0.1em;
 	}
 	.codec-warn-pill {
 		display: inline-flex;
 		align-items: center;
+		justify-content: center;
+		width: 100%;
 		gap: 0.4em;
 		font-size: 0.72em;
 		font-weight: 700;
@@ -432,6 +427,9 @@
 		letter-spacing: 0.05em;
 		padding: 0.22em 0.65em;
 		border-radius: 6px;
+		white-space: nowrap;
+	}
+	.wm-inline-phrase {
 		white-space: nowrap;
 	}
 	.warn-pill-amber {
@@ -508,6 +506,12 @@
 		.codec-warning-row {
 			flex-direction: column;
 			gap: 0.35em;
+		}
+		.codec-warning-badge-wrap {
+			min-width: 0;
+		}
+		.codec-warn-pill {
+			width: auto;
 		}
 	}
 	.codec-spotlight-launch-btn {

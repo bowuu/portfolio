@@ -83,16 +83,16 @@
 		<div class="hud-item">
 			<span class="hud-label">Frame Rate</span>
 			<div class="hud-val-wrap">
-				<span id="display-fps" class="hud-val mono">Stopped</span>
-				<span id="display-fps-unit" class="hud-unit hidden">FPS</span>
+				<span id="display-fps" class="hud-val mono is-idle">--</span>
+				<span id="display-fps-unit" class="hud-unit">FPS</span>
 			</div>
-			<span id="display-frame-time" class="hud-sub mono">Motion stopped</span>
+			<span id="display-frame-time" class="hud-sub mono">Ready</span>
 		</div>
 
 		<div class="hud-item">
 			<span class="hud-label">VSYNC Jitter</span>
 			<div class="hud-val-wrap">
-				<span id="display-jitter" class="hud-val mono" title="Standard deviation of frame intervals (excludes stalls >100 ms)">&plusmn;0.00</span>
+				<span id="display-jitter" class="hud-val mono is-idle" title="Standard deviation of frame intervals (excludes stalls >100 ms)">&plusmn;0.00</span>
 				<span class="hud-unit">ms</span>
 			</div>
 			<span id="display-dropped" class="hud-sub mono">0 dropped</span>
@@ -338,11 +338,14 @@
 			const targetW = Math.round(rect.width * dpr);
 			const targetH = Math.round(150 * dpr);
 			const cssWidth = targetW / dpr;
+			let justInitialized = false;
 			if (!hasInitializedPos) {
 				posX = Math.round(cssWidth / 2);
 				hasInitializedPos = true;
+				justInitialized = true;
 			}
-			if (canvas!.width !== targetW || canvas!.height !== targetH) {
+			const sizeChanged = canvas!.width !== targetW || canvas!.height !== targetH;
+			if (sizeChanged) {
 				canvas!.width = targetW;
 				canvas!.height = targetH;
 				if (motionTrajectory === 'bounce') {
@@ -354,9 +357,9 @@
 				} else if (cssWidth > 0) {
 					posX = ((posX % cssWidth) + cssWidth) % cssWidth;
 				}
-				if (!isMotionRunning) {
-					drawFrame();
-				}
+			}
+			if ((sizeChanged || justInitialized) && !isMotionRunning) {
+				drawFrame();
 			}
 		}
 		resizeCanvas();
@@ -551,16 +554,17 @@
 				}
 			}
 
-			// Render primary pattern
-			renderPatternAt(posX);
+			// Render primary pattern (center cleanly before first layout measurement)
+			const drawX = hasInitializedPos ? posX : Math.round(canvasCSSWidth / 2);
+			renderPatternAt(drawX);
 
 			// In Wrap mode, seamlessly wrap across boundaries if intersecting edges
 			if (motionTrajectory === 'wrap') {
 				const halfW = patternType === 'checker' ? 100 : (patternType === 'bars' ? 96 : 63);
-				if (posX - halfW < 0) {
-					renderPatternAt(posX + canvasCSSWidth);
-				} else if (posX + halfW > canvasCSSWidth) {
-					renderPatternAt(posX - canvasCSSWidth);
+				if (drawX - halfW < 0) {
+					renderPatternAt(drawX + canvasCSSWidth);
+				} else if (drawX + halfW > canvasCSSWidth) {
+					renderPatternAt(drawX - canvasCSSWidth);
 				}
 			}
 		}
@@ -629,7 +633,10 @@
 				const variance = jitterSamples.reduce((acc, val) => acc + (val - meanDelta) ** 2, 0) / jitterSamples.length;
 				const stdDev = Math.sqrt(variance);
 
-				if (fpsEl) fpsEl.textContent = String(currentFps);
+				if (fpsEl) {
+					fpsEl.textContent = String(currentFps);
+					fpsEl.classList.remove('is-idle');
+				}
 				if (fpsUnitEl) fpsUnitEl.classList.remove('hidden');
 				if (frameTimeEl) {
 					if (isMobileTouch && currentFps >= 58 && currentFps <= 62) {
@@ -642,6 +649,7 @@
 				}
 				if (jitterEl) {
 					jitterEl.textContent = `±${stdDev.toFixed(2)}`;
+					jitterEl.classList.remove('is-idle');
 					jitterEl.title = 'Standard deviation of frame intervals (excludes stalls >100 ms)';
 				}
 				if (droppedEl) droppedEl.textContent = `${droppedFrames} dropped`;
@@ -703,13 +711,19 @@
 			if (toggleDisplayText) toggleDisplayText.textContent = 'Start';
 			toggleDisplayBtn?.setAttribute('title', 'Start display motion benchmark');
 			toggleDisplayBtn?.setAttribute('aria-label', 'Start display motion benchmark');
-			if (fpsEl) fpsEl.textContent = 'Stopped';
-			if (fpsUnitEl) fpsUnitEl.classList.add('hidden');
+			if (fpsEl) {
+				fpsEl.textContent = '--';
+				fpsEl.classList.add('is-idle');
+			}
+			if (fpsUnitEl) fpsUnitEl.classList.remove('hidden');
 			if (frameTimeEl) {
-				frameTimeEl.textContent = 'Motion stopped';
+				frameTimeEl.textContent = 'Stopped';
 				frameTimeEl.title = '';
 			}
-			if (jitterEl) jitterEl.textContent = '±0.00';
+			if (jitterEl) {
+				jitterEl.textContent = '±0.00';
+				jitterEl.classList.add('is-idle');
+			}
 			if (droppedEl) droppedEl.textContent = '0 dropped';
 			drawFrame();
 		}
@@ -2075,6 +2089,11 @@
 		font-weight: 800;
 		color: rgb(var(--black));
 		line-height: 1.1;
+		transition: color 0.18s ease;
+	}
+
+	.hud-val.is-idle {
+		color: rgba(var(--gray), 0.72);
 	}
 
 	.hud-val-text {

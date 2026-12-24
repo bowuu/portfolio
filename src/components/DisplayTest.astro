@@ -196,25 +196,28 @@
 			</div>
 			<div class="pixel-hud-row">
 				<div id="pixel-mode-menu" class="pixel-mode-menu hidden" role="menu" aria-label="Select Panel Test Mode"></div>
-				<button id="prev-pixel-btn" class="pixel-nav-btn" type="button" aria-label="Previous panel test" title="Previous test (Up / Scroll Up / Shift+Space)">
-					<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-						<polyline points="15 18 9 12 15 6"></polyline>
-					</svg>
-				</button>
-				<button id="pixel-hud-pill" class="pixel-hud-pill" type="button" aria-haspopup="true" aria-expanded="false" title="Open test menu (M) · Left/Right or Horizontal Scroll to switch category">
-					<span id="pixel-group-name" class="hud-group-name">Pixels &amp; Uniformity</span>
-					<span class="hud-pill-meta">
-						<span id="pixel-group-counter" class="hud-group-counter mono">1/8</span>
-						<svg class="hud-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-							<polyline points="18 15 12 9 6 15"></polyline>
+				<div class="pixel-hud-nav-group">
+					<button id="prev-pixel-btn" class="pixel-nav-btn" type="button" aria-label="Previous panel test" title="Previous test (Up / Scroll Up / Shift+Space)">
+						<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+							<polyline points="15 18 9 12 15 6"></polyline>
 						</svg>
-					</span>
-				</button>
-				<button id="next-pixel-btn" class="pixel-nav-btn" type="button" aria-label="Next panel test" title="Next test (Down / Scroll Down / Space)">
-					<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-						<polyline points="9 18 15 12 9 6"></polyline>
-					</svg>
-				</button>
+					</button>
+					<button id="pixel-hud-pill" class="pixel-hud-pill" type="button" aria-haspopup="true" aria-expanded="false" title="Open test menu (M) · Left/Right or Horizontal Scroll to switch category">
+						<span id="pixel-group-name" class="hud-group-name">Pixels &amp; Uniformity</span>
+						<span class="hud-pill-meta">
+							<span class="hud-sep" aria-hidden="true">▪</span>
+							<span id="pixel-group-counter" class="hud-group-counter mono">1/8</span>
+							<svg class="hud-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+								<polyline points="18 15 12 9 6 15"></polyline>
+							</svg>
+						</span>
+					</button>
+					<button id="next-pixel-btn" class="pixel-nav-btn" type="button" aria-label="Next panel test" title="Next test (Down / Scroll Down / Space)">
+						<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+							<polyline points="9 18 15 12 9 6"></polyline>
+						</svg>
+					</button>
+				</div>
 				<button id="close-pixel-btn" class="pixel-close-btn" type="button" aria-label="Exit Panel Tests" title="Exit Panel Tests (Esc)">
 					<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
 						<line x1="18" y1="6" x2="6" y2="18"></line>
@@ -852,6 +855,7 @@
 
 		let currentPixelIdx = 0;
 		let hudHideTimer: number | null = null;
+		let isHidingHud = false;
 		let shapeRafId: number | null = null;
 		let isModeMenuOpen = false;
 		let hudWasHiddenAtPointerDown = false;
@@ -936,7 +940,11 @@
 						currentPixelIdx = idx;
 						applyPixelColor();
 						closeModeMenu();
-						pixelHudPill?.focus();
+						if (e.detail === 0) {
+							pixelHudPill?.focus({ preventScroll: true });
+						} else {
+							pixelModal?.focus({ preventScroll: true });
+						}
 						showPixelHud();
 					});
 					itemsWrap.appendChild(btn);
@@ -1311,6 +1319,17 @@
 			shapeRafId = requestAnimationFrame(step);
 		}
 
+		function hasKeyboardFocusInHud(): boolean {
+			if (!pixelHud) return false;
+			const active = document.activeElement;
+			if (!active || !pixelHud.contains(active)) return false;
+			try {
+				return active.matches(':focus-visible');
+			} catch {
+				return false;
+			}
+		}
+
 		function showPixelHud() {
 			if (!pixelHud) return;
 			pixelHud.classList.remove('hud-hidden');
@@ -1319,14 +1338,23 @@
 				window.clearTimeout(hudHideTimer);
 				hudHideTimer = null;
 			}
-			if (isModeMenuOpen || pixelHud.contains(document.activeElement)) return;
+			if (isModeMenuOpen || hasKeyboardFocusInHud()) return;
 			hudHideTimer = window.setTimeout(() => {
+				hudHideTimer = null;
 				if (
 					pixelModal &&
 					!pixelModal.classList.contains('hidden') &&
 					!isModeMenuOpen &&
-					!pixelHud.contains(document.activeElement)
+					!hasKeyboardFocusInHud()
 				) {
+					if (pixelHud.contains(document.activeElement)) {
+						isHidingHud = true;
+						try {
+							pixelModal.focus({ preventScroll: true });
+						} finally {
+							isHidingHud = false;
+						}
+					}
 					pixelHud.classList.add('hud-hidden');
 					pixelHud.inert = true;
 				}
@@ -1714,14 +1742,19 @@
 		if (pixelHud) {
 			pixelHud.addEventListener('click', (e) => e.stopPropagation());
 			pixelHud.addEventListener('focusin', () => {
-				if (hudHideTimer !== null) {
-					window.clearTimeout(hudHideTimer);
-					hudHideTimer = null;
+				if (isModeMenuOpen || hasKeyboardFocusInHud()) {
+					if (hudHideTimer !== null) {
+						window.clearTimeout(hudHideTimer);
+						hudHideTimer = null;
+					}
+					pixelHud.classList.remove('hud-hidden');
+					pixelHud.inert = false;
+				} else {
+					showPixelHud();
 				}
-				pixelHud.classList.remove('hud-hidden');
-				pixelHud.inert = false;
 			});
 			pixelHud.addEventListener('focusout', (e) => {
+				if (isHidingHud || pixelHud.inert) return;
 				const related = e.relatedTarget as Node | null;
 				if (!related || !pixelHud.contains(related)) {
 					showPixelHud();
@@ -2428,6 +2461,15 @@
 
 	.pixel-hud-row {
 		position: relative;
+		display: grid;
+		grid-template-columns: 1fr auto 1fr;
+		align-items: center;
+		column-gap: 0.55em;
+		pointer-events: none;
+	}
+
+	.pixel-hud-nav-group {
+		grid-column: 2;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -2435,11 +2477,17 @@
 		pointer-events: auto;
 	}
 
+	.pixel-hud-row > .pixel-close-btn {
+		grid-column: 3;
+		justify-self: start;
+		pointer-events: auto;
+	}
+
 	.pixel-hud-pill {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		gap: 0.7em;
+		justify-content: center;
+		gap: 0.5em;
 		width: 288px;
 		height: 36px;
 		background: rgba(18, 18, 22, 0.88);
@@ -2447,7 +2495,7 @@
 		-webkit-backdrop-filter: blur(10px);
 		border: 1px solid rgba(255, 255, 255, 0.18);
 		border-radius: 9999px;
-		padding: 0 0.95em 0 1.15em;
+		padding: 0 1em;
 		color: #ffffff;
 		font-size: 0.84em;
 		font-weight: 600;
@@ -2517,6 +2565,7 @@
 		padding: 10px;
 		box-shadow: 0 10px 32px rgba(0, 0, 0, 0.65);
 		box-sizing: border-box;
+		pointer-events: auto;
 		z-index: 100001;
 	}
 
@@ -2801,12 +2850,16 @@
 			padding: 0.3em 0.75em;
 		}
 		.pixel-hud-row {
+			column-gap: 0.4em;
+		}
+		.pixel-hud-nav-group {
 			gap: 0.4em;
 		}
 		.pixel-hud-pill {
 			font-size: 0.76em;
 			height: 32px;
-			padding: 0 0.7em 0 0.9em;
+			padding: 0 0.8em;
+			gap: 0.4em;
 			width: min(260px, calc(100vw - 144px));
 		}
 		.pixel-nav-btn,
@@ -2819,6 +2872,13 @@
 		}
 		:global(.pixel-mode-menu-legend) {
 			display: none;
+		}
+	}
+
+	@media (max-width: 520px) {
+		.pixel-hud-row {
+			display: inline-flex;
+			gap: 0.4em;
 		}
 	}
 

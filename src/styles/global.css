@@ -504,7 +504,7 @@ html[data-theme="dark"] .card-summary-left:focus-visible .card-chevron-btn {
   flex-wrap: wrap;
 }
 
-/* Secondary Header Buttons (Pixel Checker, Reset Metrics, Sound, Reset Matrix) */
+/* Secondary Header Buttons (Panel Tests, Reset Metrics, Sound, Reset Matrix) */
 .telemetry-btn {
   display: inline-flex;
   align-items: center;

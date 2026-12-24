@@ -22,11 +22,11 @@
 		</h2>
 
 		<div class="card-summary-right">
-			<button id="open-pixel-checker-btn" class="telemetry-btn" type="button" title="Open Fullscreen Dead / Stuck Pixel Checker">
+			<button id="open-pixel-checker-btn" class="telemetry-btn" type="button" title="Open Fullscreen Panel Tests (Pixels, Uniformity & Local Dimming)">
 				<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
 					<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
 				</svg>
-				<span>Pixel Checker</span>
+				<span>Panel Tests</span>
 			</button>
 
 			<button id="toggle-display-btn" class="benchmark-btn" type="button" aria-pressed="false" title="Start display motion benchmark" aria-label="Start display motion benchmark">
@@ -45,7 +45,7 @@
 		<div class="section-content-inner">
 
 	<p class="benchmark-desc">
-		Inspect monitor pixel response times, sample-and-hold motion blur, overdrive coronas, and test for dead or stuck subpixels.
+		Inspect monitor pixel response times, sample-and-hold motion blur, overdrive coronas, dead/stuck pixels, panel uniformity, and local dimming blooming.
 	</p>
 
 	<!-- MOTION CONTROLS TOOLBAR -->
@@ -115,14 +115,15 @@
 		</div>
 	</div>
 
-	<!-- PIXEL CHECKER FULLSCREEN MODAL -->
-	<div id="pixel-checker-modal" class="pixel-modal hidden" aria-hidden="true" inert role="dialog" aria-modal="true" aria-label="Dead Pixel Checker" tabindex="-1">
+	<!-- PANEL TESTS FULLSCREEN MODAL -->
+	<div id="pixel-checker-modal" class="pixel-modal hidden" aria-hidden="true" inert role="dialog" aria-modal="true" aria-label="Fullscreen Panel Tests" tabindex="-1">
 		<div id="pixel-canvas-plane" class="pixel-plane">
+			<canvas id="pixel-starfield-canvas" class="pixel-starfield-canvas hidden" aria-hidden="true"></canvas>
 			<div id="pixel-shape-1" class="pixel-moving-shape hidden"></div>
 			<div id="pixel-shape-2" class="pixel-moving-shape hidden"></div>
 		</div>
 		<div class="pixel-hud" id="pixel-hud">
-			<div id="pixel-mode-menu" class="pixel-mode-menu hidden" role="menu" aria-label="Select Pixel Checker Mode"></div>
+			<div id="pixel-mode-menu" class="pixel-mode-menu hidden" role="menu" aria-label="Select Panel Test Mode"></div>
 			<button id="pixel-hud-pill" class="pixel-hud-pill" type="button" aria-haspopup="true" aria-expanded="false">
 				<span id="pixel-color-name">Pure Black (Stuck / Bright Pixel Check)</span>
 				<span class="hud-sep">▪</span>
@@ -131,7 +132,7 @@
 					<polyline points="18 15 12 9 6 15"></polyline>
 				</svg>
 			</button>
-			<button id="close-pixel-btn" class="pixel-close-btn" type="button" aria-label="Exit Pixel Checker">
+			<button id="close-pixel-btn" class="pixel-close-btn" type="button" aria-label="Exit Panel Tests">
 				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
 					<line x1="18" y1="6" x2="6" y2="18"></line>
 					<line x1="6" y1="6" x2="18" y2="18"></line>
@@ -146,6 +147,7 @@
 <script>
 	import { openModalFocus, closeModalFocus, requestElementFullscreen, exitAnyFullscreen } from '../lib/ui';
 	import { pushModalHistory, popModalHistory } from '../lib/modalHistory';
+	import { createStarfield, resizeStarfield, stepStarfield, type StarfieldState } from '../lib/starfield';
 
 	function setupDisplayTest() {
 		const displayCard = document.getElementById('display-lab');
@@ -246,6 +248,7 @@
 		let dprMq: MediaQueryList | null = null;
 		const onDprChange = () => {
 			resizeCanvas();
+			if (isStarfieldActive) resizeStarfieldCanvas();
 			watchDpr();
 		};
 		function watchDpr() {
@@ -721,12 +724,14 @@
 			});
 		});
 
-		// DEAD PIXEL CHECKER MODAL (portaled to document.body to avoid ancestor overflow/contain clipping)
+		// FULLSCREEN PANEL TESTS MODAL (portaled to document.body to avoid ancestor overflow/contain clipping)
 		const pixelModal = document.getElementById('pixel-checker-modal');
 		if (pixelModal && pixelModal.parentElement !== document.body) {
 			document.body.appendChild(pixelModal);
 		}
 		const pixelPlane = document.getElementById('pixel-canvas-plane');
+		const pixelStarfieldCanvas = document.getElementById('pixel-starfield-canvas') as HTMLCanvasElement | null;
+		const starfieldCtx = pixelStarfieldCanvas?.getContext('2d') ?? null;
 		const pixelColorName = document.getElementById('pixel-color-name');
 		const openPixelBtn = document.getElementById('open-pixel-checker-btn');
 		const closePixelBtn = document.getElementById('close-pixel-btn');
@@ -742,7 +747,8 @@
 			{ name: 'Local Dimming (Large Checkerboard)', color: '#000000', pattern: 'checkerboard-lg' },
 			{ name: 'Local Dimming (Moving White Rectangles)', color: '#000000', pattern: 'moving-rect', rectW: 72, rectH: 48 },
 			{ name: 'Local Dimming (Large Moving White Rectangles)', color: '#000000', pattern: 'moving-rect', rectW: 144, rectH: 96 },
-			{ name: 'Local Dimming (Erratic White Circles)', color: '#000000', pattern: 'loopy-circles' }
+			{ name: 'Local Dimming (Erratic White Circles)', color: '#000000', pattern: 'loopy-circles' },
+			{ name: 'Local Dimming (Moving Starfield)', color: '#000000', pattern: 'starfield' }
 		];
 
 		let currentPixelIdx = 0;
@@ -750,6 +756,10 @@
 		let shapeRafId: number | null = null;
 		let isModeMenuOpen = false;
 		let hudWasHiddenAtPointerDown = false;
+		let isStarfieldActive = false;
+		let starfieldState: StarfieldState | null = null;
+		let starfieldDpr = 1;
+		let starfieldResizeRaf = 0;
 		const RECT_SPEED_PX_PER_SEC = 420;
 		const HUD_HIDE_DELAY_MS = 3500;
 		const pixelHud = document.getElementById('pixel-hud');
@@ -784,6 +794,8 @@
 					swatch.classList.add((mode.rectW ?? 72) > 100 ? 'swatch-rect-lg' : 'swatch-rect');
 				} else if (mode.pattern === 'loopy-circles') {
 					swatch.classList.add('swatch-loopy-circles');
+				} else if (mode.pattern === 'starfield') {
+					swatch.classList.add('swatch-starfield');
 				} else {
 					swatch.style.backgroundColor = mode.color;
 				}
@@ -858,12 +870,112 @@
 				cancelAnimationFrame(shapeRafId);
 				shapeRafId = null;
 			}
+			isStarfieldActive = false;
+			if (pixelStarfieldCanvas) {
+				pixelStarfieldCanvas.classList.add('hidden');
+			}
 			for (const el of [pixelShape1, pixelShape2]) {
 				if (el) {
 					el.classList.add('hidden');
 					el.classList.remove('is-circle');
 				}
 			}
+		}
+
+		function getStarfieldSize(): { w: number; h: number } {
+			const rect = pixelPlane?.getBoundingClientRect();
+			const w = rect && rect.width > 0 ? rect.width : window.innerWidth;
+			const h = rect && rect.height > 0 ? rect.height : window.innerHeight;
+			return { w: Math.max(1, Math.round(w)), h: Math.max(1, Math.round(h)) };
+		}
+
+		function drawStarfieldFrame() {
+			if (!pixelStarfieldCanvas || !starfieldCtx || !starfieldState) return;
+			const cw = pixelStarfieldCanvas.width;
+			const ch = pixelStarfieldCanvas.height;
+			const dpr = starfieldDpr;
+
+			starfieldCtx.fillStyle = '#000000';
+			starfieldCtx.fillRect(0, 0, cw, ch);
+
+			for (const star of starfieldState.stars) {
+				starfieldCtx.fillStyle = star.color;
+				if (star.tier === 'pinpoint') {
+					const pxSize = Math.max(1, Math.round(star.size * dpr));
+					starfieldCtx.fillRect(Math.round(star.x * dpr), Math.round(star.y * dpr), pxSize, pxSize);
+				} else {
+					starfieldCtx.beginPath();
+					starfieldCtx.arc(star.x * dpr, star.y * dpr, star.size * dpr, 0, Math.PI * 2);
+					starfieldCtx.fill();
+				}
+			}
+		}
+
+		function resizeStarfieldCanvas() {
+			if (!pixelStarfieldCanvas) return;
+			const { w, h } = getStarfieldSize();
+			const dpr = Math.min(window.devicePixelRatio || 1, 3);
+			const targetW = Math.round(w * dpr);
+			const targetH = Math.round(h * dpr);
+			starfieldDpr = dpr;
+
+			if (pixelStarfieldCanvas.width !== targetW || pixelStarfieldCanvas.height !== targetH) {
+				pixelStarfieldCanvas.width = targetW;
+				pixelStarfieldCanvas.height = targetH;
+			}
+
+			if (starfieldState && (starfieldState.width !== w || starfieldState.height !== h)) {
+				resizeStarfield(starfieldState, w, h);
+			}
+
+			if (isStarfieldActive) {
+				drawStarfieldFrame();
+			}
+		}
+
+		function startStarfield(preserve = false) {
+			if (!pixelStarfieldCanvas || !starfieldCtx) return;
+			stopMovingShapes();
+			isStarfieldActive = true;
+			pixelStarfieldCanvas.classList.remove('hidden');
+
+			const { w, h } = getStarfieldSize();
+			if (!preserve || !starfieldState) {
+				starfieldState = createStarfield(w, h);
+			}
+			resizeStarfieldCanvas();
+
+			let lastTs = performance.now();
+
+			function step(now: number) {
+				if (!pixelModal || pixelModal.classList.contains('hidden') || isDocHidden || !isStarfieldActive || !starfieldState) {
+					shapeRafId = null;
+					return;
+				}
+				const dt = Math.min((now - lastTs) / 1000, 0.1);
+				lastTs = now;
+				stepStarfield(starfieldState, dt);
+				drawStarfieldFrame();
+				shapeRafId = requestAnimationFrame(step);
+			}
+
+			shapeRafId = requestAnimationFrame(step);
+		}
+
+		const onStarfieldResize = () => {
+			if (!isStarfieldActive) return;
+			if (starfieldResizeRaf) return;
+			starfieldResizeRaf = requestAnimationFrame(() => {
+				starfieldResizeRaf = 0;
+				if (isStarfieldActive) resizeStarfieldCanvas();
+			});
+		};
+		let starfieldRo: ResizeObserver | null = null;
+		if (window.ResizeObserver && pixelPlane) {
+			starfieldRo = new ResizeObserver(onStarfieldResize);
+			starfieldRo.observe(pixelPlane);
+		} else {
+			window.addEventListener('resize', onStarfieldResize, { passive: true });
 		}
 
 		function startMovingRects(rectW: number, rectH: number) {
@@ -1057,6 +1169,8 @@
 				startMovingRects(mode.rectW ?? 72, mode.rectH ?? 48);
 			} else if (mode.pattern === 'loopy-circles') {
 				startLoopyCircles();
+			} else if (mode.pattern === 'starfield') {
+				startStarfield();
 			}
 			if (isModeMenuOpen) {
 				renderModeMenu();
@@ -1110,6 +1224,7 @@
 			document.body.style.overflow = '';
 			void exitAnyFullscreen();
 			stopMovingShapes();
+			starfieldState = null;
 			closeModeMenu();
 			clearPixelHudTimer();
 			hudWasHiddenAtPointerDown = false;
@@ -1174,6 +1289,8 @@
 						startMovingRects(mode.rectW ?? 72, mode.rectH ?? 48);
 					} else if (mode?.pattern === 'loopy-circles') {
 						startLoopyCircles();
+					} else if (mode?.pattern === 'starfield') {
+						startStarfield(true);
 					}
 				}
 			}
@@ -1217,6 +1334,10 @@
 				cancelAnimationFrame(resizeRaf);
 				resizeRaf = 0;
 			}
+			if (starfieldResizeRaf) {
+				cancelAnimationFrame(starfieldResizeRaf);
+				starfieldResizeRaf = 0;
+			}
 			stopMovingShapes();
 			if (hudHideTimer !== null) {
 				window.clearTimeout(hudHideTimer);
@@ -1226,10 +1347,12 @@
 				closePixelChecker();
 			}
 			ro?.disconnect();
+			starfieldRo?.disconnect();
 			observer.disconnect();
 			themeObserver.disconnect();
 			dprMq?.removeEventListener?.('change', onDprChange);
 			window.removeEventListener('resize', resizeCanvas);
+			window.removeEventListener('resize', onStarfieldResize);
 			unbindGlobalListeners();
 		});
 
@@ -1238,6 +1361,7 @@
 				isDocHidden = document.hidden;
 				isDarkTheme = document.documentElement.getAttribute('data-theme') === 'dark';
 				ro?.observe(viewportWrap);
+				if (pixelPlane) starfieldRo?.observe(pixelPlane);
 				observer.observe(viewportWrap);
 				themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 				watchDpr();
@@ -1621,6 +1745,19 @@
 		background-size: 320px 320px;
 	}
 
+	.pixel-starfield-canvas {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		display: block;
+		pointer-events: none;
+	}
+
+	.pixel-starfield-canvas.hidden {
+		display: none;
+	}
+
 	.pixel-moving-shape {
 		position: absolute;
 		top: 0;
@@ -1791,6 +1928,18 @@
 		background-image:
 			radial-gradient(circle at 32% 62%, #ffffff 2.5px, transparent 3px),
 			radial-gradient(circle at 68% 36%, #ffffff 4px, transparent 4.5px);
+	}
+
+	:global(.pixel-mode-swatch.swatch-starfield) {
+		background-color: #000000;
+		background-image:
+			radial-gradient(circle at 22% 28%, #ffffff 1.1px, transparent 1.5px),
+			radial-gradient(circle at 74% 24%, rgba(255, 255, 255, 0.72) 0.9px, transparent 1.3px),
+			radial-gradient(circle at 52% 52%, #ffffff 1.6px, transparent 2px),
+			radial-gradient(circle at 26% 74%, rgba(255, 255, 255, 0.58) 0.8px, transparent 1.2px),
+			radial-gradient(circle at 78% 72%, #ffffff 1.1px, transparent 1.5px),
+			radial-gradient(circle at 46% 18%, rgba(255, 255, 255, 0.6) 0.7px, transparent 1.1px),
+			radial-gradient(circle at 84% 48%, rgba(255, 255, 255, 0.5) 0.7px, transparent 1.1px);
 	}
 
 	.hud-sep {

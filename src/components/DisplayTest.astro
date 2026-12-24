@@ -840,6 +840,9 @@
 				header.textContent = group.label;
 				groupEl.appendChild(header);
 
+				const itemsWrap = document.createElement('div');
+				itemsWrap.className = 'pixel-mode-group-items';
+
 				PIXEL_MODES.forEach((mode, idx) => {
 					if (mode.group !== group.id) return;
 
@@ -847,6 +850,7 @@
 					btn.type = 'button';
 					btn.className = `pixel-mode-item${idx === currentPixelIdx ? ' active' : ''}`;
 					btn.setAttribute('role', 'menuitem');
+					btn.title = mode.name;
 
 					const swatch = document.createElement('span');
 					swatch.className = 'pixel-mode-swatch';
@@ -857,7 +861,7 @@
 					}
 
 					const label = document.createElement('span');
-					label.textContent = mode.name;
+					label.textContent = mode.menuLabel ?? mode.name;
 
 					btn.appendChild(swatch);
 					btn.appendChild(label);
@@ -869,9 +873,10 @@
 						pixelHudPill?.focus();
 						showPixelHud();
 					});
-					groupEl.appendChild(btn);
+					itemsWrap.appendChild(btn);
 				});
 
+				groupEl.appendChild(itemsWrap);
 				pixelModeMenu.appendChild(groupEl);
 			});
 		}
@@ -916,6 +921,22 @@
 				e.stopPropagation();
 				const prev = curIdx <= 0 ? items.length - 1 : curIdx - 1;
 				items[prev].focus();
+			} else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+				const groups = Array.from(pixelModeMenu.querySelectorAll<HTMLElement>('.pixel-mode-group'));
+				if (groups.length < 2) return;
+				const activeEl = document.activeElement as HTMLButtonElement | null;
+				const curGroupIdx = groups.findIndex((g) => activeEl && g.contains(activeEl));
+				if (curGroupIdx === -1) return;
+				e.preventDefault();
+				e.stopPropagation();
+				const curGroupItems = Array.from(groups[curGroupIdx].querySelectorAll<HTMLButtonElement>('.pixel-mode-item'));
+				const rowIdx = Math.max(0, activeEl ? curGroupItems.indexOf(activeEl) : 0);
+				const dir = e.key === 'ArrowRight' ? 1 : -1;
+				const nextGroupIdx = (curGroupIdx + dir + groups.length) % groups.length;
+				const nextGroupItems = Array.from(groups[nextGroupIdx].querySelectorAll<HTMLButtonElement>('.pixel-mode-item'));
+				if (nextGroupItems.length > 0) {
+					nextGroupItems[Math.min(rowIdx, nextGroupItems.length - 1)].focus();
+				}
 			} else if (e.key === 'Home') {
 				e.preventDefault();
 				e.stopPropagation();
@@ -2071,12 +2092,12 @@
 		bottom: calc(100% + 10px);
 		left: 50%;
 		transform: translateX(-50%);
-		display: flex;
-		flex-direction: column;
+		display: grid;
+		grid-template-columns: 1fr;
 		gap: 8px;
-		min-width: 340px;
-		max-width: calc(100vw - 24px);
-		max-height: min(68vh, 560px);
+		width: min(calc(100vw - 24px), 340px);
+		max-height: calc(100vh - 104px);
+		max-height: calc(100dvh - 104px);
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		scrollbar-width: thin;
@@ -2086,8 +2107,9 @@
 		-webkit-backdrop-filter: blur(14px);
 		border: 1px solid rgba(255, 255, 255, 0.18);
 		border-radius: 14px;
-		padding: 8px;
+		padding: 10px;
 		box-shadow: 0 10px 32px rgba(0, 0, 0, 0.65);
+		box-sizing: border-box;
 		z-index: 100001;
 	}
 
@@ -2096,6 +2118,13 @@
 	}
 
 	:global(.pixel-mode-group) {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+
+	:global(.pixel-mode-group-items) {
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
@@ -2111,24 +2140,83 @@
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
-		color: rgba(251, 146, 60, 0.9);
+		color: rgba(251, 146, 60, 0.92);
 		padding: 2px 10px 4px;
 		user-select: none;
+	}
+
+	@media (min-width: 660px) {
+		.pixel-mode-menu {
+			width: min(calc(100vw - 24px), 680px);
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 10px 0;
+			padding: 12px 10px;
+		}
+
+		:global(.pixel-mode-group) {
+			padding: 0 8px;
+		}
+
+		:global(.pixel-mode-group:nth-child(2)) {
+			border-top: none;
+			border-left: 1px solid rgba(255, 255, 255, 0.08);
+			padding-top: 0;
+		}
+
+		:global(.pixel-mode-group:nth-child(3)) {
+			grid-column: 1 / -1;
+			border-top: 1px solid rgba(255, 255, 255, 0.08);
+			padding-top: 10px;
+		}
+
+		:global(.pixel-mode-group:nth-child(3) .pixel-mode-group-items) {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 2px 16px;
+		}
+	}
+
+	@media (min-width: 1000px) {
+		.pixel-mode-menu {
+			width: min(calc(100vw - 24px), 1020px);
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			gap: 0;
+			padding: 14px 10px;
+		}
+
+		:global(.pixel-mode-group) {
+			padding: 0 10px;
+		}
+
+		:global(.pixel-mode-group:nth-child(2)),
+		:global(.pixel-mode-group:nth-child(3)) {
+			grid-column: auto;
+			border-top: none;
+			border-left: 1px solid rgba(255, 255, 255, 0.08);
+			padding-top: 0;
+		}
+
+		:global(.pixel-mode-group:nth-child(3) .pixel-mode-group-items) {
+			display: flex;
+			flex-direction: column;
+			gap: 2px;
+		}
 	}
 
 	:global(.pixel-mode-item) {
 		display: flex;
 		align-items: center;
-		gap: 0.7em;
+		gap: 0.65em;
 		width: 100%;
-		padding: 0.55em 0.9em;
+		padding: 0.44em 0.72em;
 		border: none;
-		border-radius: 9px;
+		border-radius: 8px;
 		background: transparent;
 		color: rgba(255, 255, 255, 0.88);
 		font-family: inherit;
-		font-size: 0.84em;
+		font-size: 0.81em;
 		font-weight: 500;
+		line-height: 1.25;
 		text-align: left;
 		cursor: pointer;
 		transition: background 0.12s ease, color 0.12s ease;
@@ -2297,7 +2385,7 @@
 			white-space: nowrap;
 		}
 		.pixel-mode-menu {
-			min-width: min(320px, calc(100vw - 24px));
+			width: min(calc(100vw - 24px), 340px);
 		}
 	}
 

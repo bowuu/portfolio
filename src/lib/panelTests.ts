@@ -27,6 +27,7 @@ export interface PanelTestGroup {
 export interface PanelTestMode {
 	id: string;
 	name: string;
+	menuLabel?: string;
 	group: PanelTestGroupId;
 	color: string;
 	pattern: PanelTestPattern;
@@ -43,35 +44,35 @@ export const PANEL_TEST_GROUPS: readonly PanelTestGroup[] = [
 
 export const PANEL_TEST_MODES: readonly PanelTestMode[] = [
 	// Pixels & Uniformity
-	{ id: 'black', name: 'Pure Black (Stuck / Bright Pixel Check)', group: 'pixels', color: '#000000', pattern: 'solid' },
-	{ id: 'white', name: 'Pure White (Dead Dark Pixel & Backlight Bleed)', group: 'pixels', color: '#ffffff', pattern: 'solid' },
-	{ id: 'red', name: 'Pure Red (Red Subpixel Health)', group: 'pixels', color: '#ff0000', pattern: 'solid' },
-	{ id: 'green', name: 'Pure Green (Green Subpixel Health)', group: 'pixels', color: '#00ff00', pattern: 'solid' },
-	{ id: 'blue', name: 'Pure Blue (Blue Subpixel Health)', group: 'pixels', color: '#0000ff', pattern: 'solid' },
-	{ id: 'gray-50', name: '50% Neutral Gray (Panel Uniformity & DSE)', group: 'pixels', color: '#7f7f7f', pattern: 'solid' },
-	{ id: 'gray-5', name: '5% Near-Black Gray (OLED Vertical Banding & Crush)', group: 'pixels', color: '#0d0d0d', pattern: 'solid' },
-	{ id: 'gray-10', name: '10% Dark Gray (Uniformity & Near-Black Tint)', group: 'pixels', color: '#1a1a1a', pattern: 'solid' },
+	{ id: 'black', name: 'Pure Black (Stuck / Bright Pixel Check)', menuLabel: 'Pure Black (Stuck / Bright)', group: 'pixels', color: '#000000', pattern: 'solid' },
+	{ id: 'white', name: 'Pure White (Dead Dark Pixel & Backlight Bleed)', menuLabel: 'Pure White (Dead / Bleed)', group: 'pixels', color: '#ffffff', pattern: 'solid' },
+	{ id: 'red', name: 'Pure Red (Red Subpixel Health)', menuLabel: 'Pure Red (Subpixel)', group: 'pixels', color: '#ff0000', pattern: 'solid' },
+	{ id: 'green', name: 'Pure Green (Green Subpixel Health)', menuLabel: 'Pure Green (Subpixel)', group: 'pixels', color: '#00ff00', pattern: 'solid' },
+	{ id: 'blue', name: 'Pure Blue (Blue Subpixel Health)', menuLabel: 'Pure Blue (Subpixel)', group: 'pixels', color: '#0000ff', pattern: 'solid' },
+	{ id: 'gray-50', name: '50% Neutral Gray (Panel Uniformity & DSE)', menuLabel: '50% Gray (Uniformity / DSE)', group: 'pixels', color: '#7f7f7f', pattern: 'solid' },
+	{ id: 'gray-5', name: '5% Near-Black Gray (OLED Vertical Banding & Crush)', menuLabel: '5% Near-Black (OLED Banding)', group: 'pixels', color: '#0d0d0d', pattern: 'solid' },
+	{ id: 'gray-10', name: '10% Dark Gray (Uniformity & Near-Black Tint)', menuLabel: '10% Dark Gray (Near-Black Tint)', group: 'pixels', color: '#1a1a1a', pattern: 'solid' },
 
 	// Local Dimming & OLED
-	{ id: 'checker', name: 'Local Dimming (Checkerboard Blooming Check)', group: 'dimming', color: '#000000', pattern: 'checkerboard', swatchClass: 'swatch-checker' },
-	{ id: 'checker-lg', name: 'Local Dimming (Large Checkerboard)', group: 'dimming', color: '#000000', pattern: 'checkerboard-lg', swatchClass: 'swatch-checker-lg' },
-	{ id: 'moving-rect', name: 'Local Dimming (Moving White Rectangles)', group: 'dimming', color: '#000000', pattern: 'moving-rect', swatchClass: 'swatch-rect', rectW: 72, rectH: 48 },
-	{ id: 'moving-rect-lg', name: 'Local Dimming (Large Moving White Rectangles)', group: 'dimming', color: '#000000', pattern: 'moving-rect', swatchClass: 'swatch-rect-lg', rectW: 144, rectH: 96 },
-	{ id: 'loopy-circles', name: 'Local Dimming (Erratic White Circles)', group: 'dimming', color: '#000000', pattern: 'loopy-circles', swatchClass: 'swatch-loopy-circles' },
-	{ id: 'starfield', name: 'Local Dimming (Moving Starfield)', group: 'dimming', color: '#000000', pattern: 'starfield', swatchClass: 'swatch-starfield' },
-	{ id: 'subtitle-bloom', name: 'Local Dimming (Letterbox Subtitle Blooming)', group: 'dimming', color: '#000000', pattern: 'subtitle-bloom', swatchClass: 'swatch-subtitle' },
-	{ id: 'zone-sweep', name: 'Local Dimming (Zone-Count Hairline Sweep)', group: 'dimming', color: '#000000', pattern: 'zone-sweep', swatchClass: 'swatch-sweep' },
-	{ id: 'abl-stepper', name: 'OLED ABL / APL Stepper (5% – 100%)', group: 'dimming', color: '#000000', pattern: 'abl-stepper', swatchClass: 'swatch-abl' },
+	{ id: 'checker', name: 'Local Dimming (Checkerboard Blooming Check)', menuLabel: 'Checkerboard (Blooming)', group: 'dimming', color: '#000000', pattern: 'checkerboard', swatchClass: 'swatch-checker' },
+	{ id: 'checker-lg', name: 'Local Dimming (Large Checkerboard)', menuLabel: 'Large Checkerboard', group: 'dimming', color: '#000000', pattern: 'checkerboard-lg', swatchClass: 'swatch-checker-lg' },
+	{ id: 'moving-rect', name: 'Local Dimming (Moving White Rectangles)', menuLabel: 'Moving White Rectangles', group: 'dimming', color: '#000000', pattern: 'moving-rect', swatchClass: 'swatch-rect', rectW: 72, rectH: 48 },
+	{ id: 'moving-rect-lg', name: 'Local Dimming (Large Moving White Rectangles)', menuLabel: 'Large Moving Rectangles', group: 'dimming', color: '#000000', pattern: 'moving-rect', swatchClass: 'swatch-rect-lg', rectW: 144, rectH: 96 },
+	{ id: 'loopy-circles', name: 'Local Dimming (Erratic White Circles)', menuLabel: 'Erratic White Circles', group: 'dimming', color: '#000000', pattern: 'loopy-circles', swatchClass: 'swatch-loopy-circles' },
+	{ id: 'starfield', name: 'Local Dimming (Moving Starfield)', menuLabel: 'Moving Starfield', group: 'dimming', color: '#000000', pattern: 'starfield', swatchClass: 'swatch-starfield' },
+	{ id: 'subtitle-bloom', name: 'Local Dimming (Letterbox Subtitle Blooming)', menuLabel: 'Letterbox Subtitle Blooming', group: 'dimming', color: '#000000', pattern: 'subtitle-bloom', swatchClass: 'swatch-subtitle' },
+	{ id: 'zone-sweep', name: 'Local Dimming (Zone-Count Hairline Sweep)', menuLabel: 'Zone-Count Hairline Sweep', group: 'dimming', color: '#000000', pattern: 'zone-sweep', swatchClass: 'swatch-sweep' },
+	{ id: 'abl-stepper', name: 'OLED ABL / APL Stepper (5% – 100%)', menuLabel: 'OLED ABL / APL (5%–100%)', group: 'dimming', color: '#000000', pattern: 'abl-stepper', swatchClass: 'swatch-abl' },
 
 	// Signal & Calibration
-	{ id: 'gradients', name: 'Grayscale & RGB Gradients (Banding / FRC)', group: 'calibration', color: '#000000', pattern: 'gradients', swatchClass: 'swatch-gradients' },
-	{ id: 'clipping', name: 'Black Crush & White Clipping (0–20 / 235–255)', group: 'calibration', color: '#000000', pattern: 'clipping-steps', swatchClass: 'swatch-clipping' },
-	{ id: 'chroma-444', name: 'Chroma 4:4:4 & 1:1 Pixel Mapping', group: 'calibration', color: '#000000', pattern: 'chroma-444', swatchClass: 'swatch-chroma' },
-	{ id: 'subpixel-fringing', name: 'Subpixel Fringing (RGB / BGR / QD-OLED)', group: 'calibration', color: '#000000', pattern: 'subpixel-fringing', swatchClass: 'swatch-fringing' },
-	{ id: 'pixel-inversion', name: 'Pixel Inversion & Scanline Flicker', group: 'calibration', color: '#000000', pattern: 'pixel-inversion', swatchClass: 'swatch-inversion' },
-	{ id: 'gamma-check', name: '2.2 Gamma & Viewing-Angle Checker', group: 'calibration', color: '#000000', pattern: 'gamma-check', swatchClass: 'swatch-gamma' },
-	{ id: 'wide-gamut', name: 'Wide-Gamut Check (sRGB vs Display P3)', group: 'calibration', color: '#09090b', pattern: 'wide-gamut', swatchClass: 'swatch-gamut' },
-	{ id: 'geometry-frame', name: 'Geometry, Overscan & 1px Border Frame', group: 'calibration', color: '#000000', pattern: 'geometry-frame', swatchClass: 'swatch-geometry' }
+	{ id: 'gradients', name: 'Grayscale & RGB Gradients (Banding / FRC)', menuLabel: 'Gradients & Banding (RGB)', group: 'calibration', color: '#000000', pattern: 'gradients', swatchClass: 'swatch-gradients' },
+	{ id: 'clipping', name: 'Black Crush & White Clipping (0–20 / 235–255)', menuLabel: 'Clipping Steps (0–20 / 235–255)', group: 'calibration', color: '#000000', pattern: 'clipping-steps', swatchClass: 'swatch-clipping' },
+	{ id: 'chroma-444', name: 'Chroma 4:4:4 & 1:1 Pixel Mapping', menuLabel: 'Chroma 4:4:4 & 1:1 Mapping', group: 'calibration', color: '#000000', pattern: 'chroma-444', swatchClass: 'swatch-chroma' },
+	{ id: 'subpixel-fringing', name: 'Subpixel Fringing (RGB / BGR / QD-OLED)', menuLabel: 'Subpixel Fringing (QD-OLED)', group: 'calibration', color: '#000000', pattern: 'subpixel-fringing', swatchClass: 'swatch-fringing' },
+	{ id: 'pixel-inversion', name: 'Pixel Inversion & Scanline Flicker', menuLabel: 'Pixel Inversion & Scanlines', group: 'calibration', color: '#000000', pattern: 'pixel-inversion', swatchClass: 'swatch-inversion' },
+	{ id: 'gamma-check', name: '2.2 Gamma & Viewing-Angle Checker', menuLabel: '2.2 Gamma & Viewing Angle', group: 'calibration', color: '#000000', pattern: 'gamma-check', swatchClass: 'swatch-gamma' },
+	{ id: 'wide-gamut', name: 'Wide-Gamut Check (sRGB vs Display P3)', menuLabel: 'Wide-Gamut (sRGB vs P3)', group: 'calibration', color: '#09090b', pattern: 'wide-gamut', swatchClass: 'swatch-gamut' },
+	{ id: 'geometry-frame', name: 'Geometry, Overscan & 1px Border Frame', menuLabel: 'Geometry & 1px Overscan Frame', group: 'calibration', color: '#000000', pattern: 'geometry-frame', swatchClass: 'swatch-geometry' }
 ];
 
 export const STATIC_CANVAS_PATTERNS: ReadonlySet<PanelTestPattern> = new Set([

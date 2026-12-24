@@ -24,6 +24,10 @@ describe('panelTests catalog & calibration math', () => {
 		const groupIds = new Set(PANEL_TEST_GROUPS.map((g) => g.id));
 		for (const mode of PANEL_TEST_MODES) {
 			expect(groupIds.has(mode.group)).toBe(true);
+			if (mode.menuLabel !== undefined) {
+				expect(mode.menuLabel.length).toBeGreaterThan(0);
+				expect(mode.menuLabel.length).toBeLessThanOrEqual(34);
+			}
 		}
 		for (const group of PANEL_TEST_GROUPS) {
 			expect(PANEL_TEST_MODES.some((m) => m.group === group.id)).toBe(true);

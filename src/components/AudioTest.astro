@@ -600,7 +600,6 @@
 				const initialVol = volSlider ? parseFloat(volSlider.value) : 0.5;
 				masterGain.gain.setValueAtTime(initialVol * 0.25, audioCtx.currentTime);
 
-				audioBus.connect(masterGain);
 				masterGain.connect(compressor);
 				compressor.connect(audioCtx.destination);
 
@@ -969,8 +968,35 @@
 			}
 		}
 
+		// Per-mode speaker trim compensates crest-factor / loudness differences vs. 0 dBFS sine tones
+		// without altering the pre-fader visualizer bus (audioBus) or clipping at 100% volume (masterGain = vol * 0.25).
+		const WHITE_NOISE_SPEAKER_TRIM = 1.5;  // +3.5 dB
+		const PINK_NOISE_SPEAKER_TRIM = 4.0;   // +12.0 dB (unity 1.0 at 100% vol)
+		const VOICE_SPEAKER_TRIM = 4.0;        // +12.0 dB (unity 1.0 at 100% vol)
+
 		// Stop All Active Audio
 		let activeEnvGain: GainNode | null = null;
+		let activeSpeakerTrim: GainNode | null = null;
+
+		function connectSessionOutput(ctx: AudioContext, env: GainNode, speakerTrim = 1.0) {
+			if (audioBus) {
+				env.connect(audioBus);
+			}
+			if (masterGain) {
+				if (speakerTrim !== 1.0) {
+					const trimNode = ctx.createGain();
+					trimNode.gain.setValueAtTime(speakerTrim, ctx.currentTime);
+					env.connect(trimNode);
+					trimNode.connect(masterGain);
+					activeSpeakerTrim = trimNode;
+				} else {
+					env.connect(masterGain);
+					activeSpeakerTrim = null;
+				}
+			}
+			activeEnvGain = env;
+		}
+
 		function disconnectNodes(nodes: AudioNode[]) {
 			for (const n of nodes) {
 				try { n.disconnect(); } catch (_) {}
@@ -992,11 +1018,13 @@
 			const oldNoise = noiseNode;
 			const oldLoopNodes = activeLoopNodes;
 			const fadeNode = activeEnvGain;
+			const oldSpeakerTrim = activeSpeakerTrim;
 			currentSourceNode = null;
 			currentOsc = null;
 			noiseNode = null;
 			activeLoopNodes = [];
 			activeEnvGain = null;
+			activeSpeakerTrim = null;
 
 			const teardownOld = () => {
 				if (oldSource) {
@@ -1011,6 +1039,9 @@
 				disconnectNodes(oldLoopNodes);
 				if (fadeNode) {
 					try { fadeNode.disconnect(); } catch (_) {}
+				}
+				if (oldSpeakerTrim) {
+					try { oldSpeakerTrim.disconnect(); } catch (_) {}
 				}
 			};
 
@@ -1156,8 +1187,7 @@
 			const env = ctx.createGain();
 			env.gain.setValueAtTime(0.0001, ctx.currentTime);
 			env.gain.linearRampToValueAtTime(1.0, ctx.currentTime + 0.01);
-			env.connect(audioBus || masterGain!);
-			activeEnvGain = env;
+			connectSessionOutput(ctx, env, 1.0);
 
 			const osc = ctx.createOscillator();
 			osc.type = 'sine';
@@ -1221,8 +1251,7 @@
 			const env = ctx.createGain();
 			env.gain.setValueAtTime(0.0001, ctx.currentTime);
 			env.gain.linearRampToValueAtTime(1.0, ctx.currentTime + 0.01);
-			env.connect(audioBus || masterGain!);
-			activeEnvGain = env;
+			connectSessionOutput(ctx, env, 1.0);
 
 			const osc = ctx.createOscillator();
 			osc.type = 'sine';
@@ -1337,8 +1366,7 @@
 			const env = ctx.createGain();
 			env.gain.setValueAtTime(0.0001, ctx.currentTime);
 			env.gain.linearRampToValueAtTime(1.0, ctx.currentTime + 0.01);
-			env.connect(audioBus || masterGain!);
-			activeEnvGain = env;
+			connectSessionOutput(ctx, env, activeNoiseType === 'pink' ? PINK_NOISE_SPEAKER_TRIM : WHITE_NOISE_SPEAKER_TRIM);
 
 			const noiseSource = ctx.createBufferSource();
 			noiseSource.buffer = noiseBuffer;
@@ -1386,8 +1414,7 @@
 			const sessionEnv = voiceCtx.createGain();
 			sessionEnv.gain.setValueAtTime(0.0001, voiceCtx.currentTime);
 			sessionEnv.gain.linearRampToValueAtTime(1.0, voiceCtx.currentTime + 0.01);
-			sessionEnv.connect(audioBus || masterGain!);
-			activeEnvGain = sessionEnv;
+			connectSessionOutput(voiceCtx, sessionEnv, buf ? VOICE_SPEAKER_TRIM : 1.0);
 
 			function playVoiceClip() {
 				if (myToken !== playToken || activeMode !== mode || !masterGain) return;

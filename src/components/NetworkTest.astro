@@ -29,6 +29,9 @@
 				<span id="speedtest-btn-text">Start</span>
 			</button>
 		</div>
+		<div class="progress-track" id="benchmark-progress-track" data-state="idle" aria-hidden="true">
+			<div class="progress-bar" id="benchmark-progress-bar"></div>
+		</div>
 	</div>
 
 	<div class="section-content" id="network-lab-content">
@@ -42,7 +45,7 @@
 			<div class="b-tile">
 				<span class="b-tile-label">Ping / Packet Loss</span>
 				<div class="b-tile-value-wrap">
-					<span id="speed-ping" class="b-tile-num mono">--</span>
+					<span id="speed-ping" class="b-tile-num mono is-idle">--</span>
 					<span class="b-tile-unit">ms</span>
 					<span class="loss-badge mono" id="speed-loss-badge" tabindex="0" aria-label="Packet loss across 16 sequential Anycast edge ping requests" title="Drop rate across 16 sequential Anycast edge ping requests.">
 						<span id="speed-loss">--</span>% loss
@@ -56,7 +59,7 @@
 			<div class="b-tile">
 				<span class="b-tile-label">Download Speed</span>
 				<div class="b-tile-value-wrap">
-					<span id="speed-down" class="b-tile-num mono">--</span>
+					<span id="speed-down" class="b-tile-num mono is-idle">--</span>
 					<span id="speed-down-unit" class="b-tile-unit">Mbps</span>
 				</div>
 				<span id="speed-down-sub" class="b-tile-sub">Edge Throughput</span>
@@ -65,7 +68,7 @@
 			<div class="b-tile">
 				<span class="b-tile-label">Upload Speed</span>
 				<div class="b-tile-value-wrap">
-					<span id="speed-up" class="b-tile-num mono">--</span>
+					<span id="speed-up" class="b-tile-num mono is-idle">--</span>
 					<span id="speed-up-unit" class="b-tile-unit">Mbps</span>
 				</div>
 				<span id="speed-up-sub" class="b-tile-sub" title="Steady-state throughput uses a burst-resilient [p50, p90) trimmed mean across 500 ms proportional buckets.">Return Pipeline</span>
@@ -74,21 +77,22 @@
 			<div class="b-tile">
 				<span class="b-tile-label">Bufferbloat</span>
 				<div class="b-tile-value-wrap">
-					<span id="speed-bloat" class="b-tile-num mono">--</span>
+					<span id="speed-bloat" class="b-tile-num mono is-idle">--</span>
 					<span id="speed-bloat-unit" class="b-tile-unit">Grade</span>
 				</div>
 				<span id="speed-bloat-sub" class="b-tile-sub" title="Delta compares loaded p50 latency against idle p50 latency during download and upload phases.">Loaded Ping &Delta;</span>
 			</div>
 		</div>
 
-		<!-- PROGRESS TRACK & LIVE STATUS -->
-		<div class="benchmark-footer">
-			<div class="progress-track" id="benchmark-progress-track">
-				<div class="progress-bar" id="benchmark-progress-bar"></div>
+		<!-- COMPACT STATUS & EDGE INFO STRIP -->
+		<div class="benchmark-footer" id="benchmark-footer" data-state="idle">
+			<div class="status-left">
+				<span class="status-dot" aria-hidden="true"></span>
+				<span class="status-copy">
+					<span id="speedtest-status" class="status-text" aria-live="polite">Ready</span><span id="speedtest-edge-sep" class="status-sep" aria-hidden="true"> ▪ </span><span id="speedtest-edge" class="status-edge">Cloudflare Anycast</span>
+				</span>
 			</div>
-			<div class="status-wrap">
-				<span id="speedtest-status" class="status-text" aria-live="polite">Click "Start" to measure real-time latency, jitter, packet loss, and sustained throughput.</span>
-			</div>
+			<span id="speedtest-meta" class="status-meta mono">16 pings ▪ 3s DL ▪ 6s UL</span>
 		</div>
 		</div>
 	</div>
@@ -113,7 +117,10 @@
 	} from '../lib/networkTest';
 	import { escapeHtml } from '../lib/ui';
 
+	const IDLE_META_LABEL = '16 pings ▪ 3s DL ▪ 6s UL';
+
 	let isBenchmarking = false;
+	let hasRunOnce = false;
 	let benchmarkAbortCtrl: AbortController | null = null;
 	let cachedUploadBlob: Blob | null = null;
 
@@ -121,6 +128,44 @@
 	let clientLon = 0;
 	let hasClientCoords = false;
 	let detectedColo = '';
+
+	type ProgressState = 'idle' | 'running' | 'complete' | 'warn' | 'error';
+
+	function syncIdleEdgeLabel() {
+		if (isBenchmarking || hasRunOnce || !detectedColo) return;
+		const edgeEl = document.getElementById('speedtest-edge');
+		if (!edgeEl) return;
+		const mappedCity = COLO_NAMES[detectedColo];
+		edgeEl.textContent = mappedCity
+			? `Cloudflare ${detectedColo} (${mappedCity})`
+			: `Cloudflare ${detectedColo} Edge`;
+	}
+
+	function setProgress(pct: number, state: ProgressState, snapReset = false) {
+		const track = document.getElementById('benchmark-progress-track');
+		const bar = document.getElementById('benchmark-progress-bar');
+		if (track) track.dataset.state = state;
+		if (!bar) return;
+		const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+		if (snapReset) {
+			bar.style.transition = 'none';
+			bar.style.width = '0%';
+			void bar.offsetWidth;
+			bar.style.transition = '';
+		}
+		bar.style.width = `${clamped}%`;
+	}
+
+	function setFooterState(state: 'idle' | 'running' | 'complete' | 'partial' | 'error', metaText: string) {
+		const footer = document.getElementById('benchmark-footer');
+		const metaEl = document.getElementById('speedtest-meta');
+		if (footer) footer.dataset.state = state;
+		if (metaEl) metaEl.textContent = metaText;
+	}
+
+	function setTileEmpty(el: HTMLElement | null, isEmpty: boolean) {
+		el?.classList.toggle('is-idle', isEmpty);
+	}
 
 	function getUploadBlob(): Blob {
 		if (!cachedUploadBlob) {
@@ -160,6 +205,7 @@
 			if (data) {
 				if (data.coloCode) {
 					detectedColo = data.coloCode.toUpperCase();
+					syncIdleEdgeLabel();
 				}
 				const lat = parseFloat(String(data.latitude ?? ''));
 				const lon = parseFloat(String(data.longitude ?? ''));
@@ -191,6 +237,7 @@
 			return;
 		}
 		isBenchmarking = true;
+		hasRunOnce = true;
 		benchmarkAbortCtrl = new AbortController();
 		const runSignal = benchmarkAbortCtrl.signal;
 		const visitorPromise = hasClientCoords && detectedColo ? null : resolveEdgeDatacenter();
@@ -199,8 +246,9 @@
 		const btnText = document.getElementById('speedtest-btn-text');
 		const playIcon = document.getElementById('btn-icon-play');
 		const stopIcon = document.getElementById('btn-icon-stop');
-		const progressBar = document.getElementById('benchmark-progress-bar');
 		const statusText = document.getElementById('speedtest-status');
+		const edgeSepEl = document.getElementById('speedtest-edge-sep');
+		const edgeEl = document.getElementById('speedtest-edge');
 
 		const pingEl = document.getElementById('speed-ping');
 		const downEl = document.getElementById('speed-down');
@@ -215,22 +263,34 @@
 		const bloatEl = document.getElementById('speed-bloat');
 		const bloatSubEl = document.getElementById('speed-bloat-sub');
 
+		const handleCancelled = () => {
+			if (statusText) statusText.textContent = 'Network benchmark cancelled.';
+			setFooterState('idle', IDLE_META_LABEL);
+			setProgress(0, 'idle');
+		};
+
 		if (btn) {
 			btn.setAttribute('aria-label', 'Stop network benchmark');
 			btn.setAttribute('title', 'Stop network benchmark');
 		}
 		playIcon?.classList.add('hidden');
 		stopIcon?.classList.remove('hidden');
+		edgeSepEl?.classList.add('hidden');
+		edgeEl?.classList.add('hidden');
 		if (btnText) btnText.textContent = 'Stop';
-		if (progressBar) progressBar.style.width = '5%';
+		setProgress(5, 'running', true);
+		setFooterState('running', 'Ping ▪ 5%');
 
 		// Reset values
 		if (pingEl) pingEl.textContent = '--';
+		setTileEmpty(pingEl, true);
 		updateJitterUI('--');
 		if (downEl) downEl.textContent = '--';
+		setTileEmpty(downEl, true);
 		if (downUnitEl) downUnitEl.style.display = '';
 		if (downSubEl) downSubEl.textContent = 'Measuring...';
 		if (upEl) upEl.textContent = '--';
+		setTileEmpty(upEl, true);
 		if (upUnitEl) upUnitEl.style.display = '';
 		if (upSubEl) upSubEl.textContent = 'Queued';
 		if (lossEl) lossEl.textContent = '--';
@@ -244,13 +304,14 @@
 			bloatEl.textContent = '--';
 			clearBloatClasses(bloatEl);
 		}
+		setTileEmpty(bloatEl, true);
 		if (bloatSubEl) bloatSubEl.textContent = 'Queued';
 
 		try {
 			// ==========================================
 			// STAGE 1: LATENCY, JITTER & PACKET LOSS (16 Probes)
 			// ==========================================
-			if (statusText) statusText.textContent = 'Transmitting 16 probes to analyze latency, jitter, and packet loss...';
+			if (statusText) statusText.textContent = 'Probing latency, jitter, and packet loss...';
 
 			// Prefer Cloudflare's native edge-local /cdn-cgi/trace (zero Worker/SSR dispatch overhead)
 			// and fall back to /api/ping on local dev or non-Cloudflare origins.
@@ -304,8 +365,7 @@
 			}
 
 			if (runSignal.aborted) {
-				if (statusText) statusText.textContent = 'Network benchmark cancelled.';
-				if (progressBar) progressBar.style.width = '0%';
+				handleCancelled();
 				return;
 			}
 
@@ -340,6 +400,7 @@
 						}
 						prevSucceededPing = rtt;
 						if (pingEl) pingEl.textContent = Math.round(rtt).toString();
+						setTileEmpty(pingEl, false);
 					} else {
 						void res.body?.cancel?.().catch(() => {});
 						failed++;
@@ -365,12 +426,13 @@
 						lossBadge.classList.remove('loss-optimal');
 					}
 				}
-				if (progressBar) progressBar.style.width = `${5 + Math.round(((i + 1) / totalProbes) * 25)}%`;
+				const pingPct = 5 + Math.round(((i + 1) / totalProbes) * 25);
+				setProgress(pingPct, 'running');
+				setFooterState('running', `Ping ▪ ${pingPct}%`);
 			}
 
 			if (runSignal.aborted) {
-				if (statusText) statusText.textContent = 'Network benchmark cancelled.';
-				if (progressBar) progressBar.style.width = '0%';
+				handleCancelled();
 				return;
 			}
 
@@ -382,6 +444,7 @@
 			const finalLossRate = ((failed / totalProbes) * 100).toFixed(0);
 
 			if (pingEl) pingEl.textContent = hasPingBaseline ? baselinePing.toString() : '--';
+			setTileEmpty(pingEl, !hasPingBaseline);
 			updateJitterUI(jitter);
 			if (lossEl) lossEl.textContent = finalLossRate;
 			if (lossSubEl) lossSubEl.textContent = `${failed}/${totalProbes} lost`;
@@ -400,8 +463,9 @@
 			// ==========================================
 			// STAGE 2: MULTI-STREAM SUSTAINED DOWNLOAD (3s)
 			// ==========================================
-			if (statusText) statusText.textContent = 'Streaming multi-connection download to measure sustained wire speed...';
-			if (progressBar) progressBar.style.width = '30%';
+			if (statusText) statusText.textContent = 'Measuring multi-stream download throughput...';
+			setProgress(30, 'running');
+			setFooterState('running', 'Download ▪ 30%');
 
 			const downDurationSec = 3.0;
 			const downStreams = 4;
@@ -430,12 +494,15 @@
 					const steadyElapsed = (lastRef - downSteadyStartTime) / 1000;
 					const curMbps = (downSteadyBytes * 8) / (steadyElapsed * 1_000_000);
 					if (downEl) downEl.textContent = curMbps.toFixed(1);
+					setTileEmpty(downEl, false);
 				} else if (downTotalBytes > 0 && lastRef - d0 > 150) {
 					const curMbps = (downTotalBytes * 8) / (((lastRef - d0) / 1000) * 1_000_000);
 					if (downEl) downEl.textContent = curMbps.toFixed(1);
+					setTileEmpty(downEl, false);
 				}
-				const progressPct = 30 + Math.min(35, (elapsedTotal / downDurationSec) * 35);
-				if (progressBar) progressBar.style.width = `${progressPct.toFixed(0)}%`;
+				const progressPct = Math.round(30 + Math.min(35, (elapsedTotal / downDurationSec) * 35));
+				setProgress(progressPct, 'running');
+				setFooterState('running', `Download ▪ ${progressPct}%`);
 			}, 80);
 
 			// Background loaded ping probe loop during download (at most 1 in-flight probe)
@@ -537,8 +604,7 @@
 			downBloatControllers.forEach(c => { try { c.abort(); } catch (_) {} });
 
 			if (runSignal.aborted) {
-				if (statusText) statusText.textContent = 'Network benchmark cancelled.';
-				if (progressBar) progressBar.style.width = '0%';
+				handleCancelled();
 				return;
 			}
 
@@ -550,6 +616,7 @@
 				? downSteadyElapsedSec
 				: Math.max((downRefTime - d0) / 1000, 0.001);
 			const finalDownMbps = (downBytesToCount * 8) / (Math.max(finalDownElapsed, 0.001) * 1_000_000);
+			setTileEmpty(downEl, false);
 			if (downTotalBytes === 0) {
 				if (downEl) downEl.textContent = 'Blocked';
 				if (downUnitEl) downUnitEl.style.display = 'none';
@@ -560,12 +627,13 @@
 				const downSecDisplay = Math.max(1, Math.round((downRefTime - d0) / 1000));
 				if (downSubEl) downSubEl.textContent = `Sustained (${formatTransferSize(downTotalBytes)} / ${downSecDisplay}s)`;
 			}
-			if (progressBar) progressBar.style.width = '65%';
+			setProgress(65, 'running');
 
 			// ==========================================
 			// STAGE 3: MULTI-STREAM SUSTAINED UPLOAD (6s, adaptive ramp, stall watchdog, zero preflight)
 			// ==========================================
-			if (statusText) statusText.textContent = 'Saturating return pipeline with multi-stream upstream channels...';
+			if (statusText) statusText.textContent = 'Measuring multi-stream upload throughput...';
+			setFooterState('running', 'Upload ▪ 65%');
 			if (upSubEl) upSubEl.textContent = 'Measuring...';
 
 			const upMaxBlob = getUploadBlob();
@@ -603,6 +671,7 @@
 				const curMbps = upAcc.getThroughputMbps();
 				if (upAcc.totalBytes > 0 && curMbps > 0) {
 					if (upEl) upEl.textContent = curMbps.toFixed(1);
+					setTileEmpty(upEl, false);
 					if (upSubEl) upSubEl.textContent = `Measuring (${formatTransferSize(upAcc.totalBytes)})...`;
 				} else if (upInflightProgressBytes > 0) {
 					if (upSubEl) {
@@ -614,8 +683,9 @@
 				} else if (elapsedTotal >= UPLOAD_DURATION_SEC && upSubEl) {
 					upSubEl.textContent = 'Waiting for slow upload...';
 				}
-				const progressPct = 65 + Math.min(34, (elapsedTotal / UPLOAD_DURATION_SEC) * 34);
-				if (progressBar) progressBar.style.width = `${progressPct.toFixed(0)}%`;
+				const progressPct = Math.round(65 + Math.min(34, (elapsedTotal / UPLOAD_DURATION_SEC) * 34));
+				setProgress(progressPct, 'running');
+				setFooterState('running', `Upload ▪ ${progressPct}%`);
 			}, 80);
 
 			// Background loaded ping probe loop during upload (at most 1 in-flight probe)
@@ -785,8 +855,7 @@
 			clearInterval(upBloatInterval);
 
 			if (runSignal.aborted) {
-				if (statusText) statusText.textContent = 'Network benchmark cancelled.';
-				if (progressBar) progressBar.style.width = '0%';
+				handleCancelled();
 				return;
 			}
 
@@ -794,6 +863,7 @@
 			const finalUpMbps = upAcc.getThroughputMbps();
 			const upFailureKind = upTotalBytes === 0 ? classifyUploadFailure({ hadProgress: upHadProgress, timedOut: upTimedOut }) : null;
 			if (upTotalBytes === 0) {
+				setTileEmpty(upEl, false);
 				if (upEl) {
 					upEl.textContent =
 						upFailureKind === 'timed_out'
@@ -813,6 +883,7 @@
 				}
 			} else {
 				if (upEl) upEl.textContent = finalUpMbps > 0 ? finalUpMbps.toFixed(1) : '--';
+				setTileEmpty(upEl, !(finalUpMbps > 0));
 				if (upUnitEl) upUnitEl.style.display = '';
 				if (upSubEl) upSubEl.textContent = `Sustained (${formatTransferSize(upTotalBytes)} / ${upAcc.getDurationDisplaySec()}s)`;
 			}
@@ -823,11 +894,13 @@
 			clearBloatClasses(bloatEl);
 			if (!hasPingBaseline) {
 				if (bloatEl) bloatEl.textContent = '--';
+				setTileEmpty(bloatEl, true);
 				if (bloatSubEl) bloatSubEl.textContent = 'Offline / no ping baseline';
 			} else {
 				const allLoaded = [...downLoadedPings, ...upLoadedPings];
 				if (allLoaded.length === 0) {
 					if (bloatEl) bloatEl.textContent = 'N/A';
+					setTileEmpty(bloatEl, false);
 					if (bloatSubEl) bloatSubEl.textContent = 'Timed out (no loaded probes)';
 				} else {
 					const loadedP50 = computeMedianPing(allLoaded);
@@ -851,6 +924,7 @@
 						bloatEl.textContent = grade;
 						bloatEl.classList.add(gradeClass);
 					}
+					setTileEmpty(bloatEl, false);
 					if (bloatSubEl) {
 						bloatSubEl.textContent = `DL ${downDeltaStr} ▪ UL ${upDeltaStr}`;
 					}
@@ -877,8 +951,7 @@
 			}
 
 			if (runSignal.aborted) {
-				if (statusText) statusText.textContent = 'Network benchmark cancelled.';
-				if (progressBar) progressBar.style.width = '0%';
+				handleCancelled();
 				return;
 			}
 
@@ -890,12 +963,17 @@
 				fiberRttMs = Math.max(0.1, (2 * distanceKm) / 204).toFixed(1);
 			}
 
-			if (progressBar) progressBar.style.width = '100%';
 			if (!hasPingBaseline && downTotalBytes === 0 && upTotalBytes === 0) {
+				setProgress(100, 'error');
+				setFooterState('error', '');
 				if (statusText) statusText.innerHTML = '<span class="status-bad">Offline:</span> Unable to reach Cloudflare edge endpoints.';
 			} else if (downTotalBytes === 0 && upTotalBytes === 0) {
+				setProgress(100, 'error');
+				setFooterState('error', 'Ping only');
 				if (statusText) statusText.innerHTML = '<span class="status-bad">Notice:</span> speed.cloudflare.com throughput test blocked by ad-blocker or firewall policy. Edge ping &amp; latency succeeded.';
 			} else if (upTotalBytes === 0) {
+				setProgress(100, 'warn');
+				setFooterState('partial', 'DL only');
 				if (statusText) {
 					statusText.innerHTML =
 						upFailureKind === 'timed_out'
@@ -911,14 +989,17 @@
 						? ` via Cloudflare ${escapeHtml(detectedColo)} Edge (${escapeHtml(mappedCity)})`
 						: ` via Cloudflare ${escapeHtml(detectedColo)} Edge Datacenter`
 					: ' via Cloudflare Anycast';
-				const physicsSummary = distanceKm > 0 ? ` ▪ ~${distanceKm} km (fiber limit: ~${fiberRttMs} ms RTT)` : '';
-				if (statusText) statusText.innerHTML = `Test complete${targetSummary}${physicsSummary}.`;
+				const physicsSummary = distanceKm > 0 ? `~${distanceKm} km ▪ ~${fiberRttMs} ms fiber RTT` : '';
+				setProgress(100, 'complete');
+				setFooterState('complete', physicsSummary);
+				if (statusText) statusText.innerHTML = `Test complete${targetSummary}.`;
 			}
 
 		} catch (err: any) {
 			console.error('Speedtest encountered error:', err);
+			setProgress(100, 'error');
+			setFooterState('error', '');
 			if (statusText) statusText.textContent = 'Test interrupted or blocked by browser extensions.';
-			if (progressBar) progressBar.style.width = '0%';
 		} finally {
 			isBenchmarking = false;
 			benchmarkAbortCtrl = null;
@@ -983,7 +1064,7 @@
 		display: grid;
 		grid-template-columns: repeat(4, 1fr);
 		gap: 1em;
-		margin-bottom: 1.2em;
+		margin-bottom: 0.9em;
 	}
 	.b-tile {
 		background: var(--bg-panel);
@@ -1017,9 +1098,9 @@
 		font-weight: 700;
 		padding: 0.15em 0.5em;
 		border-radius: 4px;
-		background: var(--bg-control);
-		color: rgb(var(--gray-dark));
-		border: 1px solid var(--border-strong);
+		background: rgba(var(--gray), 0.08);
+		color: rgb(var(--gray));
+		border: 1px solid var(--border-subtle);
 		letter-spacing: 0.02em;
 		line-height: 1.2;
 		align-self: center;
@@ -1029,9 +1110,9 @@
 		transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 	}
 	:global(html[data-theme="dark"]) .loss-badge {
-		background: var(--bg-control);
-		color: rgb(var(--gray-dark));
-		border-color: var(--border-strong);
+		background: rgba(var(--gray), 0.09);
+		color: rgb(var(--gray));
+		border-color: var(--border-subtle);
 	}
 	.loss-badge.loss-optimal {
 		background: rgba(34, 197, 94, 0.12);
@@ -1063,6 +1144,10 @@
 		font-weight: 800;
 		color: rgb(var(--black));
 		line-height: 1.2;
+		transition: color 0.18s ease;
+	}
+	.b-tile-num.is-idle {
+		color: rgba(var(--gray), 0.72);
 	}
 	.b-tile-num.bloat-good {
 		color: #166534;
@@ -1113,38 +1198,127 @@
 		color: #fbbf24;
 	}
 
-	/* PROGRESS TRACK & STATUS */
-	.benchmark-footer {
-		display: flex;
-		flex-direction: column;
-		gap: 0.55em;
-	}
+	/* HEADER HAIRLINE PROGRESS BAR */
 	.progress-track {
-		width: 100%;
-		height: 5px;
-		background: var(--bg-well);
-		border-radius: 999px;
-		overflow: hidden;
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 2px;
+		background: transparent;
+		pointer-events: none;
+		z-index: 2;
+		opacity: 0;
+		transition: opacity 0.2s ease;
 	}
-	:global(html[data-theme="dark"]) .progress-track {
-		background: var(--bg-well);
+	.progress-track[data-state="running"],
+	.progress-track[data-state="complete"],
+	.progress-track[data-state="warn"],
+	.progress-track[data-state="error"] {
+		opacity: 1;
+	}
+	.benchmark-card[data-open="false"] .progress-track {
+		opacity: 0;
 	}
 	.progress-bar {
 		width: 0%;
 		height: 100%;
 		background: var(--accent);
-		border-radius: 999px;
-		transition: width 0.25s ease;
+		transition: width 0.25s ease, background-color 0.25s ease, box-shadow 0.25s ease;
 	}
-	.status-wrap {
+	.progress-track[data-state="running"] .progress-bar {
+		background: var(--accent);
+		box-shadow: 0 1px 6px rgba(var(--accent-rgb), 0.45);
+	}
+	.progress-track[data-state="complete"] .progress-bar {
+		background: #16a34a;
+	}
+	:global(html[data-theme="dark"]) .progress-track[data-state="complete"] .progress-bar {
+		background: #4ade80;
+	}
+	.progress-track[data-state="warn"] .progress-bar {
+		background: #d97706;
+	}
+	:global(html[data-theme="dark"]) .progress-track[data-state="warn"] .progress-bar {
+		background: #fbbf24;
+	}
+	.progress-track[data-state="error"] .progress-bar {
+		background: #dc2626;
+	}
+	:global(html[data-theme="dark"]) .progress-track[data-state="error"] .progress-bar {
+		background: #f87171;
+	}
+
+	/* COMPACT STATUS & EDGE INFO STRIP */
+	.benchmark-footer {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 0.35em 1em;
+		padding-top: 0.72em;
+		border-top: 1px solid var(--border-subtle);
 	}
-	.status-text {
+	.status-left {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.52em;
+		min-width: 0;
+	}
+	.status-dot {
+		width: 7px;
+		height: 7px;
+		margin-top: 0.36em;
+		border-radius: 999px;
+		flex-shrink: 0;
+		background: rgba(var(--gray), 0.55);
+		transition: background-color 0.2s ease, box-shadow 0.2s ease;
+	}
+	.benchmark-footer[data-state="running"] .status-dot {
+		background: var(--accent);
+		box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.22);
+		animation: status-pulse 1.3s ease-in-out infinite;
+	}
+	.benchmark-footer[data-state="complete"] .status-dot {
+		background: #16a34a;
+	}
+	:global(html[data-theme="dark"]) .benchmark-footer[data-state="complete"] .status-dot {
+		background: #4ade80;
+	}
+	.benchmark-footer[data-state="partial"] .status-dot {
+		background: #d97706;
+	}
+	:global(html[data-theme="dark"]) .benchmark-footer[data-state="partial"] .status-dot {
+		background: #fbbf24;
+	}
+	.benchmark-footer[data-state="error"] .status-dot {
+		background: #dc2626;
+	}
+	:global(html[data-theme="dark"]) .benchmark-footer[data-state="error"] .status-dot {
+		background: #f87171;
+	}
+	@keyframes status-pulse {
+		0%, 100% { opacity: 1; }
+		50% { opacity: 0.45; }
+	}
+	.status-copy {
 		font-size: 0.78em;
 		color: rgb(var(--gray));
 		line-height: 1.4;
+		min-width: 0;
+	}
+	.status-sep {
+		opacity: 0.55;
+	}
+	.status-meta {
+		font-size: 0.73em;
+		color: rgb(var(--gray));
+		opacity: 0.88;
+		white-space: nowrap;
+		line-height: 1.4;
+	}
+	.status-meta:empty {
+		display: none;
 	}
 
 	@media (max-width: 860px) {
@@ -1165,7 +1339,18 @@
 		.benchmark-tiles {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 			gap: 0.6em;
-			margin-bottom: 1em;
+			margin-bottom: 0.75em;
+		}
+		.benchmark-footer {
+			padding-top: 0.6em;
+			gap: 0.25em 0.75em;
+		}
+		.status-copy {
+			font-size: 0.74em;
+		}
+		.status-meta {
+			font-size: 0.68em;
+			padding-left: calc(7px + 0.52em);
 		}
 		.b-tile {
 			padding: 0.7em 0.75em;

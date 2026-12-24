@@ -242,67 +242,6 @@
 		</div>
 	</div>
 
-	<!-- COMPACT OPTICAL LOOP TELEMETRY STRIP (IN-MEMORY A/B COMPARISON) -->
-	<div class="optical-strip" id="optical-strip">
-		<div class="optical-strip-head">
-			<div class="col-head-left">
-				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" class="col-icon" aria-hidden="true">
-					<circle cx="12" cy="12" r="9"/>
-					<circle cx="12" cy="12" r="3"/>
-					<line x1="12" y1="2" x2="12" y2="5"/>
-					<line x1="12" y1="19" x2="12" y2="22"/>
-				</svg>
-				<span class="col-title">Optical Loop Latency</span>
-				<span class="badge mono" id="opt-card-badge">Idle</span>
-			</div>
-			<div class="optical-strip-actions">
-				<button type="button" id="opt-card-pin-btn" class="opt-mini-btn" disabled title="Pin current completed run as Reference Baseline (Run A) in volatile memory">Pin Run A</button>
-				<button type="button" id="opt-card-clear-base-btn" class="opt-mini-btn opt-mini-btn-ghost hidden" title="Clear pinned Baseline (Run A)">Clear Baseline</button>
-			</div>
-		</div>
-
-		<div id="opt-card-mobile-notice" class="opt-inline-notice hidden" role="note">
-			Desktop optical mouse + Pointer Lock required for optical loop measurements.
-		</div>
-
-		<div class="optical-strip-body">
-			<div class="metric-mini opt-card-primary" title="Display-to-sensor round-trip loop latency (rAF Draw Command -> Display Scanout -> Mouse CMOS Optical Flow -> HID Report -> pointerrawupdate).">
-				<span class="m-label">Optical Loop (Median)</span>
-				<div class="m-val-wrap opt-card-val-row">
-					<span class="m-val mono" id="opt-card-median">--</span>
-					<span class="m-unit">ms</span>
-					<span id="opt-card-delta" class="opt-delta-pill mono hidden"></span>
-				</div>
-				<span class="m-sub mono" id="opt-card-sub">IQR: -- ms ▪ N=0/50</span>
-			</div>
-
-			<div class="opt-card-stats-grid mono">
-				<div class="opt-mini-stat">
-					<span class="m-label">Mean</span>
-					<span class="opt-mini-val" id="opt-card-mean">-- ms</span>
-				</div>
-				<div class="opt-mini-stat">
-					<span class="m-label">P5 / P95</span>
-					<span class="opt-mini-val" id="opt-card-p5p95">-- / --</span>
-				</div>
-				<div class="opt-mini-stat">
-					<span class="m-label">Min</span>
-					<span class="opt-mini-val" id="opt-card-min">-- ms</span>
-				</div>
-				<div class="opt-mini-stat">
-					<span class="m-label">Std Dev (<span class="no-upper">&sigma;</span>)</span>
-					<span class="opt-mini-val" id="opt-card-stddev">-- ms</span>
-				</div>
-			</div>
-
-			<div class="opt-card-hist-wrap">
-				<canvas id="opt-card-histogram" width="320" height="76" aria-label="Optical loop latency distribution histogram"></canvas>
-			</div>
-		</div>
-
-		<div id="opt-card-baseline-line" class="opt-baseline-line mono hidden"></div>
-	</div>
-
 	<!-- FULLSCREEN OPTICAL LOOP TARGET OVERLAY -->
 	<div id="optical-loop-modal" class="optical-modal hidden" aria-hidden="true" inert role="dialog" aria-modal="true" aria-labelledby="opt-modal-title" tabindex="-1">
 		<!-- TOP-CENTER OPTICAL SENSOR APERTURE (Y ≈ 0) -->
@@ -1177,8 +1116,9 @@
 				currentOpticalRun = null;
 				if (!isModalOpen) {
 					opticalSm.reset();
+				} else {
+					updateModalOpticalUI();
 				}
-				updateCardOpticalUI();
 			});
 		}
 
@@ -1227,20 +1167,6 @@
 
 		let stimCanvas = document.getElementById('optical-stimulus-canvas') as HTMLCanvasElement | null;
 		const modalHistCanvas = document.getElementById('opt-modal-histogram') as HTMLCanvasElement | null;
-		const cardHistCanvas = document.getElementById('opt-card-histogram') as HTMLCanvasElement | null;
-
-		const optCardBadge = document.getElementById('opt-card-badge');
-		const optCardMedian = document.getElementById('opt-card-median');
-		const optCardSub = document.getElementById('opt-card-sub');
-		const optCardDelta = document.getElementById('opt-card-delta');
-		const optCardMean = document.getElementById('opt-card-mean');
-		const optCardP5P95 = document.getElementById('opt-card-p5p95');
-		const optCardMin = document.getElementById('opt-card-min');
-		const optCardStdDev = document.getElementById('opt-card-stddev');
-		const optCardPinBtn = document.getElementById('opt-card-pin-btn') as HTMLButtonElement | null;
-		const optCardClearBaseBtn = document.getElementById('opt-card-clear-base-btn') as HTMLButtonElement | null;
-		const optCardMobileNotice = document.getElementById('opt-card-mobile-notice');
-		const optCardBaselineLine = document.getElementById('opt-card-baseline-line');
 
 		// Acquire stimulus 2D context lazily for synced (zero-tear) or opt-in desynchronized low-latency mode
 		let stimCtx: CanvasRenderingContext2D | null = null;
@@ -1332,16 +1258,11 @@
 
 		function updateHardwareNotice() {
 			const unsupported = isCoarsePointer() || !hasPointerLock;
-			optCardMobileNotice?.classList.toggle('hidden', !unsupported);
 			optUnsupportedBanner?.classList.toggle('hidden', !unsupported);
 			if (optArmBtn && !hasPointerLock) {
 				optArmBtn.disabled = true;
 			} else if (optArmBtn && !isRunActiveState(opticalSm.state) && !pendingLockAttempt) {
 				optArmBtn.disabled = false;
-			}
-			if (unsupported && !currentOpticalRun && optCardBadge) {
-				optCardBadge.textContent = 'Desktop Req';
-				optCardBadge.className = 'badge mono';
 			}
 		}
 
@@ -1738,76 +1659,6 @@
 			};
 		}
 
-		function updateCardOpticalUI() {
-			const displayRun = currentOpticalRun;
-			const stats = displayRun?.stats ?? null;
-			const targetTrials = displayRun?.config.trials ?? opticalConfig.trials;
-			const delta = displayRun && baselineOpticalRun && displayRun.id !== baselineOpticalRun.id
-				? computeDeltaMs(stats, baselineOpticalRun.stats)
-				: null;
-
-			if (optCardMedian) optCardMedian.textContent = stats ? stats.median.toFixed(1) : '--';
-			if (optCardSub) {
-				if (stats) {
-					optCardSub.textContent = `IQR: ${stats.iqr.toFixed(1)} ms \u25AA N=${stats.count}/${targetTrials}`;
-				} else {
-					optCardSub.textContent = `IQR: -- ms \u25AA N=0/${targetTrials}`;
-				}
-			}
-			applyDeltaBadge(optCardDelta, delta);
-
-			if (optCardMean) optCardMean.textContent = stats ? `${stats.mean.toFixed(1)} ms` : '-- ms';
-			if (optCardP5P95) optCardP5P95.textContent = stats ? `${stats.p5.toFixed(1)} / ${stats.p95.toFixed(1)}` : '-- / --';
-			if (optCardMin) optCardMin.textContent = stats ? `${stats.min.toFixed(1)} ms` : '-- ms';
-			if (optCardStdDev) optCardStdDev.textContent = stats ? `\u00B1${stats.stdDev.toFixed(1)} ms` : '-- ms';
-
-			if (optCardPinBtn) {
-				optCardPinBtn.disabled = !stats;
-				optCardPinBtn.textContent = baselineOpticalRun ? 'Update Run A' : 'Pin Run A';
-			}
-			optCardClearBaseBtn?.classList.toggle('hidden', !baselineOpticalRun);
-
-			if (optCardBadge) {
-				if (displayRun && baselineOpticalRun && displayRun.id !== baselineOpticalRun.id) {
-					optCardBadge.textContent = 'Run B vs Run A';
-					optCardBadge.className = 'badge mono badge-orange';
-				} else if (baselineOpticalRun) {
-					optCardBadge.textContent = 'Run A Pinned';
-					optCardBadge.className = 'badge mono badge-orange';
-				} else if (displayRun) {
-					optCardBadge.textContent = displayRun.partial
-						? `Partial N=${displayRun.stats.count}`
-						: (displayRun.aborted ? `Aborted N=${displayRun.stats.count}` : `N=${displayRun.stats.count} done`);
-					optCardBadge.className = 'badge mono badge-orange';
-				} else if (isCoarsePointer() || !hasPointerLock) {
-					optCardBadge.textContent = 'Desktop Req';
-					optCardBadge.className = 'badge mono';
-				} else {
-					optCardBadge.textContent = 'Idle';
-					optCardBadge.className = 'badge mono';
-				}
-			}
-
-			if (optCardBaselineLine) {
-				if (baselineOpticalRun) {
-					optCardBaselineLine.classList.remove('hidden');
-					optCardBaselineLine.textContent = buildBaselineSummary(baselineOpticalRun, displayRun && displayRun.id !== baselineOpticalRun.id ? displayRun : null);
-				} else {
-					optCardBaselineLine.classList.add('hidden');
-					optCardBaselineLine.textContent = '';
-				}
-			}
-
-			drawLatencyHistogram(
-				cardHistCanvas,
-				displayRun?.samples ?? [],
-				baselineOpticalRun && baselineOpticalRun.id !== displayRun?.id ? baselineOpticalRun.samples : [],
-				stats,
-				baselineOpticalRun && baselineOpticalRun.id !== displayRun?.id ? baselineOpticalRun.stats : null,
-				false
-			);
-		}
-
 		function updateModalOpticalUI(diagMessage?: string) {
 			const s = opticalSm.state;
 			const active = isRunActiveState(s);
@@ -2057,7 +1908,6 @@
 			}
 			updateCapabilityBadges();
 			updateModalOpticalUI(diagMessage);
-			updateCardOpticalUI();
 		}
 
 		function runFrameLoop(rafTimestamp: number) {
@@ -2192,13 +2042,11 @@
 				rejected: { ...currentOpticalRun.rejected },
 				stats: { ...currentOpticalRun.stats },
 			};
-			updateCardOpticalUI();
 			if (isModalOpen) updateModalOpticalUI();
 		}
 
 		function clearBaseline() {
 			baselineOpticalRun = null;
-			updateCardOpticalUI();
 			if (isModalOpen) updateModalOpticalUI();
 		}
 
@@ -2223,7 +2071,7 @@
 			document.body.style.overflow = 'hidden';
 
 			updateHardwareNotice();
-			opticalSm.reset();
+			// Preserve prior completed/partial/aborted run, state, and Run A baseline in RAM across modal close/reopen
 			rebuildStimulusAperture(false);
 			updateModalOpticalUI();
 			startRefreshProbe();
@@ -2263,7 +2111,6 @@
 			document.body.style.overflow = '';
 			exitAnyFullscreen();
 			popModalHistory('optical-loop-modal');
-			updateCardOpticalUI();
 		}
 
 		// Pre-flight segmented control bindings
@@ -2294,7 +2141,6 @@
 				opticalSm = createOpticalStateMachine(opticalConfig);
 			}
 			updateModalOpticalUI();
-			updateCardOpticalUI();
 		});
 		bindSegGroup('data-opt-pitch', (raw) => {
 			opticalConfig.pitch = (parseInt(raw, 10) as OpticalPitch) || 2;
@@ -2321,8 +2167,6 @@
 		optArmBtn?.addEventListener('click', startOpticalSession);
 		optPinBtn?.addEventListener('click', pinCurrentAsBaseline);
 		optClearBaseBtn?.addEventListener('click', clearBaseline);
-		optCardPinBtn?.addEventListener('click', pinCurrentAsBaseline);
-		optCardClearBaseBtn?.addEventListener('click', clearBaseline);
 
 		// Global lifecycle guards (bound once per page init)
 		document.addEventListener('pointerlockchange', () => {
@@ -2412,7 +2256,6 @@
 
 		coarseMq?.addEventListener?.('change', () => {
 			updateHardwareNotice();
-			updateCardOpticalUI();
 		});
 
 		window.addEventListener('open-optical-loop', () => {
@@ -2420,43 +2263,25 @@
 		});
 
 		updateHardwareNotice();
-		updateCardOpticalUI();
 
 		drawSparkline();
-		if (window.ResizeObserver) {
+		if (window.ResizeObserver && pollReflexBox) {
 			let sparkResizeRaf = 0;
-			if (pollReflexBox) {
-				const ro = new ResizeObserver(() => {
-					if (sparkResizeRaf) return;
-					sparkResizeRaf = requestAnimationFrame(() => {
-						sparkResizeRaf = 0;
-						drawSparkline();
-					});
+			const ro = new ResizeObserver(() => {
+				if (sparkResizeRaf) return;
+				sparkResizeRaf = requestAnimationFrame(() => {
+					sparkResizeRaf = 0;
+					drawSparkline();
 				});
-				ro.observe(pollReflexBox);
-			}
-			if (cardHistCanvas?.parentElement) {
-				let cardHistRaf = 0;
-				const histRo = new ResizeObserver(() => {
-					if (cardHistRaf) return;
-					cardHistRaf = requestAnimationFrame(() => {
-						cardHistRaf = 0;
-						updateCardOpticalUI();
-					});
-				});
-				histRo.observe(cardHistCanvas.parentElement);
-			}
+			});
+			ro.observe(pollReflexBox);
 		} else {
-			window.addEventListener('resize', () => {
-				drawSparkline();
-				updateCardOpticalUI();
-			}, { passive: true });
+			window.addEventListener('resize', drawSparkline, { passive: true });
 		}
 
 		inputLabSection.addEventListener('section-toggle', () => {
 			requestAnimationFrame(() => {
 				drawSparkline();
-				updateCardOpticalUI();
 			});
 		});
 
@@ -2465,7 +2290,7 @@
 			for (const mutation of mutations) {
 				if (mutation.type === 'attributes' && mutation.attributeName === 'data-theme') {
 					drawSparkline();
-					updateCardOpticalUI();
+					if (isModalOpen) updateModalOpticalUI();
 					break;
 				}
 			}
@@ -2927,150 +2752,6 @@
 		}
 	}
 
-	/* COMPACT OPTICAL LOOP CARD STRIP */
-	.optical-strip {
-		margin-top: 1.25em;
-		background: var(--bg-panel);
-		border: 1px solid var(--border-subtle);
-		box-shadow: var(--panel-shadow);
-		border-radius: 8px;
-		padding: 1em 1.1em;
-		box-sizing: border-box;
-		min-width: 0;
-		transition: border-color 0.15s ease, box-shadow 0.15s ease;
-	}
-	@media (hover: hover) {
-		.optical-strip:hover {
-			border-color: var(--panel-hover-border);
-			box-shadow: var(--panel-hover-shadow);
-		}
-	}
-	.optical-strip-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		flex-wrap: wrap;
-		gap: 0.6em;
-		margin-bottom: 0.8em;
-	}
-	.optical-strip-actions {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.45em;
-	}
-	.opt-mini-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		height: 26px;
-		padding: 0 9px;
-		border-radius: 6px;
-		background: var(--bg-control);
-		border: 1px solid var(--border-color);
-		color: rgb(var(--gray-dark));
-		font-family: inherit;
-		font-size: 0.7em;
-		font-weight: 700;
-		cursor: pointer;
-		transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
-	}
-	@media (hover: hover) {
-		.opt-mini-btn:hover:not(:disabled) {
-			border-color: var(--accent);
-			color: var(--accent-text);
-			background: var(--bg-control-hover);
-		}
-	}
-	.opt-mini-btn:disabled {
-		opacity: 0.48;
-		cursor: not-allowed;
-	}
-	.opt-mini-btn-ghost {
-		background: transparent;
-	}
-	.opt-inline-notice {
-		font-size: 0.76em;
-		line-height: 1.4;
-		color: #b45309;
-		background: rgba(245, 158, 11, 0.12);
-		border: 1px solid rgba(217, 119, 6, 0.35);
-		border-radius: 6px;
-		padding: 0.45em 0.75em;
-		margin-bottom: 0.75em;
-	}
-	:global(html[data-theme="dark"]) .opt-inline-notice {
-		color: #fbbf24;
-		background: rgba(245, 158, 11, 0.14);
-		border-color: rgba(245, 158, 11, 0.35);
-	}
-	.optical-strip-body {
-		display: grid;
-		grid-template-columns: minmax(195px, 1.15fr) minmax(190px, 1fr) minmax(220px, 1.35fr);
-		gap: 0.75em;
-		align-items: stretch;
-	}
-	@media (max-width: 860px) {
-		.optical-strip-body {
-			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		}
-		.opt-card-hist-wrap {
-			grid-column: span 2;
-		}
-	}
-	@media (max-width: 560px) {
-		.optical-strip-body {
-			grid-template-columns: minmax(0, 1fr);
-		}
-		.opt-card-hist-wrap {
-			grid-column: span 1;
-		}
-	}
-	.opt-card-val-row {
-		flex-wrap: wrap;
-		align-items: baseline;
-		row-gap: 0.25em;
-	}
-	.opt-card-stats-grid {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 0.45em;
-	}
-	.opt-mini-stat {
-		background: var(--bg-control);
-		border: 1px solid var(--border-subtle);
-		border-radius: 6px;
-		padding: 0.4em 0.6em;
-		display: flex;
-		flex-direction: column;
-		justify-content: center;
-		min-width: 0;
-	}
-	.opt-mini-stat .m-label {
-		margin-bottom: 0.1em;
-		font-size: 0.62em;
-	}
-	.opt-mini-val {
-		font-size: 0.78em;
-		font-weight: 700;
-		color: rgb(var(--black));
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-	.opt-card-hist-wrap {
-		background: var(--bg-well);
-		border: 1px solid var(--border-strong);
-		border-radius: 6px;
-		padding: 4px 6px;
-		display: flex;
-		align-items: center;
-		min-height: 82px;
-	}
-	#opt-card-histogram {
-		width: 100%;
-		height: 74px;
-		display: block;
-	}
 	.opt-delta-pill {
 		display: inline-flex;
 		align-items: center;

@@ -943,12 +943,12 @@
 			btnZone?.focus({ preventScroll: true });
 			const info = getButtonInfo(e.button, e.target as HTMLElement | SVGElement | null);
 			activePointerBtns.set(`${e.pointerId}:${e.button}`, { el: info.el, id: info.id });
-			const clickTs = e.timeStamp && e.timeStamp > 0 ? e.timeStamp : performance.now();
+			const clickTs = resolveEventTimestamp(typeof e.timeStamp === 'number' ? e.timeStamp : 0, performance.now()).timestamp;
 
-			// Double-click chatter detection (<30ms hardware interval between successive clicks of same button)
+			// Double-click chatter detection (<30ms hardware interval between successive clicks of same button; ignore 0ms/coarsened timestamps)
 			const prevTime = lastClickTimePerButton.get(info.id);
 			const dt = prevTime !== undefined ? clickTs - prevTime : -1;
-			if (dt >= 0 && dt < 30) {
+			if (dt > 0 && dt < 30) {
 				mouseChatterCount++;
 				if (mouseChatterEl) {
 					mouseChatterEl.textContent = 'Warning';

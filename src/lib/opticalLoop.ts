@@ -1,10 +1,11 @@
 // src/lib/opticalLoop.ts
 // Pure, zero-dependency optical display-to-sensor loop latency engine.
-// Uses defocus-resilient raised-cosine gratings and 2D band-limited speckle
-// with paired +X/-X axis calibration to avoid Nyquist anti-correlation and
-// single-count tremor rejections.
+// Uses isotropic 2D binary blocks (Casiez et al. scale) as the universal default,
+// plus non-adjacent pixel noise, smoothed 2D speckle, and raised-cosine gratings
+// for laser, Darkfield, LED optical, and defocused thick-glass sensors.
+// Paired +X/-X calibration uses an adaptive quiescence gap to avoid pipeline leakage.
 
-export type OpticalPattern = 'grating' | 'speckle' | 'noise';
+export type OpticalPattern = 'blocks' | 'speckle' | 'noise' | 'grating';
 export type OpticalPitch = 1 | 2 | 3;
 export type OpticalStepSpeed = 1 | 2 | 4;
 export type OpticalColorChannel = 'white' | 'rg' | 'red';
@@ -121,7 +122,7 @@ export interface HistogramData {
 
 export const DEFAULT_OPTICAL_CONFIG: OpticalConfig = {
 	trials: 50,
-	pattern: 'grating',
+	pattern: 'blocks',
 	pitch: 2,
 	stepSpeed: 2,
 	channel: 'white',
@@ -131,12 +132,16 @@ export const DEFAULT_OPTICAL_CONFIG: OpticalConfig = {
 };
 
 export const ARM_DELAY_MS = 1000;
-export const CALIBRATION_SWEEP_MS = 220;
-export const CALIBRATION_GAP_MS = 90;
+export const CALIBRATION_SWEEP_MS = 280;
+export const CALIBRATION_GAP_MS = 100;
+export const CALIBRATION_GAP_QUIET_MS = 60;
+export const CALIBRATION_GAP_MAX_MS = 280;
 export const CALIBRATION_MIN_COUNTS = 2;
 export const CALIBRATION_EARLY_COUNTS = 6;
-export const CALIBRATION_EARLY_MS = 60;
-export const CALIBRATION_ANTIPARALLEL_COS = -0.45;
+export const CALIBRATION_EARLY_MS = 80;
+export const CALIBRATION_ANTIPARALLEL_COS = -0.35;
+export const PROBE_STRONG_MIN_COUNTS = 6;
+export const PROBE_STRONG_COS = -0.75;
 export const SETTLE_DWELL_MIN_MS = 220;
 export const SETTLE_DWELL_MAX_MS = 400;
 export const SETTLE_QUIET_MS = 90;
@@ -146,6 +151,69 @@ export const STIMULUS_MAX_FRAMES = 180;
 export const OUTLIER_MIN_MS = 1.5;
 export const OUTLIER_MAX_MS = 250;
 export const AXIS_MISMATCH_COS_THRESHOLD = -0.25;
+
+export interface CalibrationDiagnostics {
+	posMag: number;
+	negMag: number;
+	cosSim: number | null;
+	score: number;
+	passed: boolean;
+}
+
+export interface OpticalProbeCandidate {
+	id: string;
+	pattern: OpticalPattern;
+	pitch: OpticalPitch;
+	stepSpeed: OpticalStepSpeed;
+	channel: OpticalColorChannel;
+	label: string;
+}
+
+/**
+ * Curated compatibility probe order spanning universal 2D blocks, tight-focus
+ * 1px non-adjacent noise (legacy laser sensors), smooth 2D speckle, deep-defocus
+ * gratings, and red-channel variants for IR/red bandpass-filtered CMOS sensors.
+ */
+export const OPTICAL_PROBE_CANDIDATES: readonly OpticalProbeCandidate[] = [
+	{ id: 'blocks-m-w', pattern: 'blocks', pitch: 2, stepSpeed: 2, channel: 'white', label: 'Blocks · Med · White' },
+	{ id: 'blocks-f-w', pattern: 'blocks', pitch: 1, stepSpeed: 1, channel: 'white', label: 'Blocks · Fine · White (1px/f)' },
+	{ id: 'noise-f-w', pattern: 'noise', pitch: 1, stepSpeed: 2, channel: 'white', label: 'Noise · Fine · White' },
+	{ id: 'blocks-c-w', pattern: 'blocks', pitch: 3, stepSpeed: 2, channel: 'white', label: 'Blocks · Coarse · White' },
+	{ id: 'speckle-m-w', pattern: 'speckle', pitch: 2, stepSpeed: 2, channel: 'white', label: 'Speckle · Med · White' },
+	{ id: 'grating-m-w', pattern: 'grating', pitch: 2, stepSpeed: 2, channel: 'white', label: 'Grating · Med · White' },
+	{ id: 'blocks-m-r', pattern: 'blocks', pitch: 2, stepSpeed: 2, channel: 'red', label: 'Blocks · Med · Red' },
+	{ id: 'noise-f-r', pattern: 'noise', pitch: 1, stepSpeed: 2, channel: 'red', label: 'Noise · Fine · Red' },
+	{ id: 'blocks-c-r', pattern: 'blocks', pitch: 3, stepSpeed: 2, channel: 'red', label: 'Blocks · Coarse · Red' },
+	{ id: 'grating-c-r', pattern: 'grating', pitch: 3, stepSpeed: 2, channel: 'red', label: 'Grating · Coarse · Red' },
+];
+
+export function scoreCalibrationPair(
+	posDx: number,
+	posDy: number,
+	negDx: number,
+	negDy: number
+): CalibrationDiagnostics {
+	const posMag = Math.hypot(posDx, posDy);
+	const negMag = Math.hypot(negDx, negDy);
+	if (posMag < CALIBRATION_MIN_COUNTS || negMag < CALIBRATION_MIN_COUNTS) {
+		return { posMag, negMag, cosSim: null, score: 0, passed: false };
+	}
+	const cosSim = (posDx / posMag) * (negDx / negMag) + (posDy / posMag) * (negDy / negMag);
+	const passed = cosSim < CALIBRATION_ANTIPARALLEL_COS;
+	const score = passed ? Math.min(posMag, negMag) * -cosSim : 0;
+	return { posMag, negMag, cosSim, score, passed };
+}
+
+export function isStrongCalibration(diag: CalibrationDiagnostics | null): boolean {
+	return Boolean(
+		diag &&
+		diag.passed &&
+		diag.posMag >= PROBE_STRONG_MIN_COUNTS &&
+		diag.negMag >= PROBE_STRONG_MIN_COUNTS &&
+		diag.cosSim !== null &&
+		diag.cosSim <= PROBE_STRONG_COS
+	);
+}
 
 /** Deterministic Mulberry32 PRNG for reproducible tile generation and testing. */
 export function createSeededRng(seed: number): () => number {
@@ -170,6 +238,18 @@ export function getChannelRgb(channel: OpticalColorChannel): [number, number, nu
 	}
 }
 
+export function getBlockCellPx(pitch: OpticalPitch): number {
+	switch (pitch) {
+		case 1:
+			return 2;
+		case 3:
+			return 4;
+		case 2:
+		default:
+			return 3;
+	}
+}
+
 export function getGratingPeriodPx(pitch: OpticalPitch): number {
 	switch (pitch) {
 		case 1:
@@ -185,19 +265,71 @@ export function getGratingPeriodPx(pitch: OpticalPitch): number {
 export function getSpeckleCellPx(pitch: OpticalPitch): number {
 	switch (pitch) {
 		case 1:
-			return 3;
+			return 2;
 		case 3:
-			return 8;
+			return 5;
 		case 2:
 		default:
-			return 5;
+			return 3;
 	}
 }
 
 /**
- * Generates a tileable 50%-duty vertical raised-cosine grating with steepened
- * high-contrast flanks. Maintains strong positive autocorrelation at lags 1-2 px
- * (e.g., +0.71 at lag 2 px for default 16 px period) and survives cover-glass defocus.
+ * Generates a tileable 50%-duty pseudo-random 2D binary block texture.
+ * At default Med (3x3 px), closely matches Casiez et al. (UIST 2015) physical
+ * scale (~1 mm sensor FOV), preserving isotropic 2D edges for laser sensors,
+ * non-negative autocorrelation at lags 1-2 px, and strong cover-glass defocus contrast.
+ */
+export function generateBlocksRgba(
+	minSize: number,
+	pitch: OpticalPitch,
+	channel: OpticalColorChannel,
+	seed = 0x9e3779b9
+): PatternRgbaBuffer {
+	const cellPx = getBlockCellPx(pitch);
+	const cells = Math.max(32, Math.min(128, Math.ceil(Math.max(128, minSize) / cellPx)));
+	const width = cells * cellPx;
+	const height = width;
+	const rng = createSeededRng(seed);
+	const rgba = new Uint8ClampedArray(width * height * 4);
+	const [cr, cg, cb] = getChannelRgb(channel);
+
+	let litCells = 0;
+	for (let i = 3; i < rgba.length; i += 4) {
+		rgba[i] = 255;
+	}
+
+	for (let cy = 0; cy < cells; cy++) {
+		const baseY = cy * cellPx;
+		for (let cx = 0; cx < cells; cx++) {
+			if (rng() < 0.5) continue;
+			litCells++;
+			const baseX = cx * cellPx;
+			for (let py = 0; py < cellPx; py++) {
+				const dstRow = (baseY + py) * width;
+				for (let px = 0; px < cellPx; px++) {
+					const dstIdx = (dstRow + baseX + px) * 4;
+					rgba[dstIdx] = cr;
+					rgba[dstIdx + 1] = cg;
+					rgba[dstIdx + 2] = cb;
+				}
+			}
+		}
+	}
+
+	return {
+		width,
+		height,
+		pattern: 'blocks',
+		pitch,
+		meanLuminance: litCells / (cells * cells),
+		rgba,
+	};
+}
+
+/**
+ * Generates a tileable 50%-duty vertical raised-cosine grating with minimal
+ * plateau clipping. Retained as a deep-defocus option for thick cover glass.
  */
 export function generateGratingRgba(
 	minWidth: number,
@@ -212,13 +344,12 @@ export function generateGratingRgba(
 	const rgba = new Uint8ClampedArray(width * height * 4);
 	const [cr, cg, cb] = getChannelRgb(channel);
 
-	// Precompute 1D luminance profile across one tile row
+	// Precompute 1D luminance profile across one tile row (1.05x keeps plateaus minimal)
 	const rowLum = new Uint8Array(width);
 	let lumSum = 0;
 	for (let x = 0; x < width; x++) {
 		const phase = (2 * Math.PI * (x % period)) / period;
-		// Gentle 1.25x gain steepens contrast while keeping smooth non-zero slopes
-		const shaped = Math.max(0, Math.min(1, 0.5 + 0.5 * Math.cos(phase) * 1.25));
+		const shaped = Math.max(0, Math.min(1, 0.5 + 0.5 * Math.cos(phase) * 1.05));
 		const v = Math.round(shaped * 255);
 		rowLum[x] = v;
 		lumSum += shaped;
@@ -298,8 +429,8 @@ export function generateSpeckleRgba(
 			const bot = v01 + (v11 - v01) * sx;
 			const raw = top + (bot - top) * sy;
 
-			// Stretch contrast symmetrically around 0.5 for crisp optical gradients while staying smooth
-			const lum = Math.max(0, Math.min(1, 0.5 + (raw - 0.5) * 2.4));
+			// Moderate 1.8x contrast gain reduces flat clipped dead zones inside 1 mm sensor FOV
+			const lum = Math.max(0, Math.min(1, 0.5 + (raw - 0.5) * 1.8));
 			lumSum += lum;
 
 			const i = dstRow + x * 4;
@@ -418,6 +549,9 @@ export function generateStimulusPattern(
 	channel: OpticalColorChannel,
 	seed?: number
 ): PatternRgbaBuffer {
+	if (pattern === 'blocks') {
+		return generateBlocksRgba(physSize, pitch, channel, seed);
+	}
 	if (pattern === 'grating') {
 		return generateGratingRgba(physSize, physSize, pitch, channel);
 	}
@@ -708,12 +842,13 @@ export interface OpticalStateMachine {
 	readonly calibrationElapsedMs: number;
 	readonly calibrationPhase: 'pos' | 'gap' | 'neg';
 	readonly calibrationSeenCounts: boolean;
+	readonly calibrationDiag: CalibrationDiagnostics | null;
 	readonly axisTracker: AxisTracker;
 	readonly lastSampleMs: number | null;
 	readonly lastMessage: string;
 	readonly shouldDrawStimulus: boolean;
 
-	arm(now: number): void;
+	arm(now: number, delayMs?: number): void;
 	onFrame(rafTimestamp: number, now: number): StateMachineEvent;
 	onPointerDelta(dx: number, dy: number, eventTs: number, perfNow: number): StateMachineEvent;
 	abort(message?: string): StateMachineEvent;
@@ -751,11 +886,14 @@ export function createOpticalStateMachine(
 	let calibrationPhaseStartMs = 0;
 	let calibrationStartMs = 0;
 	let calibrationElapsedMs = 0;
+	let lastCalMotionMs = 0;
 	let calPosDx = 0;
 	let calPosDy = 0;
 	let calNegDx = 0;
 	let calNegDy = 0;
 	let calibrationSeenCounts = false;
+	let calibrationDiag: CalibrationDiagnostics | null = null;
+	let armDurationMs = ARM_DELAY_MS;
 
 	let settleStartMs = 0;
 	let settleDwellTargetMs = SETTLE_DWELL_MIN_MS;
@@ -796,36 +934,37 @@ export function createOpticalStateMachine(
 		calibrationStartMs = now;
 		calibrationPhaseStartMs = now;
 		calibrationElapsedMs = 0;
+		lastCalMotionMs = now;
 		calPosDx = 0;
 		calPosDy = 0;
 		calNegDx = 0;
 		calNegDy = 0;
 		calibrationSeenCounts = false;
+		calibrationDiag = null;
 		lastMessage = 'Calibrating paired +X/-X sensor axis...';
 	}
 
 	function finalizeCalibration(now: number): StateMachineEvent {
-		const posMag = Math.hypot(calPosDx, calPosDy);
-		const negMag = Math.hypot(calNegDx, calNegDy);
+		const diag = scoreCalibrationPair(calPosDx, calPosDy, calNegDx, calNegDy);
+		calibrationDiag = diag;
 
-		if (posMag === 0 && negMag === 0) {
+		if (diag.posMag === 0 && diag.negMag === 0) {
 			state = 'DIAGNOSTIC_PAUSE';
 			lastMessage =
-				'No optical tracking detected — try Coarse pitch, switch Pattern to Speckle, use Red channel, or cover the mouse IR LED hole with black tape on glossy/OLED panels.';
+				'No optical tracking detected (0 ct). Click Auto-Find to probe patterns, try Noise Fine (1px) for laser mice, Red channel, or tape over the mouse IR LED hole on glossy/OLED panels.';
 			return { type: 'calibration_failed', message: lastMessage };
 		}
 
-		if (posMag < CALIBRATION_MIN_COUNTS || negMag < CALIBRATION_MIN_COUNTS) {
+		if (diag.posMag < CALIBRATION_MIN_COUNTS || diag.negMag < CALIBRATION_MIN_COUNTS) {
 			state = 'DIAGNOSTIC_PAUSE';
-			lastMessage = `Weak/one-sided sensor lock (+X: ${Math.round(posMag)} ct, -X: ${Math.round(negMag)} ct). Hold flat against target, raise Pitch to Coarse, or try Speckle.`;
+			lastMessage = `Weak/one-sided sensor lock (+X: ${Math.round(diag.posMag)} ct, -X: ${Math.round(diag.negMag)} ct). Hold flat on target, click Auto-Find, or try Noise Fine / Red channel.`;
 			return { type: 'calibration_failed', message: lastMessage };
 		}
 
-		const cos = (calPosDx / posMag) * (calNegDx / negMag) + (calPosDy / posMag) * (calNegDy / negMag);
-		if (cos >= CALIBRATION_ANTIPARALLEL_COS) {
+		if (!diag.passed) {
+			const cosLabel = diag.cosSim !== null ? diag.cosSim.toFixed(2) : '--';
 			state = 'DIAGNOSTIC_PAUSE';
-			lastMessage =
-				'Unstable calibration direction (hand drift or anti-periodic filtering). Hold still and try Speckle pattern or 2-Count Guard.';
+			lastMessage = `Unstable calibration direction (+X: ${Math.round(diag.posMag)} ct, -X: ${Math.round(diag.negMag)} ct, cos ${cosLabel}). Hold still and try Auto-Find or Speckle pattern.`;
 			return { type: 'calibration_failed', message: lastMessage };
 		}
 
@@ -884,12 +1023,13 @@ export function createOpticalStateMachine(
 		get calibrationElapsedMs() { return calibrationElapsedMs; },
 		get calibrationPhase() { return calibrationPhase; },
 		get calibrationSeenCounts() { return calibrationSeenCounts; },
+		get calibrationDiag() { return calibrationDiag; },
 		get axisTracker() { return axisTracker; },
 		get lastSampleMs() { return lastSampleMs; },
 		get lastMessage() { return lastMessage; },
 		get shouldDrawStimulus() { return shouldDrawStimulus; },
 
-		arm(now: number) {
+		arm(now: number, delayMs = ARM_DELAY_MS) {
 			samples = [];
 			rejected = { fast: 0, timeout: 0, axis: 0, total: 0 };
 			retriesUsed = 0;
@@ -898,13 +1038,16 @@ export function createOpticalStateMachine(
 			stimulusFrames = 0;
 			calibrationPhase = 'pos';
 			calibrationElapsedMs = 0;
+			lastCalMotionMs = now;
 			calPosDx = 0;
 			calPosDy = 0;
 			calNegDx = 0;
 			calNegDy = 0;
 			calibrationSeenCounts = false;
+			calibrationDiag = null;
+			armDurationMs = Math.max(0, delayMs);
 			armStartMs = now;
-			armRemainingMs = ARM_DELAY_MS;
+			armRemainingMs = armDurationMs;
 			t0Now = 0;
 			stimCumDx = 0;
 			stimCumDy = 0;
@@ -922,7 +1065,7 @@ export function createOpticalStateMachine(
 			shouldDrawStimulus = false;
 
 			if (state === 'ARM_DELAY') {
-				armRemainingMs = Math.max(0, ARM_DELAY_MS - (now - armStartMs));
+				armRemainingMs = Math.max(0, armDurationMs - (now - armStartMs));
 				if (armRemainingMs <= 0) {
 					enterCalibration(now);
 					return { type: 'arm_complete' };
@@ -942,6 +1085,7 @@ export function createOpticalStateMachine(
 					) {
 						calibrationPhase = 'gap';
 						calibrationPhaseStartMs = now;
+						lastCalMotionMs = now;
 						return { type: 'none' };
 					}
 					offsetX += stepSpeed;
@@ -950,7 +1094,11 @@ export function createOpticalStateMachine(
 				}
 
 				if (calibrationPhase === 'gap') {
-					if (phaseElapsed >= CALIBRATION_GAP_MS) {
+					const quietMs = now - lastCalMotionMs;
+					if (
+						phaseElapsed >= CALIBRATION_GAP_MAX_MS ||
+						(phaseElapsed >= CALIBRATION_GAP_MS && quietMs >= CALIBRATION_GAP_QUIET_MS)
+					) {
 						calibrationPhase = 'neg';
 						calibrationPhaseStartMs = now;
 					}
@@ -1023,6 +1171,7 @@ export function createOpticalStateMachine(
 
 			if (state === 'CALIBRATING') {
 				calibrationSeenCounts = true;
+				lastCalMotionMs = perfNow;
 				if (calibrationPhase === 'pos') {
 					calPosDx += dx;
 					calPosDy += dy;
@@ -1123,13 +1272,16 @@ export function createOpticalStateMachine(
 			stimulusFrames = 0;
 			calibrationPhase = 'pos';
 			calibrationElapsedMs = 0;
+			lastCalMotionMs = 0;
 			calPosDx = 0;
 			calPosDy = 0;
 			calNegDx = 0;
 			calNegDy = 0;
 			calibrationSeenCounts = false;
+			calibrationDiag = null;
 			offsetX = 0;
 			offsetY = 0;
+			armDurationMs = ARM_DELAY_MS;
 			armRemainingMs = ARM_DELAY_MS;
 			quietElapsedMs = 0;
 			settleCumDx = 0;

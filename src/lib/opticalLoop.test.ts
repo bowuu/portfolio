@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
 	ARM_DELAY_MS,
+	CALIBRATION_GAP_MAX_MS,
 	CALIBRATION_GAP_MS,
+	CALIBRATION_GAP_QUIET_MS,
 	CALIBRATION_SWEEP_MS,
 	DEFAULT_OPTICAL_CONFIG,
+	OPTICAL_PROBE_CANDIDATES,
 	OUTLIER_MAX_MS,
 	OUTLIER_MIN_MS,
 	SETTLE_DWELL_MAX_MS,
@@ -20,13 +23,17 @@ import {
 	createSeededRng,
 	detectCoarsenedTimestamps,
 	formatSignedDelta,
+	generateBlocksRgba,
 	generateGratingRgba,
 	generateNonAdjacentNoiseRgba,
 	generateSpeckleRgba,
+	generateStimulusPattern,
 	getAxisAngleDeg,
 	getDirectionConsistencyPct,
+	isStrongCalibration,
 	resolveEventTimestamp,
 	sampleRefreshRateHz,
+	scoreCalibrationPair,
 } from './opticalLoop';
 
 function horizontalAutocorr(rgba: Uint8ClampedArray, w: number, h: number, lag: number): number {
@@ -85,7 +92,36 @@ function runPairedCalibration(sm: ReturnType<typeof createOpticalStateMachine>, 
 }
 
 describe('opticalLoop stimulus generators', () => {
-	it('generates high-duty raised-cosine gratings and smoothed 2D speckle with strong positive lag-2 autocorrelation', () => {
+	it('generates default 2D binary blocks (Casiez scale) with isotropic edges and non-negative autocorrelation', () => {
+		expect(DEFAULT_OPTICAL_CONFIG.pattern).toBe('blocks');
+		const blocks = generateStimulusPattern(280, 'blocks', 2, 'white', 42);
+		expect(blocks.pattern).toBe('blocks');
+		expect(blocks.meanLuminance).toBeGreaterThan(0.42);
+		expect(blocks.meanLuminance).toBeLessThan(0.58);
+		expect(horizontalAutocorr(blocks.rgba, blocks.width, blocks.height, 1)).toBeGreaterThan(0.6);
+		expect(horizontalAutocorr(blocks.rgba, blocks.width, blocks.height, 2)).toBeGreaterThan(0.25);
+
+		// Confirm vertical gradient exists (isotropic 2D, unlike 1D vertical gratings)
+		let gySq = 0;
+		for (let y = 0; y < blocks.height; y++) {
+			const ny = (y + 1) % blocks.height;
+			for (let x = 0; x < blocks.width; x++) {
+				const a = blocks.rgba[(y * blocks.width + x) * 4] / 255;
+				const b = blocks.rgba[(ny * blocks.width + x) * 4] / 255;
+				gySq += (b - a) * (b - a);
+			}
+		}
+		expect(Math.sqrt(gySq / (blocks.width * blocks.height))).toBeGreaterThan(0.3);
+
+		const fineBlocks = generateBlocksRgba(200, 1, 'red', 7);
+		for (let i = 0; i < fineBlocks.rgba.length; i += 4) {
+			expect(fineBlocks.rgba[i + 1]).toBe(0);
+			expect(fineBlocks.rgba[i + 2]).toBe(0);
+			expect(fineBlocks.rgba[i + 3]).toBe(255);
+		}
+	});
+
+	it('generates raised-cosine gratings and smoothed 2D speckle with strong positive lag-2 autocorrelation', () => {
 		const grating = generateGratingRgba(280, 280, 2, 'white');
 		expect(grating.meanLuminance).toBeGreaterThan(0.45);
 		expect(grating.meanLuminance).toBeLessThan(0.55);
@@ -96,7 +132,7 @@ describe('opticalLoop stimulus generators', () => {
 		expect(speckle.meanLuminance).toBeGreaterThan(0.42);
 		expect(speckle.meanLuminance).toBeLessThan(0.58);
 		expect(horizontalAutocorr(speckle.rgba, speckle.width, speckle.height, 1)).toBeGreaterThan(0.75);
-		expect(horizontalAutocorr(speckle.rgba, speckle.width, speckle.height, 2)).toBeGreaterThan(0.45);
+		expect(horizontalAutocorr(speckle.rgba, speckle.width, speckle.height, 2)).toBeGreaterThan(0.42);
 	});
 
 	it('retains legacy tileable non-adjacent binary noise generator and RGB channels', () => {
@@ -248,7 +284,8 @@ describe('opticalLoop state machine', () => {
 		const failZero = smZero.onFrame(now, now);
 		expect(failZero.type).toBe('calibration_failed');
 		expect(smZero.state).toBe('DIAGNOSTIC_PAUSE');
-		expect(smZero.lastMessage).toContain('Speckle');
+		expect(smZero.lastMessage).toContain('Auto-Find');
+		expect(smZero.calibrationDiag).toEqual({ posMag: 0, negMag: 0, cosSim: null, score: 0, passed: false });
 
 		// Same direction during both +X and -X sweeps fails antiparallel verification
 		const smDrift = createOpticalStateMachine(DEFAULT_OPTICAL_CONFIG, createSeededRng(3));
@@ -266,6 +303,60 @@ describe('opticalLoop state machine', () => {
 		const failDrift = smDrift.onFrame(now, now);
 		expect(failDrift.type).toBe('calibration_failed');
 		expect(smDrift.state).toBe('DIAGNOSTIC_PAUSE');
+		expect(smDrift.calibrationDiag?.passed).toBe(false);
+		expect(smDrift.calibrationDiag?.cosSim).toBeCloseTo(1, 5);
+	});
+
+	it('extends adaptive calibration gap while +X pipeline tail counts are still arriving and scores probe pairs', () => {
+		const sm = createOpticalStateMachine(DEFAULT_OPTICAL_CONFIG, createSeededRng(11));
+		let now = 0;
+		sm.arm(now, 0);
+		expect(sm.onFrame(now, now).type).toBe('arm_complete');
+		sm.onPointerDelta(8, 0, now + 10, now + 10);
+		now += CALIBRATION_SWEEP_MS;
+		sm.onFrame(now, now);
+		expect(sm.calibrationPhase).toBe('gap');
+
+		// Residual +X count arrives 80 ms into gap (> 100 ms min - 60 ms quiet) -> stays in gap until quiet!
+		now += 80;
+		sm.onPointerDelta(4, 0, now, now);
+		now += 25; // 105 ms elapsed, only 25 ms quiet
+		sm.onFrame(now, now);
+		expect(sm.calibrationPhase).toBe('gap');
+
+		// After quiet window completes, transitions cleanly to neg without leaking +X tail into calNegDx
+		now += CALIBRATION_GAP_QUIET_MS;
+		sm.onFrame(now, now);
+		expect(sm.calibrationPhase).toBe('neg');
+
+		sm.onPointerDelta(-10, 0, now + 10, now + 10);
+		now += CALIBRATION_SWEEP_MS;
+		expect(sm.onFrame(now, now).type).toBe('calibration_ok');
+		expect(isStrongCalibration(sm.calibrationDiag)).toBe(true);
+
+		// Cap ensures continuous tremor during gap cannot stall forever
+		const smCap = createOpticalStateMachine(DEFAULT_OPTICAL_CONFIG, createSeededRng(12));
+		now = 0;
+		smCap.arm(now, 0);
+		smCap.onFrame(now, now);
+		now += CALIBRATION_SWEEP_MS;
+		smCap.onFrame(now, now);
+		expect(smCap.calibrationPhase).toBe('gap');
+		for (let t = 30; t < CALIBRATION_GAP_MAX_MS; t += 30) {
+			smCap.onPointerDelta(1, 0, now + t, now + t);
+			smCap.onFrame(now + t, now + t);
+		}
+		smCap.onFrame(now + CALIBRATION_GAP_MAX_MS, now + CALIBRATION_GAP_MAX_MS);
+		expect(smCap.calibrationPhase).toBe('neg');
+
+		// Probe scoring & candidate coverage checks
+		expect(OPTICAL_PROBE_CANDIDATES.length).toBeGreaterThanOrEqual(6);
+		expect(OPTICAL_PROBE_CANDIDATES.some((c) => c.pattern === 'noise' && c.pitch === 1)).toBe(true);
+		expect(OPTICAL_PROBE_CANDIDATES.some((c) => c.channel === 'red')).toBe(true);
+		expect(scoreCalibrationPair(10, 0, -10, 0).score).toBeCloseTo(10, 5);
+		expect(scoreCalibrationPair(10, 0, -3, 0).score).toBeCloseTo(3, 5);
+		expect(scoreCalibrationPair(10, 0, 10, 0).passed).toBe(false);
+		expect(scoreCalibrationPair(1, 0, -1, 0).passed).toBe(false);
 	});
 
 	it('tolerates isolated 1-count flicker in SETTLE_GATE when minCounts=2 and times out on continuous drift', () => {

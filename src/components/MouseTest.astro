@@ -285,18 +285,19 @@
 					<div class="opt-ctrl-group">
 						<span class="opt-ctrl-label">Pattern</span>
 						<div class="opt-seg" role="group" aria-label="Stimulus Pattern">
-							<button type="button" class="opt-seg-btn active" data-opt-pattern="grating" aria-pressed="true" title="50%-duty vertical raised-cosine grating — highest directional gradient & defocus resilience">Grating</button>
-							<button type="button" class="opt-seg-btn" data-opt-pattern="speckle" aria-pressed="false" title="2D smoothed value-noise texture — best for sensors with anti-periodic filtering">Speckle</button>
-							<button type="button" class="opt-seg-btn" data-opt-pattern="noise" aria-pressed="false" title="Legacy isolated pixel noise pattern">Noise</button>
+							<button type="button" class="opt-seg-btn active" data-opt-pattern="blocks" aria-pressed="true" title="50%-duty 2D binary blocks (Casiez et al. scale) — best all-around for laser, LED, and cover glass">Blocks</button>
+							<button type="button" class="opt-seg-btn" data-opt-pattern="speckle" aria-pressed="false" title="2D smoothed value-noise texture — gentle continuous gradients">Speckle</button>
+							<button type="button" class="opt-seg-btn" data-opt-pattern="noise" aria-pressed="false" title="Classic isolated 1–3px non-adjacent binary dots — tight-focus laser sensors">Noise</button>
+							<button type="button" class="opt-seg-btn" data-opt-pattern="grating" aria-pressed="false" title="1D vertical raised-cosine bars — extreme thick-glass defocus fallback">Grating</button>
 						</div>
 					</div>
 
 					<div class="opt-ctrl-group">
 						<span class="opt-ctrl-label">Pattern Pitch</span>
 						<div class="opt-seg" role="group" aria-label="Pattern Pitch">
-							<button type="button" class="opt-seg-btn" data-opt-pitch="1" aria-pressed="false">Fine</button>
-							<button type="button" class="opt-seg-btn active" data-opt-pitch="2" aria-pressed="true">Med</button>
-							<button type="button" class="opt-seg-btn" data-opt-pitch="3" aria-pressed="false">Coarse</button>
+							<button type="button" class="opt-seg-btn" data-opt-pitch="1" aria-pressed="false" title="Fine: 2px blocks / 1px noise / 2px speckle / 10px grating">Fine</button>
+							<button type="button" class="opt-seg-btn active" data-opt-pitch="2" aria-pressed="true" title="Med: 3px blocks / 2px noise / 3px speckle / 16px grating">Med</button>
+							<button type="button" class="opt-seg-btn" data-opt-pitch="3" aria-pressed="false" title="Coarse: 4px blocks / 3px noise / 5px speckle / 24px grating">Coarse</button>
 						</div>
 					</div>
 
@@ -350,7 +351,7 @@
 				</div>
 
 				<ol class="opt-tips-list">
-					<li>Press mouse skates flat against the top target box (2&nbsp;mm LOD helps on thick cover glass). Default <strong>Grating · Med</strong> maintains high correlation through defocus; switch to <strong>Speckle</strong> if your sensor filters periodic bars.</li>
+					<li>Press mouse skates flat against the top target box (2&nbsp;mm LOD helps on thick glass). Default <strong>Blocks &middot; Med</strong> matches classic ~1&nbsp;mm sensor FOV; click <strong>Auto-Find</strong> to probe patterns automatically (try <strong>Noise &middot; Fine</strong> for laser mice, <strong>Grating</strong> for heavy defocus, or <strong>Red</strong> for IR-filtered sensors).</li>
 					<li>On glossy glass, OLED, or TV panels, place a tiny piece of black tape over the mouse&rsquo;s IR LED emitter hole (leaving the lens hole clear) if specular self-glare blocks tracking.</li>
 					<li>Hold lightly still&mdash;press <strong>Space</strong> or click <strong>Arm &amp; Start</strong> to lock the cursor and run a paired <strong>+X/&minus;X</strong> axis check after a 1.0&nbsp;s settle delay (<strong>Esc</strong> aborts anytime).</li>
 				</ol>
@@ -359,6 +360,7 @@
 			<div class="opt-action-bar">
 				<div class="opt-action-btns">
 					<button type="button" id="opt-arm-btn" class="opt-btn opt-btn-primary">Arm &amp; Start</button>
+					<button type="button" id="opt-probe-btn" class="opt-btn opt-btn-secondary" title="Automatically test patterns, pitches, and red/white channels to find the strongest tracking lock">Auto-Find</button>
 					<button type="button" id="opt-pin-btn" class="opt-btn opt-btn-secondary" disabled>Pin as Run A</button>
 					<button type="button" id="opt-clear-base-btn" class="opt-btn opt-btn-ghost hidden">Clear Baseline</button>
 				</div>
@@ -450,13 +452,17 @@
 <script>
 	import {
 		DEFAULT_OPTICAL_CONFIG,
+		OPTICAL_PROBE_CANDIDATES,
+		type CalibrationDiagnostics,
 		type OpticalColorChannel,
 		type OpticalConfig,
 		type OpticalCountThreshold,
 		type OpticalPattern,
 		type OpticalPitch,
+		type OpticalProbeCandidate,
 		type OpticalRunSnapshot,
 		type OpticalState,
+		type OpticalStateMachine,
 		type OpticalStats,
 		type OpticalStepSpeed,
 		type OpticalTrialCount,
@@ -469,6 +475,7 @@
 		generateStimulusPattern,
 		getAxisAngleDeg,
 		getDirectionConsistencyPct,
+		isStrongCalibration,
 		resolveEventTimestamp,
 		sampleRefreshRateHz,
 	} from '../lib/opticalLoop';
@@ -1159,6 +1166,7 @@
 		}
 		const optCloseBtn = document.getElementById('opt-close-btn') as HTMLButtonElement | null;
 		const optArmBtn = document.getElementById('opt-arm-btn') as HTMLButtonElement | null;
+		const optProbeBtn = document.getElementById('opt-probe-btn') as HTMLButtonElement | null;
 		const optPinBtn = document.getElementById('opt-pin-btn') as HTMLButtonElement | null;
 		const optClearBaseBtn = document.getElementById('opt-clear-base-btn') as HTMLButtonElement | null;
 		const optRunLabelInput = document.getElementById('opt-run-label') as HTMLInputElement | null;
@@ -1237,7 +1245,12 @@
 		const hasPointerLock =
 			typeof document !== 'undefined' && typeof HTMLElement.prototype.requestPointerLock === 'function';
 		const hasRawUpdate = typeof window !== 'undefined' && 'onpointerrawupdate' in window;
-		const captureMode: 'raw' | 'coalesced' = hasRawUpdate ? 'raw' : 'coalesced';
+		let effectiveCaptureMode: 'raw' | 'coalesced' = hasRawUpdate ? 'raw' : 'coalesced';
+		let rawSilentFallbackUsed = false;
+		let rawEventsWithDelta = 0;
+		let fallbackMoveCount = 0;
+		let rawFallbackListenerAttached = false;
+		let lockErrorFired = false;
 		const isCrossOriginIsolated = typeof window !== 'undefined' && window.crossOriginIsolated === true;
 		const coarseMq = typeof window !== 'undefined' ? window.matchMedia?.('(pointer: coarse)') : undefined;
 
@@ -1250,6 +1263,12 @@
 		let isModalOpen = false;
 		let enteredFullscreen = false;
 		let pendingLockAttempt = false;
+		let isProbing = false;
+		let probeIndex = 0;
+		let probeSm: OpticalStateMachine | null = null;
+		let probeBest: { candidate: OpticalProbeCandidate; diag: CalibrationDiagnostics } | null = null;
+		let probeMaxPos = 0;
+		let probeMaxNeg = 0;
 		let runListenersAttached = false;
 		let loopRafId: number | null = null;
 		let hzProbeRafId: number | null = null;
@@ -1265,8 +1284,9 @@
 		let clockChecked = false;
 		let recentEventTimestamps: number[] = [];
 		let lastUnadjustedUsed = true;
+		let diagBannerKind: 'warn' | 'ok' = 'warn';
 
-		// Offscreen pre-rendered non-adjacent noise tile (reused to eliminate GC during active trials)
+		// Offscreen pre-rendered stimulus tile (reused to eliminate GC during active trials)
 		const tileCanvas = document.createElement('canvas');
 		const tileCtx = tileCanvas.getContext('2d', { alpha: false });
 		let tileW = 0;
@@ -1278,6 +1298,10 @@
 			return s === 'ARM_DELAY' || s === 'CALIBRATING' || s === 'SETTLE_GATE' || s === 'STIMULUS_ACTIVE';
 		}
 
+		function isBusy(): boolean {
+			return pendingLockAttempt || isProbing || isRunActiveState(opticalSm.state);
+		}
+
 		function isCoarsePointer(): boolean {
 			return Boolean(coarseMq?.matches);
 		}
@@ -1287,16 +1311,20 @@
 			optUnsupportedBanner?.classList.toggle('hidden', !unsupported);
 			if (optArmBtn && !hasPointerLock) {
 				optArmBtn.disabled = true;
-			} else if (optArmBtn && !isRunActiveState(opticalSm.state) && !pendingLockAttempt) {
+				if (optProbeBtn) optProbeBtn.disabled = true;
+			} else if (optArmBtn && !isBusy()) {
 				optArmBtn.disabled = false;
+				if (optProbeBtn) optProbeBtn.disabled = false;
 			}
 		}
 
 		function updateCapabilityBadges() {
 			if (optCapCapture) {
-				const rawLabel = captureMode === 'raw' ? 'Raw HID (pointerrawupdate)' : 'Frame-Coalesced Fallback';
+				const rawLabel = effectiveCaptureMode === 'raw'
+					? 'Raw HID (pointerrawupdate)'
+					: (rawSilentFallbackUsed ? 'Frame-Coalesced (raw silent)' : 'Frame-Coalesced Fallback');
 				const bufLabel = isDesynchronized ? ' · Desync' : ' · Synced';
-				optCapCapture.textContent = `Capture: ${rawLabel}${captureMode === 'raw' && !lastUnadjustedUsed ? ' · std lock' : ''}${bufLabel}`;
+				optCapCapture.textContent = `Capture: ${rawLabel}${!lastUnadjustedUsed ? ' · std lock' : ''}${bufLabel}`;
 				optCapCapture.title = isDesynchronized
 					? 'Desynchronized low-latency presentation active (may tear across sensor FOV on some GPUs).'
 					: 'Standard compositor presentation active (zero mid-aperture tearing).';
@@ -1339,9 +1367,17 @@
 			}
 		}
 
-		function rebuildStimulusAperture(forceRegen = false) {
+		function rebuildStimulusAperture(
+			forceRegen = false,
+			override?: Pick<OpticalConfig, 'pattern' | 'pitch' | 'channel'>,
+			drawOffsetX?: number,
+			drawOffsetY?: number
+		) {
 			ensureStimulusContext(opticalConfig.desynchronized);
 			if (!stimCanvas || !stimCtx || !tileCtx) return;
+			const pattern = override?.pattern ?? opticalConfig.pattern;
+			const pitch = override?.pitch ?? opticalConfig.pitch;
+			const channel = override?.channel ?? opticalConfig.channel;
 			const dpr = window.devicePixelRatio || 1;
 			const isShortViewport = window.innerHeight <= 820;
 			const targetCss = Math.min(isShortViewport ? 220 : 280, Math.max(180, window.innerWidth - 24));
@@ -1356,12 +1392,12 @@
 			stimCanvas.style.height = `${physSize / dpr}px`;
 			stimCtx.imageSmoothingEnabled = false;
 
-			const key = `${physSize}:${opticalConfig.pattern}:${opticalConfig.pitch}:${opticalConfig.channel}`;
+			const key = `${physSize}:${pattern}:${pitch}:${channel}`;
 
 			if (forceRegen || tileKey !== key) {
 				tileKey = key;
-				const seed = (0xb20b2026 ^ (opticalConfig.pitch * 2654435761) ^ opticalConfig.channel.length ^ opticalConfig.pattern.length) >>> 0;
-				const buf = generateStimulusPattern(physSize, opticalConfig.pattern, opticalConfig.pitch, opticalConfig.channel, seed);
+				const seed = (0xb20b2026 ^ (pitch * 2654435761) ^ channel.length ^ pattern.length) >>> 0;
+				const buf = generateStimulusPattern(physSize, pattern, pitch, channel, seed);
 				tileW = buf.width;
 				tileH = buf.height;
 				tileCanvas.width = tileW;
@@ -1370,7 +1406,7 @@
 				tileCtx.putImageData(imgData, 0, 0);
 			}
 
-			drawStimulus(opticalSm.offsetX, opticalSm.offsetY);
+			drawStimulus(drawOffsetX ?? opticalSm.offsetX, drawOffsetY ?? opticalSm.offsetY);
 			updateCapabilityBadges();
 		}
 
@@ -1673,7 +1709,7 @@
 				rejected: { ...opticalSm.rejected },
 				stats,
 				measuredHz,
-				captureMode,
+				captureMode: effectiveCaptureMode,
 				clockSynced,
 				clockCoarsened,
 				crossOriginIsolated: isCrossOriginIsolated,
@@ -1685,9 +1721,34 @@
 			};
 		}
 
-		function updateModalOpticalUI(diagMessage?: string) {
+		function setDiagBanner(message?: string, kind: 'warn' | 'ok' = 'warn') {
+			diagBannerKind = kind;
+			if (!optDiagBanner) return;
+			if (message) {
+				optDiagBanner.textContent = message;
+				optDiagBanner.classList.remove('hidden', 'opt-banner-warn', 'opt-banner-ok');
+				optDiagBanner.classList.add(kind === 'ok' ? 'opt-banner-ok' : 'opt-banner-warn');
+			} else {
+				optDiagBanner.classList.add('hidden');
+				optDiagBanner.textContent = '';
+			}
+		}
+
+		function syncSegGroupActive(attr: string, value: string) {
+			if (!optModal) return;
+			const buttons = optModal.querySelectorAll<HTMLButtonElement>(`.opt-seg-btn[${attr}]`);
+			buttons.forEach((b) => {
+				const isMatch = b.getAttribute(attr) === value;
+				b.classList.toggle('active', isMatch);
+				b.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+			});
+		}
+
+		function updateModalOpticalUI(diagMessage?: string, diagKind?: 'warn' | 'ok') {
 			const s = opticalSm.state;
-			const active = isRunActiveState(s);
+			const runActive = isRunActiveState(s);
+			const active = runActive || isProbing;
+			const busy = active || pendingLockAttempt;
 			optModal?.classList.toggle('is-measuring', active);
 
 			if (optStatePill) {
@@ -1702,34 +1763,39 @@
 					COMPLETE: 'COMPLETE',
 					ABORTED: 'ABORTED',
 				};
-				optStatePill.textContent = labels[s];
-				optStatePill.dataset.state = s;
+				if (isProbing) {
+					optStatePill.textContent = 'PROBING';
+					optStatePill.dataset.state = 'CALIBRATING';
+				} else {
+					optStatePill.textContent = labels[s];
+					optStatePill.dataset.state = s;
+				}
 			}
 
-			if (optDiagBanner) {
-				if (diagMessage) {
-					optDiagBanner.textContent = diagMessage;
-					optDiagBanner.classList.remove('hidden');
-				} else if (s === 'DIAGNOSTIC_PAUSE' || s === 'ABORTED' || s === 'PARTIAL') {
-					optDiagBanner.textContent = opticalSm.lastMessage;
-					optDiagBanner.classList.remove('hidden');
-				} else {
-					optDiagBanner.classList.add('hidden');
-					optDiagBanner.textContent = '';
-				}
+			if (diagMessage) {
+				setDiagBanner(diagMessage, diagKind ?? 'warn');
+			} else if (isProbing) {
+				setDiagBanner();
+			} else if (s === 'DIAGNOSTIC_PAUSE' || s === 'ABORTED' || s === 'PARTIAL') {
+				setDiagBanner(opticalSm.lastMessage, 'warn');
+			} else if (diagBannerKind !== 'ok' || !optDiagBanner?.textContent) {
+				setDiagBanner();
 			}
 
 			// Disable pre-flight controls while active to keep stimulus immutable
 			optModal?.querySelectorAll<HTMLButtonElement>('.opt-seg-btn').forEach((btn) => {
-				btn.disabled = active;
+				btn.disabled = busy;
 			});
-			if (optRunLabelInput) optRunLabelInput.disabled = active;
+			if (optRunLabelInput) optRunLabelInput.disabled = busy;
 
 			if (optArmBtn) {
 				if (!hasPointerLock) {
 					optArmBtn.disabled = true;
 					optArmBtn.textContent = 'Pointer Lock Req';
-				} else if (pendingLockAttempt || active) {
+				} else if (isProbing) {
+					optArmBtn.disabled = true;
+					optArmBtn.textContent = 'Probing (Esc stops)';
+				} else if (pendingLockAttempt || runActive) {
 					optArmBtn.disabled = true;
 					optArmBtn.textContent = s === 'ARM_DELAY' ? 'Settling...' : 'Running (Esc aborts)';
 				} else if (s === 'COMPLETE' || s === 'PARTIAL' || s === 'ABORTED' || s === 'DIAGNOSTIC_PAUSE') {
@@ -1740,30 +1806,43 @@
 					optArmBtn.textContent = 'Arm & Start';
 				}
 			}
+			if (optProbeBtn) {
+				optProbeBtn.disabled = !hasPointerLock || busy;
+				optProbeBtn.textContent = isProbing ? `Probing ${probeIndex + 1}/${OPTICAL_PROBE_CANDIDATES.length}` : 'Auto-Find';
+			}
 
-			const liveSamples = active ? opticalSm.samples : (currentOpticalRun?.samples ?? opticalSm.samples);
+			const liveSamples = runActive ? opticalSm.samples : (currentOpticalRun?.samples ?? opticalSm.samples);
 			const stats = computeOpticalStats(liveSamples);
-			const rejected = active ? opticalSm.rejected : (currentOpticalRun?.rejected ?? opticalSm.rejected);
+			const rejected = runActive ? opticalSm.rejected : (currentOpticalRun?.rejected ?? opticalSm.rejected);
 			const targetTrials = opticalSm.targetTrials;
-			const pct = targetTrials > 0 ? Math.min(100, (liveSamples.length / targetTrials) * 100) : 0;
+			const pct = isProbing
+				? ((probeIndex + 1) / OPTICAL_PROBE_CANDIDATES.length) * 100
+				: (targetTrials > 0 ? Math.min(100, (liveSamples.length / targetTrials) * 100) : 0);
 
 			if (optProgressFill) optProgressFill.style.width = `${pct.toFixed(1)}%`;
 			if (optProgressLabel) {
-				if (s === 'ARM_DELAY') {
+				if (isProbing) {
+					optProgressLabel.textContent = `Auto-Find ${probeIndex + 1} / ${OPTICAL_PROBE_CANDIDATES.length}`;
+				} else if (s === 'ARM_DELAY') {
 					optProgressLabel.textContent = `Starting in ${(opticalSm.armRemainingMs / 1000).toFixed(1)} s · ${liveSamples.length} / ${targetTrials}`;
 				} else if (s === 'CALIBRATING') {
 					optProgressLabel.textContent = `Calibrating sensor · 0 / ${targetTrials}`;
 				} else {
-					optProgressLabel.textContent = `${s === 'COMPLETE' ? 'Done' : (active ? 'Active' : 'Ready')} · ${liveSamples.length} / ${targetTrials} trials`;
+					optProgressLabel.textContent = `${s === 'COMPLETE' ? 'Done' : (runActive ? 'Active' : 'Ready')} · ${liveSamples.length} / ${targetTrials} trials`;
 				}
 			}
 			if (optLiveMsg) {
-				optLiveMsg.textContent = opticalSm.lastMessage || 'Hold flat on target box above';
+				if (isProbing) {
+					const cand = OPTICAL_PROBE_CANDIDATES[probeIndex];
+					optLiveMsg.textContent = cand ? `Testing ${cand.label}...` : 'Probing...';
+				} else {
+					optLiveMsg.textContent = opticalSm.lastMessage || 'Hold flat on target box above';
+				}
 			}
 
 			const showBase = Boolean(
 				baselineOpticalRun &&
-				(active || !currentOpticalRun || currentOpticalRun.id !== baselineOpticalRun.id)
+				(runActive || !currentOpticalRun || currentOpticalRun.id !== baselineOpticalRun.id)
 			);
 			const delta = stats && showBase && baselineOpticalRun
 				? computeDeltaMs(stats, baselineOpticalRun.stats)
@@ -1792,7 +1871,7 @@
 			}
 			applyDeltaBadge(optModalDelta, delta);
 
-			const canPin = !active && Boolean(currentOpticalRun?.stats);
+			const canPin = !busy && Boolean(currentOpticalRun?.stats);
 			if (optPinBtn) {
 				optPinBtn.disabled = !canPin;
 				optPinBtn.textContent = baselineOpticalRun ? 'Update Run A' : 'Pin as Run A';
@@ -1848,13 +1927,44 @@
 			}
 		}
 
+		function detachRawFallbackListener() {
+			if (!rawFallbackListenerAttached) return;
+			rawFallbackListenerAttached = false;
+			document.removeEventListener('pointermove', onRawFallbackProbe as EventListener);
+		}
+
+		function onRawFallbackProbe(evt: Event) {
+			if (rawEventsWithDelta > 0 || effectiveCaptureMode !== 'raw') {
+				detachRawFallbackListener();
+				return;
+			}
+			if (!isProbing && !isRunActiveState(opticalSm.state)) return;
+			const pe = evt as PointerEvent;
+			if (pe.pointerType === 'touch' || pe.pointerType === 'pen') return;
+			const dx = Number.isFinite(pe.movementX) ? pe.movementX : 0;
+			const dy = Number.isFinite(pe.movementY) ? pe.movementY : 0;
+			if (dx === 0 && dy === 0) return;
+
+			// Wait for 2 non-zero pointermove deltas with 0 pointerrawupdate deltas before switching
+			fallbackMoveCount++;
+			if (fallbackMoveCount < 2) return;
+
+			detachRunListeners();
+			effectiveCaptureMode = 'coalesced';
+			rawSilentFallbackUsed = true;
+			attachRunListeners();
+			updateCapabilityBadges();
+			onRawPointerEvent(evt);
+		}
+
 		function onRawPointerEvent(evt: Event) {
-			if (!isRunActiveState(opticalSm.state)) return;
+			const activeSm = isProbing ? probeSm : opticalSm;
+			if (!activeSm || !isRunActiveState(activeSm.state)) return;
 			const pe = evt as PointerEvent;
 			if (pe.pointerType === 'touch' || pe.pointerType === 'pen') return;
 
 			const events: PointerEvent[] =
-				captureMode === 'coalesced' && typeof (pe as unknown as { getCoalescedEvents?: () => PointerEvent[] }).getCoalescedEvents === 'function'
+				effectiveCaptureMode === 'coalesced' && typeof (pe as unknown as { getCoalescedEvents?: () => PointerEvent[] }).getCoalescedEvents === 'function'
 					? (pe as unknown as { getCoalescedEvents: () => PointerEvent[] }).getCoalescedEvents()
 					: [pe];
 			const list = events.length > 0 ? events : [pe];
@@ -1864,6 +1974,11 @@
 				const dx = Number.isFinite(sub.movementX) ? sub.movementX : 0;
 				const dy = Number.isFinite(sub.movementY) ? sub.movementY : 0;
 				if (dx === 0 && dy === 0) continue;
+
+				if (effectiveCaptureMode === 'raw') {
+					rawEventsWithDelta++;
+					if (rawFallbackListenerAttached) detachRawFallbackListener();
+				}
 
 				const rawTs = typeof sub.timeStamp === 'number' ? sub.timeStamp : 0;
 				const resolved = resolveEventTimestamp(rawTs, perfNow);
@@ -1880,7 +1995,8 @@
 					}
 				}
 
-				const outcome = opticalSm.onPointerDelta(dx, dy, resolved.timestamp, perfNow);
+				const outcome = activeSm.onPointerDelta(dx, dy, resolved.timestamp, perfNow);
+				if (isProbing) continue;
 				if (outcome.type === 'trial_accepted' || outcome.type === 'trial_rejected') {
 					updateModalOpticalUI();
 					break;
@@ -1897,15 +2013,21 @@
 		function attachRunListeners() {
 			if (runListenersAttached) return;
 			runListenersAttached = true;
-			const eventName = captureMode === 'raw' ? 'pointerrawupdate' : 'pointermove';
+			const eventName = effectiveCaptureMode === 'raw' ? 'pointerrawupdate' : 'pointermove';
 			document.addEventListener(eventName, onRawPointerEvent as EventListener);
+			if (effectiveCaptureMode === 'raw' && rawEventsWithDelta === 0) {
+				fallbackMoveCount = 0;
+				rawFallbackListenerAttached = true;
+				document.addEventListener('pointermove', onRawFallbackProbe as EventListener);
+			}
 		}
 
 		function detachRunListeners() {
+			detachRawFallbackListener();
 			if (!runListenersAttached) return;
 			runListenersAttached = false;
-			const eventName = captureMode === 'raw' ? 'pointerrawupdate' : 'pointermove';
-			document.removeEventListener(eventName, onRawPointerEvent as EventListener);
+			document.removeEventListener('pointerrawupdate', onRawPointerEvent as EventListener);
+			document.removeEventListener('pointermove', onRawPointerEvent as EventListener);
 		}
 
 		function stopLoopRaf() {
@@ -1917,6 +2039,8 @@
 
 		function cleanupActiveRun(unlockCursor = true) {
 			pendingLockAttempt = false;
+			isProbing = false;
+			probeSm = null;
 			resolveLockWaiter(false);
 			stopLoopRaf();
 			detachRunListeners();
@@ -1933,7 +2057,82 @@
 				currentOpticalRun = snap;
 			}
 			updateCapabilityBadges();
-			updateModalOpticalUI(diagMessage);
+			updateModalOpticalUI(diagMessage, 'warn');
+		}
+
+		function finishProbe(message: string, kind: 'warn' | 'ok') {
+			cleanupActiveRun(true);
+			rebuildStimulusAperture(true);
+			updateCapabilityBadges();
+			updateModalOpticalUI(message, kind);
+		}
+
+		function runProbeFrameLoop(rafTimestamp: number) {
+			if (!isModalOpen || !isProbing || !probeSm) {
+				loopRafId = null;
+				return;
+			}
+
+			const now = performance.now();
+			const evt = probeSm.onFrame(rafTimestamp, now);
+
+			if (probeSm.shouldDrawStimulus) {
+				const d0 = performance.now();
+				drawStimulus(probeSm.offsetX, probeSm.offsetY);
+				lastDrawCostMs = performance.now() - d0;
+			}
+
+			if (evt.type === 'calibration_ok' || evt.type === 'calibration_failed') {
+				const cand = OPTICAL_PROBE_CANDIDATES[probeIndex];
+				const diag = probeSm.calibrationDiag;
+				if (diag) {
+					if (diag.posMag > probeMaxPos) probeMaxPos = diag.posMag;
+					if (diag.negMag > probeMaxNeg) probeMaxNeg = diag.negMag;
+					if (diag.passed && (!probeBest || diag.score > probeBest.diag.score)) {
+						probeBest = { candidate: cand, diag };
+					}
+				}
+
+				if (isStrongCalibration(diag) || probeIndex + 1 >= OPTICAL_PROBE_CANDIDATES.length) {
+					if (probeBest) {
+						const win = probeBest.candidate;
+						opticalConfig.pattern = win.pattern;
+						opticalConfig.pitch = win.pitch;
+						opticalConfig.stepSpeed = win.stepSpeed;
+						opticalConfig.channel = win.channel;
+						syncSegGroupActive('data-opt-pattern', win.pattern);
+						syncSegGroupActive('data-opt-pitch', String(win.pitch));
+						syncSegGroupActive('data-opt-speed', String(win.stepSpeed));
+						syncSegGroupActive('data-opt-channel', win.channel);
+						const cosTxt = probeBest.diag.cosSim !== null ? probeBest.diag.cosSim.toFixed(2) : '--';
+						finishProbe(
+							`Auto-Find selected ${win.label} (+X: ${Math.round(probeBest.diag.posMag)} ct, -X: ${Math.round(probeBest.diag.negMag)} ct, cos ${cosTxt}). Press Space or Arm & Start.`,
+							'ok'
+						);
+						return;
+					}
+					finishProbe(
+						`Auto-Find checked ${OPTICAL_PROBE_CANDIDATES.length} patterns — no antiparallel lock (peak +X: ${Math.round(probeMaxPos)} ct, -X: ${Math.round(probeMaxNeg)} ct). Press skates flat, tape over the mouse IR LED hole on glossy/OLED panels, or verify pointer lock.`,
+						'warn'
+					);
+					return;
+				}
+
+				probeIndex++;
+				const nextCand = OPTICAL_PROBE_CANDIDATES[probeIndex];
+				probeSm = createOpticalStateMachine({
+					...opticalConfig,
+					pattern: nextCand.pattern,
+					pitch: nextCand.pitch,
+					stepSpeed: nextCand.stepSpeed,
+					channel: nextCand.channel,
+				});
+				rebuildStimulusAperture(true, nextCand, 0, 0);
+				probeSm.arm(now, 120);
+				updateModalOpticalUI();
+			}
+
+			loopRafId = requestAnimationFrame(runProbeFrameLoop);
 		}
 
 		function runFrameLoop(rafTimestamp: number) {
@@ -1997,18 +2196,10 @@
 			});
 		}
 
-		async function startOpticalSession() {
-			if (!isModalOpen || !optModal || !hasPointerLock) return;
-			if (pendingLockAttempt || isRunActiveState(opticalSm.state)) return;
-
-			pendingLockAttempt = true;
+		async function acquirePointerLock(): Promise<boolean> {
+			if (!optModal) return false;
 			lastUnadjustedUsed = true;
-			recentEventTimestamps = [];
-			clockCoarsened = false;
-			opticalConfig.label = (optRunLabelInput?.value || '').trim().slice(0, 28);
-			opticalSm = createOpticalStateMachine(opticalConfig);
-			rebuildStimulusAperture(false);
-			updateModalOpticalUI();
+			lockErrorFired = false;
 
 			let locked = false;
 			let unadjustedAttempted = true;
@@ -2017,24 +2208,51 @@
 				if (maybePromise && typeof maybePromise.then === 'function') {
 					await maybePromise;
 				}
-				locked = await waitForPointerLock(1500);
+				if (document.pointerLockElement === optModal) {
+					locked = true;
+				} else if (!lockErrorFired) {
+					locked = await waitForPointerLock(1500);
+				}
 			} catch {
 				unadjustedAttempted = false;
 			}
 
-			// Fallback to standard requestPointerLock() if browser rejects unadjustedMovement (older Linux/Firefox)
-			if (!locked && !unadjustedAttempted && isModalOpen && pendingLockAttempt) {
+			// Fallback to standard requestPointerLock() if browser rejects or emits pointerlockerror for unadjustedMovement
+			if (!locked && isModalOpen && pendingLockAttempt && (!unadjustedAttempted || lockErrorFired)) {
 				lastUnadjustedUsed = false;
+				lockErrorFired = false;
 				try {
 					const fallbackPromise = (optModal as unknown as { requestPointerLock: () => Promise<void> | undefined }).requestPointerLock();
 					if (fallbackPromise && typeof fallbackPromise.then === 'function') {
 						await fallbackPromise;
 					}
-					locked = await waitForPointerLock(1500);
+					if (document.pointerLockElement === optModal) {
+						locked = true;
+					} else if (!lockErrorFired) {
+						locked = await waitForPointerLock(1500);
+					}
 				} catch {
 					locked = false;
 				}
 			}
+
+			return locked || document.pointerLockElement === optModal;
+		}
+
+		async function startOpticalSession() {
+			if (!isModalOpen || !optModal || !hasPointerLock) return;
+			if (isBusy()) return;
+
+			pendingLockAttempt = true;
+			recentEventTimestamps = [];
+			clockCoarsened = false;
+			setDiagBanner();
+			opticalConfig.label = (optRunLabelInput?.value || '').trim().slice(0, 28);
+			opticalSm = createOpticalStateMachine(opticalConfig);
+			rebuildStimulusAperture(false);
+			updateModalOpticalUI();
+
+			const locked = await acquirePointerLock();
 
 			if (!isModalOpen || !pendingLockAttempt) {
 				releasePointerLockSafely();
@@ -2042,9 +2260,9 @@
 			}
 
 			pendingLockAttempt = false;
-			if (!locked && document.pointerLockElement !== optModal) {
+			if (!locked) {
 				cleanupActiveRun(false);
-				updateModalOpticalUI('Pointer Lock was denied or unavailable. Click Arm & Start directly to retry.');
+				updateModalOpticalUI('Pointer Lock was denied or unavailable. Click Arm & Start directly to retry.', 'warn');
 				return;
 			}
 
@@ -2057,6 +2275,52 @@
 			updateCapabilityBadges();
 			updateModalOpticalUI();
 			loopRafId = requestAnimationFrame(runFrameLoop);
+		}
+
+		async function startOpticalProbe() {
+			if (!isModalOpen || !optModal || !hasPointerLock) return;
+			if (isBusy()) return;
+
+			pendingLockAttempt = true;
+			recentEventTimestamps = [];
+			clockCoarsened = false;
+			setDiagBanner();
+			updateModalOpticalUI();
+
+			const locked = await acquirePointerLock();
+
+			if (!isModalOpen || !pendingLockAttempt) {
+				releasePointerLockSafely();
+				return;
+			}
+
+			pendingLockAttempt = false;
+			if (!locked) {
+				cleanupActiveRun(false);
+				updateModalOpticalUI('Pointer Lock was denied or unavailable. Click Auto-Find directly to retry.', 'warn');
+				return;
+			}
+
+			stopRefreshProbe();
+			isProbing = true;
+			probeIndex = 0;
+			probeBest = null;
+			probeMaxPos = 0;
+			probeMaxNeg = 0;
+			const first = OPTICAL_PROBE_CANDIDATES[0];
+			probeSm = createOpticalStateMachine({
+				...opticalConfig,
+				pattern: first.pattern,
+				pitch: first.pitch,
+				stepSpeed: first.stepSpeed,
+				channel: first.channel,
+			});
+			rebuildStimulusAperture(true, first, 0, 0);
+			probeSm.arm(performance.now(), 600);
+			attachRunListeners();
+			updateCapabilityBadges();
+			updateModalOpticalUI();
+			loopRafId = requestAnimationFrame(runProbeFrameLoop);
 		}
 
 		function pinCurrentAsBaseline() {
@@ -2077,6 +2341,10 @@
 		}
 
 		function onOpticalEscape(): boolean {
+			if (isProbing) {
+				finishProbe('Auto-Find stopped (Esc pressed).', 'warn');
+				return true;
+			}
 			if (pendingLockAttempt || isRunActiveState(opticalSm.state)) {
 				opticalSm.abort('Run aborted (Esc pressed). Press Arm & Start to run again or Esc to exit.');
 				finalizeRun(true, opticalSm.lastMessage);
@@ -2145,20 +2413,21 @@
 			const buttons = optModal.querySelectorAll<HTMLButtonElement>(`.opt-seg-btn[${attr}]`);
 			buttons.forEach((btn) => {
 				btn.addEventListener('click', () => {
-					if (isRunActiveState(opticalSm.state)) return;
+					if (isBusy()) return;
 					buttons.forEach((b) => {
 						b.classList.remove('active');
 						b.setAttribute('aria-pressed', 'false');
 					});
 					btn.classList.add('active');
 					btn.setAttribute('aria-pressed', 'true');
+					if (diagBannerKind === 'ok') setDiagBanner();
 					onSelect(btn.getAttribute(attr) || '');
 				});
 			});
 		}
 
 		bindSegGroup('data-opt-pattern', (raw) => {
-			opticalConfig.pattern = (raw === 'speckle' || raw === 'noise' ? raw : 'grating') as OpticalPattern;
+			opticalConfig.pattern = (raw === 'speckle' || raw === 'noise' || raw === 'grating' ? raw : 'blocks') as OpticalPattern;
 			rebuildStimulusAperture(true);
 		});
 		bindSegGroup('data-opt-trials', (raw) => {
@@ -2191,6 +2460,7 @@
 		openOpticalBtn?.addEventListener('click', openOpticalModal);
 		optCloseBtn?.addEventListener('click', closeOpticalModal);
 		optArmBtn?.addEventListener('click', startOpticalSession);
+		optProbeBtn?.addEventListener('click', startOpticalProbe);
 		optPinBtn?.addEventListener('click', pinCurrentAsBaseline);
 		optClearBaseBtn?.addEventListener('click', clearBaseline);
 
@@ -2207,15 +2477,20 @@
 				resolveLockWaiter(true);
 				return;
 			}
-			if (!lockedEl && isRunActiveState(opticalSm.state)) {
+			if (!lockedEl && isProbing) {
+				finishProbe('Pointer Lock released (Esc) — Auto-Find stopped.', 'warn');
+			} else if (!lockedEl && isRunActiveState(opticalSm.state)) {
 				opticalSm.abort('Pointer Lock released (Esc) — run stopped.');
 				finalizeRun(true, opticalSm.lastMessage);
 			}
 		});
 
 		document.addEventListener('pointerlockerror', () => {
+			lockErrorFired = true;
 			if (pendingLockAttempt) {
 				resolveLockWaiter(false);
+			} else if (isProbing) {
+				finishProbe('Pointer Lock interrupted during Auto-Find.', 'warn');
 			} else if (isRunActiveState(opticalSm.state)) {
 				opticalSm.abort('Pointer Lock interrupted by browser.');
 				finalizeRun(true, opticalSm.lastMessage);
@@ -2239,9 +2514,13 @@
 		document.addEventListener('MSFullscreenChange', onOpticalFsChange);
 
 		document.addEventListener('visibilitychange', () => {
-			if (document.hidden && (pendingLockAttempt || isRunActiveState(opticalSm.state))) {
-				opticalSm.abort('Tab hidden — run aborted to keep timing clean.');
-				finalizeRun(true, opticalSm.lastMessage);
+			if (document.hidden && isBusy()) {
+				if (isProbing) {
+					finishProbe('Tab hidden — Auto-Find stopped.', 'warn');
+				} else {
+					opticalSm.abort('Tab hidden — run aborted to keep timing clean.');
+					finalizeRun(true, opticalSm.lastMessage);
+				}
 			}
 		});
 
@@ -2260,7 +2539,7 @@
 			if (e.key === ' ') {
 				if (target && target !== optArmBtn && target.closest('button, a')) return;
 				e.preventDefault();
-				if (hasPointerLock && !pendingLockAttempt && !isRunActiveState(opticalSm.state)) {
+				if (hasPointerLock && !isBusy()) {
 					startOpticalSession();
 				}
 			}
@@ -2269,11 +2548,11 @@
 		// Resize / DPR change keeps aperture 1:1 physical pixels while idle
 		let optResizeRaf = 0;
 		window.addEventListener('resize', () => {
-			if (!isModalOpen || isRunActiveState(opticalSm.state)) return;
+			if (!isModalOpen || isBusy()) return;
 			if (optResizeRaf) return;
 			optResizeRaf = requestAnimationFrame(() => {
 				optResizeRaf = 0;
-				if (isModalOpen && !isRunActiveState(opticalSm.state)) {
+				if (isModalOpen && !isBusy()) {
 					rebuildStimulusAperture(false);
 					updateModalOpticalUI();
 				}
@@ -3043,6 +3322,11 @@
 		background: rgba(245, 158, 11, 0.12);
 		border: 1px solid rgba(245, 158, 11, 0.42);
 	}
+	.opt-banner-ok {
+		color: #86efac;
+		background: rgba(34, 197, 94, 0.12);
+		border: 1px solid rgba(34, 197, 94, 0.42);
+	}
 	.opt-preflight-panel {
 		display: flex;
 		flex-direction: column;
@@ -3126,13 +3410,13 @@
 		flex: 1 1 auto;
 		min-width: 0;
 		height: 26px;
-		padding: 0 6px;
+		padding: 0 5px;
 		border: none;
 		border-radius: 5px;
 		background: transparent;
 		color: rgba(226, 232, 240, 0.85);
 		font-family: inherit;
-		font-size: 0.72em;
+		font-size: 0.7em;
 		font-weight: 700;
 		cursor: pointer;
 		white-space: nowrap;
@@ -3190,6 +3474,7 @@
 	.opt-action-btns {
 		display: inline-flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 0.5em;
 		flex-shrink: 0;
 	}

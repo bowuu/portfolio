@@ -16,6 +16,11 @@ describe('visitorHash', () => {
 		// RFC 4291: '::' must compress at least one 16-bit group
 		expect(normalizeIpForHash('1:2:3:4::5:6:7:8')).toBe('1:2:3:4::5:6:7:8');
 		expect(normalizeIpForHash('2001:db8::999.0.0.1')).toBe('2001:db8::999.0.0.1');
+		// Strict dotted-quad IPv4-in-IPv6 octet syntax (reject empty, leading zeros, scientific notation, whitespace)
+		expect(normalizeIpForHash('::ffff:1.2.3.')).toBe('::ffff:1.2.3.');
+		expect(normalizeIpForHash('::ffff:01.2.3.4')).toBe('::ffff:01.2.3.4');
+		expect(normalizeIpForHash('::ffff:1e2.0.0.1')).toBe('::ffff:1e2.0.0.1');
+		expect(normalizeIpForHash('::ffff:1.2. 3.4')).toBe('::ffff:1.2. 3.4');
 	});
 
 	it('produces deterministic 64-char SHA-256 epoch hashes sensitive to epoch & salt', async () => {

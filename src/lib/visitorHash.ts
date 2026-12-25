@@ -38,13 +38,11 @@ export function normalizeIpForHash(rawIp: string): string {
 	let working = ip;
 	const lastColon = working.lastIndexOf(':');
 	if (lastColon !== -1 && working.slice(lastColon + 1).includes('.')) {
-		const ipv4Parts = working
-			.slice(lastColon + 1)
-			.split('.')
-			.map((n) => Number(n));
-		if (ipv4Parts.length !== 4 || !ipv4Parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
+		const rawIpv4Parts = working.slice(lastColon + 1).split('.');
+		if (rawIpv4Parts.length !== 4 || !rawIpv4Parts.every((p) => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) <= 255)) {
 			return ip;
 		}
+		const ipv4Parts = rawIpv4Parts.map((p) => Number(p));
 		const hi = ((ipv4Parts[0] << 8) | ipv4Parts[1]).toString(16);
 		const lo = ((ipv4Parts[2] << 8) | ipv4Parts[3]).toString(16);
 		working = `${working.slice(0, lastColon)}:${hi}:${lo}`;

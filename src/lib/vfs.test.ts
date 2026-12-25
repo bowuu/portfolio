@@ -154,6 +154,9 @@ describe('vfs', () => {
 		const absMatches = autocompletePath('/etc/ho');
 		expect(absMatches).toContain('/etc/hostname');
 
+		expect(autocompletePath('~')).toEqual(['~/']);
+		expect(autocompletePath('~/sr')).toContain('~/src/');
+
 		expect(autocompletePath('nonexistent-prefix-xyz')).toEqual([]);
 	});
 });

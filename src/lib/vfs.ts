@@ -250,9 +250,10 @@ export function listDirectory(pathInput: string = '', flags: { all?: boolean; lo
 
 	if (node.type === 'file') {
 		if (flags.long) {
+			const perm = node.executable ? '-rwxr-xr-x' : '-rw-r--r--';
 			const sizeStr = formatBytes(node.size, !!flags.human);
 			const nameStr = node.executable ? `<span class="term-hl">${escapeHtml(node.name)}*</span>` : escapeHtml(node.name);
-			return { success: true, output: `-rw-r--r-- 1 guest brob ${sizeStr} ${node.mtime} ${nameStr}` };
+			return { success: true, output: `${perm} 1 guest brob ${sizeStr} ${node.mtime} ${nameStr}` };
 		}
 		return { success: true, output: node.executable ? `<span class="term-hl">${escapeHtml(node.name)}*</span>` : escapeHtml(node.name) };
 	}
@@ -476,6 +477,7 @@ export function tree(pathInput: string = '', maxDepth = 3, options: { dirsOnly?:
 }
 
 export function autocompletePath(partial: string, baseCwd: string = currentWorkingDir): string[] {
+	if (partial === '~') return ['~/'];
 	const lastSlash = partial.lastIndexOf('/');
 	let searchDirStr = '';
 	let prefix = partial;

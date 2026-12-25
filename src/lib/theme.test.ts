@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { applyTheme, escapeHtml } from './ui';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { applyTheme, closeModalFocus, escapeHtml, openModalFocus } from './ui';
 
 function collectSourceFiles(dir: string): string[] {
 	const files: string[] = [];
@@ -91,6 +91,73 @@ describe('theme & zero-storage invariants', () => {
 					/import\s*\{[^}]*\bescapeHtml\b[^}]*\}\s*from\s*['"][^'"]*\/ui['"]/
 				);
 			}
+		}
+	});
+
+	it('preserves modal opener when openModalFocus is called re-entrantly while focus is inside the modal', () => {
+		const origHtmlElement = (globalThis as any).HTMLElement;
+		const origRaf = (globalThis as any).requestAnimationFrame;
+		const origDoc = (globalThis as any).document;
+
+		class FakeHTMLElement {
+			isConnected = true;
+			attrs = new Map<string, string>();
+			classList = {
+				classes: new Set<string>(),
+				contains: (c: string) => this.classList.classes.has(c),
+				add: (c: string) => this.classList.classes.add(c),
+				remove: (c: string) => this.classList.classes.delete(c),
+			};
+			focus = vi.fn();
+			contains(el: unknown) {
+				return el === this || el === innerBtn;
+			}
+			hasAttribute(k: string) {
+				return this.attrs.has(k);
+			}
+			setAttribute(k: string, v: string) {
+				this.attrs.set(k, v);
+			}
+			removeAttribute(k: string) {
+				this.attrs.delete(k);
+			}
+			querySelectorAll() {
+				return [innerBtn];
+			}
+			getClientRects() {
+				return [{}];
+			}
+		}
+
+		const triggerBtn = new FakeHTMLElement();
+		const innerBtn = new FakeHTMLElement();
+		const modal = new FakeHTMLElement();
+		const mockDoc = {
+			activeElement: triggerBtn,
+			addEventListener: vi.fn(),
+		};
+
+		(globalThis as any).HTMLElement = FakeHTMLElement;
+		(globalThis as any).document = mockDoc;
+		(globalThis as any).requestAnimationFrame = (cb: () => void) => {
+			cb();
+			return 1;
+		};
+
+		try {
+			openModalFocus(modal as unknown as HTMLElement, innerBtn as unknown as HTMLElement);
+			// Simulate focus now living inside the modal during a re-entrant openModalFocus call
+			mockDoc.activeElement = innerBtn;
+			openModalFocus(modal as unknown as HTMLElement, innerBtn as unknown as HTMLElement);
+			closeModalFocus(modal as unknown as HTMLElement, true);
+			expect(triggerBtn.focus).toHaveBeenCalledTimes(1);
+		} finally {
+			if (origHtmlElement === undefined) delete (globalThis as any).HTMLElement;
+			else (globalThis as any).HTMLElement = origHtmlElement;
+			if (origRaf === undefined) delete (globalThis as any).requestAnimationFrame;
+			else (globalThis as any).requestAnimationFrame = origRaf;
+			if (origDoc === undefined) delete (globalThis as any).document;
+			else (globalThis as any).document = origDoc;
 		}
 	});
 });

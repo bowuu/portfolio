@@ -248,6 +248,22 @@ describe('modalHistory', () => {
 		expect((globalThis as any).window.history.scrollRestoration).toBe('auto');
 	});
 
+	it('drains orphaned pushed entries during replaceForNavigation without racing go(-1)', async () => {
+		pushModalHistory('modal-a', vi.fn());
+		pushModalHistory('mobile-menu', vi.fn());
+
+		// Close modal-a underneath, leaving an orphaned entry in pushedEntries
+		popModalHistory('modal-a');
+		expect((globalThis as any).window.history.scrollRestoration).toBe('manual');
+
+		popModalHistory('mobile-menu', { replaceForNavigation: true });
+		await Promise.resolve();
+		expect(goSpy).not.toHaveBeenCalled();
+		expect(replaceStateSpy).toHaveBeenCalledTimes(1);
+		vi.runAllTimers();
+		expect((globalThis as any).window.history.scrollRestoration).toBe('auto');
+	});
+
 	it('tolerates throwing history methods without leaving stuck scrollRestoration', async () => {
 		pushStateSpy.mockImplementationOnce(() => {
 			throw new Error('pushState blocked');

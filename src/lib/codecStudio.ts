@@ -376,6 +376,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 	const customFileInput = document.getElementById('codec-custom-file-input') as HTMLInputElement | null;
 	let customVideoUrl: string | null = null;
+	let customClipMetaAbort: AbortController | null = null;
 	let customFileName = '';
 
 	let frameQualityMetrics: FrameQuality[] = [];
@@ -1737,9 +1738,16 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		if (srcVideo) {
 			srcVideo.classList.remove('hidden');
 			setVideoDirectSrc(customVideoUrl);
+			customClipMetaAbort?.abort();
+			const abort = new AbortController();
+			customClipMetaAbort = abort;
+			const loadedClipUrl = customVideoUrl;
 			srcVideo.addEventListener('loadedmetadata', () => {
-				if (selectedScene === 'custom') void probeCodecCapabilities();
-			}, { once: true });
+				if (customClipMetaAbort === abort) customClipMetaAbort = null;
+				if (selectedScene === 'custom' && customVideoUrl === loadedClipUrl) {
+					void probeCodecCapabilities();
+				}
+			}, { once: true, signal: abort.signal });
 		}
 		srcCanvas?.classList.add('hidden');
 		if (decCanvas) {
@@ -1878,6 +1886,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 		if (customFileInput) customFileInput.value = '';
 		customClipScaleNote = '';
+		customClipMetaAbort?.abort();
+		customClipMetaAbort = null;
 		if (customVideoUrl) {
 			try { URL.revokeObjectURL(customVideoUrl); } catch {}
 			customVideoUrl = null;
@@ -3202,6 +3212,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		};
 		document.addEventListener('fullscreenchange', onCodecFullscreenChange);
 		document.addEventListener('webkitfullscreenchange', onCodecFullscreenChange);
+		document.addEventListener('mozfullscreenchange', onCodecFullscreenChange);
+		document.addEventListener('MSFullscreenChange', onCodecFullscreenChange);
 
 		window.addEventListener('keydown', (e) => {
 			const modal = document.getElementById('codec-applet-modal');

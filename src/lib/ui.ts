@@ -219,10 +219,13 @@ export function openModalFocus(modalEl: HTMLElement | null, initialFocus?: HTMLE
 	ensureFocusTrapListener();
 	const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 	const existingIdx = openerStack.findIndex((item) => item.modal === modalEl);
+	let prevOpener: HTMLElement | null = null;
 	if (existingIdx !== -1) {
+		prevOpener = openerStack[existingIdx].opener;
 		openerStack.splice(existingIdx, 1);
 	}
-	openerStack.push({ modal: modalEl, opener: active && !modalEl.contains(active) ? active : null });
+	const opener = active && !modalEl.contains(active) ? active : prevOpener;
+	openerStack.push({ modal: modalEl, opener });
 
 	if (modalEl.classList.contains('hidden')) {
 		hiddenClassModals.add(modalEl);
@@ -271,7 +274,7 @@ export function closeModalFocus(modalEl: HTMLElement | null, restoreFocus = true
 export function hasActiveModal(): boolean {
 	if (typeof document === 'undefined') return false;
 	if (document.querySelector('.terminal-modal.open')) return true;
-	const dialogs = document.querySelectorAll('[role="dialog"], #pixel-checker-modal, #display-fullscreen-modal');
+	const dialogs = document.querySelectorAll('[role="dialog"], #pixel-checker-modal');
 	for (const el of dialogs) {
 		if (!el.closest('.hidden, [inert], [aria-hidden="true"]')) {
 			return true;

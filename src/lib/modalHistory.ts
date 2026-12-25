@@ -175,6 +175,14 @@ export function popModalHistory(id: string, options?: PopModalHistoryOptions) {
 			try {
 				window.history.replaceState(stripModalState(), '');
 			} catch (_) {}
+			// Drop orphaned entries underneath without queueing history.go(-1),
+			// which would race/cancel the anchor navigation while avoiding stuck scrollRestoration.
+			while (
+				pushedEntries.length > 0 &&
+				!modalStack.some((m) => m.id === pushedEntries[pushedEntries.length - 1])
+			) {
+				pushedEntries.pop();
+			}
 			if (pushedEntries.length === 0 && pendingHistoryUnwind === 0 && ignoredPopEvents === 0) {
 				scheduleRestoreScrollRestoration(0);
 			}

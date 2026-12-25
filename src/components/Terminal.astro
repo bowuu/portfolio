@@ -147,6 +147,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 		const cadCount = modal.getAttribute('data-cad-count') || '0';
 		const focusTimers = new Set<number>();
 		const sudoTimers = new Set<number>();
+		let bringupRunId = 0;
 
 		function scheduleTrackedTimer(pool: Set<number>, fn: () => void, ms: number) {
 			const id = window.setTimeout(() => {
@@ -332,6 +333,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 
 		function closeTerminal() {
 			if (!modal?.classList.contains('open')) return;
+			bringupRunId++;
 			clearTimerPool(focusTimers);
 			clearTimerPool(sudoTimers);
 			modal.classList.remove('open');
@@ -496,6 +498,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 		}
 
 		function clearOutput() {
+			bringupRunId++;
 			clearTimerPool(sudoTimers);
 			if (historyEl) {
 				historyEl.innerHTML = '';
@@ -1619,10 +1622,12 @@ ${escapeHtml(cadList)}
 <span class="term-head">=== BRINGUP VERDICT: PASS [BIN 1 - ULTRA HIGH PERFORMANCE 4.80 GHz] ===</span>
 Silicon die validated and ready for bootloader handoff. Type <span class="term-hl">'uboot'</span> to initialize firmware.`
 					];
+					const runId = ++bringupRunId;
 					if (isFast) {
 						appendOutput('\n' + stages.join('\n\n'));
 					} else {
 						for (let i = 0; i < stages.length; i++) {
+							if (runId !== bringupRunId || !modal?.classList.contains('open')) break;
 							appendOutput(stages[i]);
 							if (i < stages.length - 1) {
 								await new Promise((r) => setTimeout(r, 90));
@@ -2008,10 +2013,48 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 				case 'dir': {
 					const vfs = await loadVfsOrReport();
 					if (!vfs) break;
-					const lsIsAll = args.some(a => a.startsWith('-') && a.includes('a'));
-					const lsIsLong = args.some(a => a.startsWith('-') && a.includes('l'));
-					const lsIsHuman = args.some(a => a.startsWith('-') && a.includes('h'));
-					const lsPath = args.find(a => !a.startsWith('-')) || '';
+					let lsIsAll = false;
+					let lsIsLong = false;
+					let lsIsHuman = false;
+					let lsPath = '';
+					let lsErr = '';
+					let afterDashDash = false;
+					for (const a of args) {
+						if (afterDashDash) {
+							if (!lsPath) lsPath = a;
+							continue;
+						}
+						if (a === '--') {
+							afterDashDash = true;
+							continue;
+						}
+						if (a === '--all') {
+							lsIsAll = true;
+						} else if (a === '--human-readable') {
+							lsIsHuman = true;
+						} else if (a.startsWith('--')) {
+							lsErr = `ls: unrecognized option '${a}'`;
+							break;
+						} else if (a.startsWith('-') && a.length > 1) {
+							for (let i = 1; i < a.length; i++) {
+								const ch = a[i];
+								if (ch === 'a') lsIsAll = true;
+								else if (ch === 'l') lsIsLong = true;
+								else if (ch === 'h') lsIsHuman = true;
+								else {
+									lsErr = `ls: invalid option -- '${ch}'`;
+									break;
+								}
+							}
+							if (lsErr) break;
+						} else if (!lsPath) {
+							lsPath = a;
+						}
+					}
+					if (lsErr) {
+						appendOutput(`<span class="term-err">${escapeHtml(lsErr)}</span>`);
+						break;
+					}
 					const lsRes = vfs.listDirectory(lsPath, { all: lsIsAll, long: lsIsLong, human: lsIsHuman });
 					appendOutput(lsRes.output);
 					break;

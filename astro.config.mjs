@@ -65,8 +65,8 @@ export default defineConfig({
     plugins: [occtBrowserNodeShims()],
     build: {
       cssMinify: "esbuild",
-      // Lazy-loaded Terminal VFS source bundle (~1.25 MB) loads only on VFS commands/tab completion; not in landing critical path
-      chunkSizeWarningLimit: 1350,
+      // Lazy-loaded Terminal VFS source bundle (~1.37 MB) loads only on VFS commands/tab completion; not in landing critical path
+      chunkSizeWarningLimit: 1500,
     },
     define: {
       "import.meta.env.PUBLIC_GIT_COMMIT_DATE": JSON.stringify(gitCommitDate),

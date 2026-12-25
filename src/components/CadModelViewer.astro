@@ -1098,17 +1098,29 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 				exportJsonBtn.addEventListener('click', () => {
 					const entry = uploadedPayloads[activeModelId];
 					if (!entry) return;
+					const rotateZUp = (arr: Float32Array): number[] => {
+						const out = new Array<number>(arr.length);
+						for (let i = 0; i < arr.length; i += 3) {
+							out[i] = arr[i];
+							out[i + 1] = arr[i + 2];
+							out[i + 2] = arr[i + 1] === 0 ? 0 : -arr[i + 1];
+						}
+						return out;
+					};
+					const bbox = entry.zUp
+						? { width: entry.data.bbox.width, height: entry.data.bbox.depth, depth: entry.data.bbox.height }
+						: entry.data.bbox;
 					const jsonPayload = {
 						id: entry.data.id,
 						name: entry.data.name,
 						file: entry.data.file,
 						category: entry.data.category,
 						desc: entry.data.desc,
-						bbox: entry.data.bbox,
+						bbox,
 						triangles: entry.data.triangles,
 						vertices: entry.data.vertices,
-						positions: Array.from(entry.data.positions),
-						normals: Array.from(entry.data.normals),
+						positions: entry.zUp ? rotateZUp(entry.data.positions) : Array.from(entry.data.positions),
+						normals: entry.zUp ? rotateZUp(entry.data.normals) : Array.from(entry.data.normals),
 						indices: Array.from(entry.data.indices),
 					};
 					const blob = new Blob([JSON.stringify(jsonPayload)], { type: 'application/json' });

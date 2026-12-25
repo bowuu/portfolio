@@ -1891,8 +1891,10 @@
 			if (e.persisted) {
 				isDocHidden = document.hidden;
 				isDarkTheme = document.documentElement.getAttribute('data-theme') === 'dark';
-				ro?.observe(viewportWrap);
-				if (pixelPlane) patternRo?.observe(pixelPlane);
+				if (ro) ro.observe(viewportWrap);
+				else window.addEventListener('resize', resizeCanvas, { passive: true });
+				if (patternRo && pixelPlane) patternRo.observe(pixelPlane);
+				else window.addEventListener('resize', onPatternResize, { passive: true });
 				observer.observe(viewportWrap);
 				themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 				watchDpr();

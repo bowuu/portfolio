@@ -1,7 +1,7 @@
 // src/lib/telemetry.ts
 // Real-time client-side hardware, display, media, GPU & Cloudflare edge telemetry inspector
 
-import { escapeHtml, isSectionOpen, openModalFocus, closeModalFocus, requestElementFullscreen, exitAnyFullscreen } from './ui';
+import { escapeHtml, isSectionOpen, openModalFocus, closeModalFocus, hasActiveModal, requestElementFullscreen, exitAnyFullscreen } from './ui';
 import { pushModalHistory, popModalHistory } from './modalHistory';
 import { COLO_NAMES, getVisitorInfoCached, haversineKm } from './colo';
 import { COLO_COORDS } from './coloCoords';
@@ -691,7 +691,9 @@ export function initTelemetry(): void {
 		updateMapMaximizeUi(false);
 		closeModalFocus(modal);
 		modal.classList.add('hidden');
-		document.documentElement.style.overflow = '';
+		if (!hasActiveModal()) {
+			document.documentElement.style.overflow = '';
+		}
 		popModalHistory('map-modal');
 	}
 
@@ -805,7 +807,9 @@ export function initTelemetry(): void {
 		if (!webgpuModal || webgpuModal.classList.contains('hidden')) return;
 		closeModalFocus(webgpuModal);
 		webgpuModal.classList.add('hidden');
-		document.documentElement.style.overflow = '';
+		if (!hasActiveModal()) {
+			document.documentElement.style.overflow = '';
+		}
 		popModalHistory('webgpu-modal');
 	}
 

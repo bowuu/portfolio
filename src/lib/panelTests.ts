@@ -487,7 +487,7 @@ export function drawClippingStepsPattern(
 	// Section headings
 	ctx.font = `700 ${headerFont}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
 	ctx.textBaseline = 'top';
-	ctx.fillStyle = '#6b7280';
+	ctx.fillStyle = '#787878';
 	ctx.fillText('BLACK LEVELS 0–20  ·  DISTINGUISH 1–4 FOR FULL RANGE  ·  *16 = LIMITED FLOOR', cw * 0.5, topHeadPad, cw - padX * 2);
 
 	ctx.fillStyle = '#6b7280';
@@ -519,7 +519,7 @@ export function drawClippingStepsPattern(
 
 			ctx.fillStyle = level === highlightLevel
 				? '#ea580c'
-				: (isWhiteSide ? '#6b7280' : '#737373');
+				: (isWhiteSide ? '#6b7280' : '#787878');
 			const tag = level === highlightLevel ? `${level}*` : String(level);
 			ctx.fillText(tag, x + cellW * 0.5, y + boxH + Math.round(4 * dpr), cellW);
 		});

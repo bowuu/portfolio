@@ -200,6 +200,51 @@ export function triggerHeavyTelemetryProbes(): Promise<void> {
 	return heavyProbesStarter ? heavyProbesStarter() : Promise.resolve();
 }
 
+export interface MediaEncodingProbeConfig {
+	type: 'webrtc' | 'record';
+	video: {
+		contentType: string;
+		width: number;
+		height: number;
+		bitrate: number;
+		framerate: number;
+	};
+}
+
+/**
+ * Probe MediaCapabilities.encodingInfo using WebRTC first (avoiding Chromium's
+ * MediaRecorder muxer check on type: 'record'), falling back to 'record' only
+ * if 'webrtc' throws or reports unsupported.
+ * Returns true for power-efficient HW, false for supported software fallback,
+ * and null when unsupported or power-efficiency cannot be determined.
+ */
+export async function probeMcEncoderPower(
+	mediaCapabilities: { encodingInfo?: (config: any) => Promise<any> } | undefined,
+	webrtcConfig: MediaEncodingProbeConfig & { type: 'webrtc' },
+	recordConfigs: Array<MediaEncodingProbeConfig & { type: 'record' }>
+): Promise<boolean | null> {
+	if (!mediaCapabilities?.encodingInfo) return null;
+
+	try {
+		const res = await mediaCapabilities.encodingInfo(webrtcConfig);
+		if (res?.supported) {
+			return res.powerEfficient === true ? true : res.powerEfficient === false ? false : null;
+		}
+	} catch {}
+
+	let sawSwOnly = false;
+	for (const cfg of recordConfigs) {
+		try {
+			const res = await mediaCapabilities.encodingInfo(cfg);
+			if (res?.supported) {
+				if (res.powerEfficient === true) return true;
+				if (res.powerEfficient === false) sawSwOnly = true;
+			}
+		} catch {}
+	}
+	return sawSwOnly ? false : null;
+}
+
 export function initTelemetry(): void {
 	const debugSection = document.getElementById('debug');
 	if (!debugSection || debugSection.dataset.bound === '1') return;
@@ -1548,10 +1593,16 @@ export function initTelemetry(): void {
 	// --- 11. Hardware Video Encoder ---
 	async function probeEncoder() {
 		if (!encoderEl) return;
-		const encCandidates = [
+		const encCandidates: Array<{
+			name: string;
+			codecs: string[];
+			webrtcContentType: string;
+			mcConfigs: Array<MediaEncodingProbeConfig & { type: 'record' }>;
+		}> = [
 			{
 				name: 'AV1',
 				codecs: ['av01.0.08M.08', 'av01.0.05M.08', 'av01.0.08M.10'],
+				webrtcContentType: 'video/AV1',
 				mcConfigs: [
 					{ type: 'record', video: { contentType: 'video/mp4; codecs="av01.0.08M.08"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
 					{ type: 'record', video: { contentType: 'video/webm; codecs="av01.0.08M.08"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
@@ -1560,6 +1611,7 @@ export function initTelemetry(): void {
 			{
 				name: 'HEVC',
 				codecs: ['hvc1.1.6.L93.B0', 'hev1.1.6.L93.B0', 'hvc1.1.6.L120.B0'],
+				webrtcContentType: 'video/H265',
 				mcConfigs: [
 					{ type: 'record', video: { contentType: 'video/mp4; codecs="hvc1.1.6.L93.B0"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
 					{ type: 'record', video: { contentType: 'video/mp4; codecs="hev1.1.6.L93.B0"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
@@ -1568,6 +1620,7 @@ export function initTelemetry(): void {
 			{
 				name: 'VP9',
 				codecs: ['vp09.00.40.08', 'vp09.00.10.08'],
+				webrtcContentType: 'video/VP9',
 				mcConfigs: [
 					{ type: 'record', video: { contentType: 'video/webm; codecs="vp09.00.40.08"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
 					{ type: 'record', video: { contentType: 'video/mp4; codecs="vp09.00.40.08"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
@@ -1576,6 +1629,7 @@ export function initTelemetry(): void {
 			{
 				name: 'H.264',
 				codecs: ['avc1.42001f', 'avc1.4d002a', 'avc1.64002a', 'avc1.640028'],
+				webrtcContentType: 'video/H264',
 				mcConfigs: [
 					{ type: 'record', video: { contentType: 'video/mp4; codecs="avc1.42001f"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
 					{ type: 'record', video: { contentType: 'video/mp4; codecs="avc1.640028"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
@@ -1585,25 +1639,17 @@ export function initTelemetry(): void {
 
 		const encResults = await Promise.all(
 			encCandidates.map(async (c) => {
-				let isHw = false;
+				const mcPower = await probeMcEncoderPower(
+					navigator.mediaCapabilities,
+					{
+						type: 'webrtc',
+						video: { contentType: c.webrtcContentType, width: 1920, height: 1080, bitrate: 5000000, framerate: 60 },
+					},
+					c.mcConfigs
+				);
+				const isHw = mcPower === true;
+				const hasMcSwOnly = mcPower === false;
 				let isUnconfirmed = false;
-				let hasMcSwOnly = false;
-				if (navigator.mediaCapabilities?.encodingInfo) {
-					for (const cfg of c.mcConfigs) {
-						try {
-							const res = await navigator.mediaCapabilities.encodingInfo(cfg as any);
-							if (res?.supported) {
-								if (res.powerEfficient) {
-									isHw = true;
-									hasMcSwOnly = false;
-									break;
-								} else {
-									hasMcSwOnly = true;
-								}
-							}
-						} catch {}
-					}
-				}
 
 				if (!isHw && !hasMcSwOnly && typeof VideoEncoder !== 'undefined' && typeof VideoEncoder.isConfigSupported === 'function') {
 					for (const codec of c.codecs) {

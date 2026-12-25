@@ -3,6 +3,7 @@
 
 import { escapeHtml, openModalFocus, closeModalFocus, requestElementFullscreen, exitAnyFullscreen } from './ui';
 import { pushModalHistory, popModalHistory } from './modalHistory';
+import { probeMcEncoderPower } from './telemetry';
 
 export interface CodecStudioOptions {
 	onBeforeOpen?: () => void;
@@ -13,15 +14,108 @@ interface FrameQuality {
 	ssim: number;
 }
 
-type HwProbeStatus = 'hw' | 'unk' | 'sw' | 'na';
+export type HwProbeStatus = 'hw' | 'unk' | 'sw' | 'na';
 
-interface CodecCap {
+export interface CodecCap {
 	encSupported: boolean;
 	encHw: HwProbeStatus;
 	encSw: boolean;
 	decSupported: boolean;
 	decHw: HwProbeStatus;
 	decSw: boolean;
+}
+
+export type CodecBadgeKind =
+	| 'hw'
+	| 'hw-dec'
+	| 'hw-dec-unk'
+	| 'hw-dec-na'
+	| 'hw-enc'
+	| 'hw-enc-unk'
+	| 'hw-enc-na'
+	| 'unk'
+	| 'sw'
+	| 'na';
+
+export interface CodecBadgeInfo {
+	kind: CodecBadgeKind;
+	description: string;
+	unsupported: boolean;
+}
+
+export function classifyCodecBadge(cap: CodecCap): CodecBadgeInfo {
+	if (cap.encHw === 'hw' && cap.decHw === 'hw') {
+		return {
+			kind: 'hw',
+			description: 'HW (req): MediaCapabilities reports power-efficient Encode + Decode (actual runtime engine undisclosed)',
+			unsupported: false,
+		};
+	}
+	if (cap.decHw === 'hw') {
+		if (cap.encHw === 'unk') {
+			return {
+				kind: 'hw-dec-unk',
+				description: 'Partial HW (Decode + Unconfirmed Encode): Power-efficient Decode confirmed; Encode accepted by WebCodecs prefer-hardware but power-efficiency is unconfirmed',
+				unsupported: false,
+			};
+		}
+		if (cap.encHw === 'na') {
+			return {
+				kind: 'hw-dec-na',
+				description: cap.encSw
+					? 'Partial HW (Decode only): Power-efficient Decode confirmed; HW-preferred Encode unsupported (software Encode available)'
+					: 'Partial HW (Decode only): Power-efficient Decode confirmed; Encode unsupported for this profile',
+				unsupported: false,
+			};
+		}
+		return {
+			kind: 'hw-dec',
+			description: 'Partial HW (Decode / SW Encode): Power-efficient Decode confirmed; Encode reports software fallback',
+			unsupported: false,
+		};
+	}
+	if (cap.encHw === 'hw') {
+		if (cap.decHw === 'unk') {
+			return {
+				kind: 'hw-enc-unk',
+				description: 'Partial HW (Encode + Unconfirmed Decode): Power-efficient Encode confirmed; Decode accepted by WebCodecs prefer-hardware but power-efficiency is unconfirmed',
+				unsupported: false,
+			};
+		}
+		if (cap.decHw === 'na') {
+			return {
+				kind: 'hw-enc-na',
+				description: cap.decSw
+					? 'Partial HW (Encode only): Power-efficient Encode confirmed; HW-preferred Decode unsupported (software Decode available)'
+					: 'Partial HW (Encode only): Power-efficient Encode confirmed; Decode unsupported for this profile',
+				unsupported: false,
+			};
+		}
+		return {
+			kind: 'hw-enc',
+			description: 'Partial HW (Encode / SW Decode): Power-efficient Encode confirmed; Decode reports software fallback',
+			unsupported: false,
+		};
+	}
+	if (cap.encHw === 'unk' || cap.decHw === 'unk') {
+		return {
+			kind: 'unk',
+			description: 'Unknown HW: WebCodecs accepts prefer-hardware; MediaCapabilities power-efficiency unknown',
+			unsupported: false,
+		};
+	}
+	if (cap.encSw || cap.decSw || cap.encHw === 'sw' || cap.decHw === 'sw') {
+		return {
+			kind: 'sw',
+			description: 'SW only: No power-efficient HW path reported; software fallback',
+			unsupported: false,
+		};
+	}
+	return {
+		kind: 'na',
+		description: 'Unsupported in this browser for the selected resolution/quality profile',
+		unsupported: true,
+	};
 }
 
 const TOTAL_CLIP_FRAMES = 60;
@@ -1158,24 +1252,28 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 		const myProbeId = ++activeProbeId;
 
-		const probeList: Record<string, { codecs: string[]; mime: string }> = {
+		const probeList: Record<string, { codecs: string[]; mime: string; webrtcMime: string }> = {
 			avc: {
 				codecs: isHighRes ? ['avc1.640033', 'avc1.4d0033', 'avc1.640034'] : ['avc1.640028', 'avc1.4d0028', 'avc1.420028'],
 				mime: 'video/mp4',
+				webrtcMime: 'video/H264',
 			},
 			vp9: {
 				codecs: isHighRes ? ['vp09.00.51.08', 'vp09.00.50.08'] : ['vp09.00.40.08', 'vp09.00.41.08'],
 				mime: 'video/webm',
+				webrtcMime: 'video/VP9',
 			},
 			hevc: {
 				codecs: isHighRes
 					? ['hvc1.1.6.L150.B0', 'hev1.1.6.L150.B0', 'hvc1.1.6.L153.B0', 'hev1.1.6.L153.B0']
 					: ['hvc1.1.6.L120.B0', 'hev1.1.6.L120.B0', 'hvc1.1.6.L93.B0', 'hev1.1.6.L93.B0'],
 				mime: 'video/mp4',
+				webrtcMime: 'video/H265',
 			},
 			av1: {
 				codecs: isHighRes ? ['av01.0.12M.08', 'av01.0.13M.08'] : ['av01.0.08M.08', 'av01.0.05M.08'],
 				mime: 'video/mp4',
+				webrtcMime: 'video/AV1',
 			},
 		};
 
@@ -1190,19 +1288,20 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 					decSw: false,
 				};
 
-				const probeMcEnc = async (codec: string): Promise<boolean | null> => {
-					if (!navigator.mediaCapabilities?.encodingInfo) return null;
-					try {
-						const mcEnc = await navigator.mediaCapabilities.encodingInfo({
-							type: 'record',
-							video: { contentType: `${entry.mime}; codecs="${codec}"`, width, height, bitrate, framerate: 24 },
-						} as any);
-						if (!mcEnc?.supported) return null;
-						return mcEnc.powerEfficient === true ? true : mcEnc.powerEfficient === false ? false : null;
-					} catch {
-						return null;
-					}
-				};
+				const probeMcEnc = (codec: string): Promise<boolean | null> =>
+					probeMcEncoderPower(
+						navigator.mediaCapabilities,
+						{
+							type: 'webrtc',
+							video: { contentType: entry.webrtcMime, width, height, bitrate, framerate: 24 },
+						},
+						[
+							{
+								type: 'record',
+								video: { contentType: `${entry.mime}; codecs="${codec}"`, width, height, bitrate, framerate: 24 },
+							},
+						]
+					);
 				const probeMcDec = async (codec: string): Promise<boolean | null> => {
 					if (!navigator.mediaCapabilities?.decodingInfo) return null;
 					try {
@@ -1332,31 +1431,12 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			}
 
 			btn.classList.remove('unsupported');
+			const badge = classifyCodecBadge(cap);
 			const dot = document.createElement('span');
-			dot.className = 'codec-badge-dot';
-			let statusDesc = '';
-			if (cap.encHw === 'hw' && cap.decHw === 'hw') {
-				dot.classList.add('hw');
-				statusDesc = 'HW (req): MediaCapabilities reports power-efficient Encode + Decode (actual runtime engine undisclosed)';
-			} else if (cap.decHw === 'hw') {
-				dot.classList.add('hw-dec');
-				statusDesc = 'Partial HW (Decode): Power-efficient Decode reported; Encode is non-HW or unknown';
-			} else if (cap.encHw === 'hw') {
-				dot.classList.add('hw-enc');
-				statusDesc = 'Partial HW (Encode): Power-efficient Encode reported; Decode is non-HW or unknown';
-			} else if (cap.encHw === 'unk' || cap.decHw === 'unk') {
-				dot.classList.add('unk');
-				statusDesc = 'Unknown HW: WebCodecs accepts prefer-hardware; MediaCapabilities power-efficiency unknown';
-			} else if (cap.encSw || cap.decSw || cap.encHw === 'sw' || cap.decHw === 'sw') {
-				dot.classList.add('sw');
-				statusDesc = 'SW only: No power-efficient HW path reported; software fallback';
-			} else {
-				dot.classList.add('na');
-				statusDesc = 'Unsupported in this browser for the selected resolution/quality profile';
-				btn.classList.add('unsupported');
-			}
-			dot.title = statusDesc;
-			btn.setAttribute('title', baseTitle ? `${baseTitle} — ${statusDesc}` : statusDesc);
+			dot.className = `codec-badge-dot ${badge.kind}`;
+			if (badge.unsupported) btn.classList.add('unsupported');
+			dot.title = badge.description;
+			btn.setAttribute('title', baseTitle ? `${baseTitle} — ${badge.description}` : badge.description);
 			btn.appendChild(dot);
 		});
 	}

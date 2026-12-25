@@ -160,9 +160,17 @@
 									<span class="codec-badge-dot hw" aria-hidden="true"></span>
 									<span>HW (req)</span>
 								</span>
-								<span class="codec-cap-legend-item" title="Power-efficient Decode or Encode only (left half = Decode HW, right half = Encode HW)">
+								<span class="codec-cap-legend-item" title="Power-efficient HW confirmed in one direction; other direction accepted by WebCodecs prefer-hardware but power-efficiency unconfirmed (left half = Decode, right half = Encode)">
+									<span class="codec-badge-dot hw-dec-unk" aria-hidden="true"></span>
+									<span>HW + Unk</span>
+								</span>
+								<span class="codec-cap-legend-item" title="Power-efficient HW confirmed in one direction; other direction reports software fallback (left half = Decode, right half = Encode)">
 									<span class="codec-badge-dot hw-dec" aria-hidden="true"></span>
-									<span>Partial HW</span>
+									<span>HW + SW</span>
+								</span>
+								<span class="codec-cap-legend-item" title="Power-efficient HW confirmed in one direction; HW-preferred path unsupported in the other (left half = Decode, right half = Encode)">
+									<span class="codec-badge-dot hw-dec-na" aria-hidden="true"></span>
+									<span>HW + N/A</span>
 								</span>
 								<span class="codec-cap-legend-item" title="Supported by WebCodecs; MediaCapabilities power-efficiency unknown">
 									<span class="codec-badge-dot unk" aria-hidden="true"></span>
@@ -1036,7 +1044,7 @@
 		flex-direction: column;
 		gap: 0.42em;
 		padding: 0.58em 0.72em;
-		min-width: 126px;
+		min-width: 138px;
 		background: var(--bg-card);
 		border: 1px solid var(--border-strong);
 		border-radius: 8px;
@@ -1064,8 +1072,8 @@
 	:global(.codec-badge-dot) {
 		display: inline-block;
 		box-sizing: border-box;
-		width: 8px;
-		height: 8px;
+		width: 9px;
+		height: 9px;
 		border-radius: 50%;
 		flex-shrink: 0;
 	}
@@ -1075,13 +1083,21 @@
 	}
 	:global(.codec-badge-dot.hw) { background: #16a34a; box-shadow: 0 0 0 1px rgba(22, 163, 74, 0.22); }
 	:global(.codec-badge-dot.hw-dec) { background: linear-gradient(90deg, #ca8a04 50%, transparent 50%); border: 1.5px solid #ca8a04; }
+	:global(.codec-badge-dot.hw-dec-unk) { background: linear-gradient(90deg, #ca8a04 50%, transparent 50%); background-clip: padding-box; border: 1.5px dashed #64748b; }
+	:global(.codec-badge-dot.hw-dec-na) { background: linear-gradient(90deg, #ca8a04 50%, #dc2626 50%); }
 	:global(.codec-badge-dot.hw-enc) { background: linear-gradient(270deg, #ca8a04 50%, transparent 50%); border: 1.5px solid #ca8a04; }
+	:global(.codec-badge-dot.hw-enc-unk) { background: linear-gradient(270deg, #ca8a04 50%, transparent 50%); background-clip: padding-box; border: 1.5px dashed #64748b; }
+	:global(.codec-badge-dot.hw-enc-na) { background: linear-gradient(270deg, #ca8a04 50%, #dc2626 50%); }
 	:global(.codec-badge-dot.unk) { background: transparent; border: 1.5px dashed #64748b; }
 	:global(.codec-badge-dot.sw) { background: transparent; border: 1.5px solid #0284c7; }
 	:global(.codec-badge-dot.na) { background: #dc2626; opacity: 0.85; }
 	:global(html[data-theme="dark"] .codec-badge-dot.hw) { background: #22c55e; box-shadow: 0 0 4px #22c55e; }
 	:global(html[data-theme="dark"] .codec-badge-dot.hw-dec) { background: linear-gradient(90deg, #facc15 50%, transparent 50%); border: 1.5px solid #facc15; }
+	:global(html[data-theme="dark"] .codec-badge-dot.hw-dec-unk) { background: linear-gradient(90deg, #facc15 50%, transparent 50%); background-clip: padding-box; border: 1.5px dashed #94a3b8; }
+	:global(html[data-theme="dark"] .codec-badge-dot.hw-dec-na) { background: linear-gradient(90deg, #facc15 50%, #ef4444 50%); }
 	:global(html[data-theme="dark"] .codec-badge-dot.hw-enc) { background: linear-gradient(270deg, #facc15 50%, transparent 50%); border: 1.5px solid #facc15; }
+	:global(html[data-theme="dark"] .codec-badge-dot.hw-enc-unk) { background: linear-gradient(270deg, #facc15 50%, transparent 50%); background-clip: padding-box; border: 1.5px dashed #94a3b8; }
+	:global(html[data-theme="dark"] .codec-badge-dot.hw-enc-na) { background: linear-gradient(270deg, #facc15 50%, #ef4444 50%); }
 	:global(html[data-theme="dark"] .codec-badge-dot.unk) { background: transparent; border: 1.5px dashed #94a3b8; }
 	:global(html[data-theme="dark"] .codec-badge-dot.sw) { background: transparent; border: 1.5px solid #38bdf8; }
 	:global(html[data-theme="dark"] .codec-badge-dot.na) { background: #ef4444; opacity: 0.85; }

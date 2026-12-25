@@ -154,7 +154,12 @@
 					<div class="codec-rack-group">
 						<span class="codec-ctrl-label-wrap">
 							<span class="codec-ctrl-label">Codec:</span>
-							<button type="button" id="codec-cap-help-btn" class="codec-cap-help-btn" aria-expanded="false" aria-controls="codec-cap-popover" aria-label="Show codec acceleration legend" title="Codec acceleration key">?</button>
+							<button type="button" id="codec-cap-help-btn" class="codec-cap-help-btn" aria-expanded="false" aria-controls="codec-cap-popover" aria-label="Show codec acceleration legend" title="Codec acceleration key">
+								<svg viewBox="0 0 16 16" width="9" height="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M4.2 5.3a3.8 3.2 0 0 1 7.6 0c0 1.85-2.3 2.25-3.25 2.8-.4.24-.55.5-.55 1.0" />
+									<circle cx="8" cy="13.75" r="1.25" fill="currentColor" stroke="none" />
+								</svg>
+							</button>
 							<div id="codec-cap-popover" class="codec-cap-popover hidden" role="note" aria-label="Codec acceleration indicator legend">
 								<span class="codec-cap-legend-item" title="MediaCapabilities reports power-efficient encode &amp; decode (WebCodecs does not disclose actual runtime engine)">
 									<span class="codec-badge-dot hw" aria-hidden="true"></span>
@@ -1006,12 +1011,12 @@
 		border: 1px solid var(--border-strong);
 		background: transparent;
 		color: rgb(var(--gray));
-		font-size: 0.62em;
-		font-weight: 700;
-		font-family: inherit;
-		line-height: 1;
 		cursor: pointer;
 		transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+	}
+	.codec-cap-help-btn svg {
+		display: block;
+		flex-shrink: 0;
 	}
 	.codec-cap-help-btn[aria-expanded="true"] {
 		color: rgb(var(--black));

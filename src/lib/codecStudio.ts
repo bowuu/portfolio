@@ -3,7 +3,7 @@
 
 import { escapeHtml, openModalFocus, closeModalFocus, requestElementFullscreen, exitAnyFullscreen } from './ui';
 import { pushModalHistory, popModalHistory } from './modalHistory';
-import { probeMcEncoderPower } from './telemetry';
+import { probeMcEncoderPower, buildWebrtcEncoderContentTypes } from './telemetry';
 
 export interface CodecStudioOptions {
 	onBeforeOpen?: () => void;
@@ -401,10 +401,28 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	const rangeBadge = document.getElementById('codec-range-badge');
 	const rangeBadgeText = document.getElementById('codec-range-badge-text');
 
+	function positionCapPopover() {
+		if (!capPopover || capPopover.classList.contains('hidden')) return;
+		capPopover.style.transform = '';
+		const rect = capPopover.getBoundingClientRect();
+		const dialogRect = document.getElementById('codec-applet-dialog')?.getBoundingClientRect();
+		const minLeft = Math.max(8, (dialogRect?.left ?? 0) + 8);
+		const maxRight = Math.min(window.innerWidth - 8, (dialogRect?.right ?? window.innerWidth) - 8);
+		let shiftX = 0;
+		if (rect.right > maxRight) shiftX -= rect.right - maxRight;
+		if (rect.left + shiftX < minLeft) shiftX += minLeft - (rect.left + shiftX);
+		if (shiftX !== 0) capPopover.style.transform = `translateX(${Math.round(shiftX)}px)`;
+	}
+
 	function setCapPopoverOpen(open: boolean) {
 		if (!capPopover || !capHelpBtn) return;
 		capPopover.classList.toggle('hidden', !open);
 		capHelpBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+		if (open) {
+			positionCapPopover();
+		} else {
+			capPopover.style.transform = '';
+		}
 	}
 
 	function setStatusBanner(tone: 'hidden' | 'warn' | 'success', content: string, isHtml = false) {
@@ -487,6 +505,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 	document.addEventListener('click', () => {
 		if (capPopover && !capPopover.classList.contains('hidden')) setCapPopoverOpen(false);
 	});
+	window.addEventListener('resize', positionCapPopover, { passive: true });
 	const trackBar = document.getElementById('codec-track-bar');
 	const rangeWindow = document.getElementById('codec-range-window');
 	const playhead = document.getElementById('codec-playhead');
@@ -1252,28 +1271,24 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 
 		const myProbeId = ++activeProbeId;
 
-		const probeList: Record<string, { codecs: string[]; mime: string; webrtcMime: string }> = {
+		const probeList: Record<string, { codecs: string[]; mime: string }> = {
 			avc: {
 				codecs: isHighRes ? ['avc1.640033', 'avc1.4d0033', 'avc1.640034'] : ['avc1.640028', 'avc1.4d0028', 'avc1.420028'],
 				mime: 'video/mp4',
-				webrtcMime: 'video/H264',
 			},
 			vp9: {
 				codecs: isHighRes ? ['vp09.00.51.08', 'vp09.00.50.08'] : ['vp09.00.40.08', 'vp09.00.41.08'],
 				mime: 'video/webm',
-				webrtcMime: 'video/VP9',
 			},
 			hevc: {
 				codecs: isHighRes
 					? ['hvc1.1.6.L150.B0', 'hev1.1.6.L150.B0', 'hvc1.1.6.L153.B0', 'hev1.1.6.L153.B0']
 					: ['hvc1.1.6.L120.B0', 'hev1.1.6.L120.B0', 'hvc1.1.6.L93.B0', 'hev1.1.6.L93.B0'],
 				mime: 'video/mp4',
-				webrtcMime: 'video/H265',
 			},
 			av1: {
 				codecs: isHighRes ? ['av01.0.12M.08', 'av01.0.13M.08'] : ['av01.0.08M.08', 'av01.0.05M.08'],
 				mime: 'video/mp4',
-				webrtcMime: 'video/AV1',
 			},
 		};
 
@@ -1291,10 +1306,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				const probeMcEnc = (codec: string): Promise<boolean | null> =>
 					probeMcEncoderPower(
 						navigator.mediaCapabilities,
-						{
-							type: 'webrtc',
-							video: { contentType: entry.webrtcMime, width, height, bitrate, framerate: 24 },
-						},
+						buildWebrtcEncoderContentTypes(codecKey, codec).map((contentType) => ({
+							type: 'webrtc' as const,
+							video: { contentType, width, height, bitrate, framerate: 24 },
+						})),
 						[
 							{
 								type: 'record',

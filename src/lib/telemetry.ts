@@ -212,25 +212,34 @@ export interface MediaEncodingProbeConfig {
 }
 
 /**
- * Probe MediaCapabilities.encodingInfo using WebRTC first (avoiding Chromium's
- * MediaRecorder muxer check on type: 'record'), falling back to 'record' only
- * if 'webrtc' throws or reports unsupported.
+ * Probe MediaCapabilities.encodingInfo using WebRTC configs first (avoiding
+ * Chromium's MediaRecorder muxer check on type: 'record'), falling back to
+ * 'record' only if every 'webrtc' config throws or reports unsupported.
  * Returns true for power-efficient HW, false for supported software fallback,
  * and null when unsupported or power-efficiency cannot be determined.
  */
 export async function probeMcEncoderPower(
 	mediaCapabilities: { encodingInfo?: (config: any) => Promise<any> } | undefined,
-	webrtcConfig: MediaEncodingProbeConfig & { type: 'webrtc' },
+	webrtcConfigs: Array<MediaEncodingProbeConfig & { type: 'webrtc' }>,
 	recordConfigs: Array<MediaEncodingProbeConfig & { type: 'record' }>
 ): Promise<boolean | null> {
 	if (!mediaCapabilities?.encodingInfo) return null;
 
-	try {
-		const res = await mediaCapabilities.encodingInfo(webrtcConfig);
-		if (res?.supported) {
-			return res.powerEfficient === true ? true : res.powerEfficient === false ? false : null;
-		}
-	} catch {}
+	let sawWebrtcSupported = false;
+	let sawWebrtcSwOnly = false;
+	for (const cfg of webrtcConfigs) {
+		try {
+			const res = await mediaCapabilities.encodingInfo(cfg);
+			if (res?.supported) {
+				sawWebrtcSupported = true;
+				if (res.powerEfficient === true) return true;
+				if (res.powerEfficient === false) sawWebrtcSwOnly = true;
+			}
+		} catch {}
+	}
+	if (sawWebrtcSupported) {
+		return sawWebrtcSwOnly ? false : null;
+	}
 
 	let sawSwOnly = false;
 	for (const cfg of recordConfigs) {
@@ -243,6 +252,34 @@ export async function probeMcEncoderPower(
 		} catch {}
 	}
 	return sawSwOnly ? false : null;
+}
+
+export function buildWebrtcEncoderContentTypes(codecKey: string, codec?: string): string[] {
+	if (codecKey === 'avc') {
+		const list: string[] = [];
+		const match = codec ? /^avc1\.([0-9a-f]{6})$/i.exec(codec) : null;
+		if (match) {
+			const plid = match[1].toLowerCase();
+			list.push(
+				`video/H264; level-asymmetry-allowed=1; packetization-mode=1; profile-level-id=${plid}`,
+				`video/H264; profile-level-id=${plid}`
+			);
+		} else {
+			list.push(
+				'video/H264; level-asymmetry-allowed=1; packetization-mode=1; profile-level-id=64002a',
+				'video/H264; level-asymmetry-allowed=1; packetization-mode=1; profile-level-id=4d002a',
+				'video/H264; level-asymmetry-allowed=1; packetization-mode=1; profile-level-id=42002a',
+				'video/H264; level-asymmetry-allowed=1; packetization-mode=1; profile-level-id=640028',
+				'video/H264; level-asymmetry-allowed=1; packetization-mode=1; profile-level-id=42e01f'
+			);
+		}
+		list.push('video/H264');
+		return list;
+	}
+	if (codecKey === 'vp9') return ['video/VP9; profile-id=0', 'video/VP9'];
+	if (codecKey === 'hevc') return ['video/H265'];
+	if (codecKey === 'av1') return ['video/AV1'];
+	return [];
 }
 
 export function initTelemetry(): void {
@@ -1595,14 +1632,14 @@ export function initTelemetry(): void {
 		if (!encoderEl) return;
 		const encCandidates: Array<{
 			name: string;
+			key: string;
 			codecs: string[];
-			webrtcContentType: string;
 			mcConfigs: Array<MediaEncodingProbeConfig & { type: 'record' }>;
 		}> = [
 			{
 				name: 'AV1',
+				key: 'av1',
 				codecs: ['av01.0.08M.08', 'av01.0.05M.08', 'av01.0.08M.10'],
-				webrtcContentType: 'video/AV1',
 				mcConfigs: [
 					{ type: 'record', video: { contentType: 'video/mp4; codecs="av01.0.08M.08"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
 					{ type: 'record', video: { contentType: 'video/webm; codecs="av01.0.08M.08"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
@@ -1610,8 +1647,8 @@ export function initTelemetry(): void {
 			},
 			{
 				name: 'HEVC',
+				key: 'hevc',
 				codecs: ['hvc1.1.6.L93.B0', 'hev1.1.6.L93.B0', 'hvc1.1.6.L120.B0'],
-				webrtcContentType: 'video/H265',
 				mcConfigs: [
 					{ type: 'record', video: { contentType: 'video/mp4; codecs="hvc1.1.6.L93.B0"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
 					{ type: 'record', video: { contentType: 'video/mp4; codecs="hev1.1.6.L93.B0"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
@@ -1619,8 +1656,8 @@ export function initTelemetry(): void {
 			},
 			{
 				name: 'VP9',
+				key: 'vp9',
 				codecs: ['vp09.00.40.08', 'vp09.00.10.08'],
-				webrtcContentType: 'video/VP9',
 				mcConfigs: [
 					{ type: 'record', video: { contentType: 'video/webm; codecs="vp09.00.40.08"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
 					{ type: 'record', video: { contentType: 'video/mp4; codecs="vp09.00.40.08"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
@@ -1628,23 +1665,26 @@ export function initTelemetry(): void {
 			},
 			{
 				name: 'H.264',
-				codecs: ['avc1.42001f', 'avc1.4d002a', 'avc1.64002a', 'avc1.640028'],
-				webrtcContentType: 'video/H264',
+				key: 'avc',
+				codecs: ['avc1.64002a', 'avc1.4d002a', 'avc1.640028', 'avc1.42001f'],
 				mcConfigs: [
-					{ type: 'record', video: { contentType: 'video/mp4; codecs="avc1.42001f"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
+					{ type: 'record', video: { contentType: 'video/mp4; codecs="avc1.64002a"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
+					{ type: 'record', video: { contentType: 'video/mp4; codecs="avc1.4d002a"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
 					{ type: 'record', video: { contentType: 'video/mp4; codecs="avc1.640028"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
+					{ type: 'record', video: { contentType: 'video/mp4; codecs="avc1.42001f"', width: 1920, height: 1080, bitrate: 5000000, framerate: 60 } },
 				],
 			},
 		];
 
 		const encResults = await Promise.all(
 			encCandidates.map(async (c) => {
+				const webrtcConfigs = buildWebrtcEncoderContentTypes(c.key).map((contentType) => ({
+					type: 'webrtc' as const,
+					video: { contentType, width: 1920, height: 1080, bitrate: 5000000, framerate: 60 },
+				}));
 				const mcPower = await probeMcEncoderPower(
 					navigator.mediaCapabilities,
-					{
-						type: 'webrtc',
-						video: { contentType: c.webrtcContentType, width: 1920, height: 1080, bitrate: 5000000, framerate: 60 },
-					},
+					webrtcConfigs,
 					c.mcConfigs
 				);
 				const isHw = mcPower === true;

@@ -145,7 +145,7 @@ const personJsonLd = {
 								</svg>
 								Projects
 							</span>
-							<span class="section-summary-badge">Playkeys · 3D CAD Models</span>
+							<span class="section-summary-badge">Playkeys · WristTunes · 3D CAD Models</span>
 						</button>
 					</h2>
 				</div>
@@ -212,7 +212,60 @@ const personJsonLd = {
 							</div>
 						</div>
 
-						<!-- PROJECT 2: 3D CAD VIEWER -->
+						<!-- PROJECT 2: WRISTTUNES -->
+						<div class="project-box">
+							<div class="project-head">
+								<div class="project-title-group">
+									<h3 class="project-name">
+										<svg class="project-icon" xmlns="http://www.w3.org/2000/svg" viewBox="10 10 88 88" width="24" height="24" aria-hidden="true">
+											<circle cx="54" cy="54" r="41" fill="#18242E" stroke="#2DD4BF" stroke-opacity="0.7" stroke-width="4" />
+											<path d="M54,26 A28,28 0 1,1 26,54" fill="none" stroke="#2DD4BF" stroke-width="5" stroke-linecap="round" />
+											<rect x="32" y="49" width="8" height="10" rx="2" fill="#F59E0B" />
+											<rect x="41" y="40" width="8" height="28" rx="2" fill="#FBBF24" />
+											<rect x="50" y="33" width="8" height="42" rx="2" fill="#FDE68A" />
+											<rect x="59" y="42" width="8" height="24" rx="2" fill="#34D399" />
+											<rect x="68" y="48" width="8" height="12" rx="2" fill="#2DD4BF" />
+										</svg>
+										<span>WristTunes</span>
+									</h3>
+									<span class="proj-badge">Wear OS App</span>
+								</div>
+								<div class="project-links">
+									<a href="https://github.com/bowuu/wrist-tunes/releases/latest" target="_blank" rel="noopener noreferrer" class="shield-badge shield-releases" title="Download WristTunes APK from GitHub Releases" aria-label="GitHub Releases: WristTunes">
+										<span class="shield-label">
+											<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+												<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+												<polyline points="7 10 12 15 17 10" />
+												<line x1="12" y1="15" x2="12" y2="3" />
+											</svg>
+											<span>Releases</span>
+										</span>
+									</a>
+									<a href="https://github.com/bowuu/wrist-tunes" target="_blank" rel="noopener noreferrer" class="shield-badge shield-gh" title="View WristTunes source code on GitHub" aria-label="GitHub: WristTunes">
+										<span class="shield-label">
+											<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true">
+												<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
+											</svg>
+											<span>GitHub</span>
+										</span>
+									</a>
+								</div>
+							</div>
+							<p class="project-text">
+								A standalone Wear OS 3+ music client and offline sync player compatible with Plex Media Server—no companion phone app, ads, or telemetry.
+							</p>
+							<div class="project-meta-strip">
+								<span class="meta-label">Key Features:</span>
+								<span>Airplane-mode offline sync, Opus 192k + Direct Play bypass, 64 MB LTE lookahead cache, sonic radios, watch tile &amp; complication, header-only auth, and GitHub OTA updates.</span>
+							</div>
+							<div class="project-tags">
+								<span class="tag">Kotlin</span>
+								<span class="tag">Jetpack Compose</span>
+								<span class="tag">Media3 ExoPlayer</span>
+							</div>
+						</div>
+
+						<!-- PROJECT 3: 3D CAD VIEWER -->
 						<CadModelViewer />
 					</div>
 					</div>
@@ -577,6 +630,9 @@ const personJsonLd = {
 	}
 	.shield-cws .shield-label {
 		background: #1a73e8;
+	}
+	.shield-releases .shield-label {
+		background: #0f766e;
 	}
 	.shield-gh .shield-label {
 		background: #24292f;

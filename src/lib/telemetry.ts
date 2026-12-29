@@ -1623,7 +1623,7 @@ export function initTelemetry(): void {
 			codecsEl.textContent = `${hwSupported.join(' ▪ ')} ▪ ${unconfirmedSupported.join(' / ')} (HW unconfirmed)`;
 			codecsEl.title = 'Confirmed hardware decoding via MediaCapabilities (powerEfficient: true); other listed codecs reported supported by WebCodecs prefer-hardware without hardware confirmation.';
 		} else if (unconfirmedSupported.length > 0) {
-			codecsEl.textContent = `${unconfirmedSupported.join(' ▪ ')} — Supported (HW unconfirmed)`;
+			codecsEl.textContent = `${unconfirmedSupported.join(' ▪ ')} - Supported (HW unconfirmed)`;
 			codecsEl.title = 'WebCodecs prefer-hardware reported support, but MediaCapabilities did not confirm power-efficient hardware decoding.';
 		} else {
 			codecsEl.textContent = 'Software / CPU Decoding';
@@ -1727,7 +1727,7 @@ export function initTelemetry(): void {
 			encoderEl.textContent = `${hwSupported.join(' ▪ ')} ▪ ${unconfirmedSupported.join(' / ')} (HW unconfirmed)`;
 			encoderEl.title = 'Confirmed hardware encoding via MediaCapabilities (powerEfficient: true); other listed codecs reported supported by WebCodecs prefer-hardware without hardware confirmation.';
 		} else if (unconfirmedSupported.length > 0) {
-			encoderEl.textContent = `${unconfirmedSupported.join(' ▪ ')} — Supported (HW unconfirmed)`;
+			encoderEl.textContent = `${unconfirmedSupported.join(' ▪ ')} - Supported (HW unconfirmed)`;
 			encoderEl.title = 'WebCodecs prefer-hardware reported support, but MediaCapabilities did not confirm power-efficient hardware encoding.';
 		} else {
 			encoderEl.textContent = 'Software / CPU Encoding';

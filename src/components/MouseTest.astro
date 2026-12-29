@@ -231,7 +231,7 @@
 					<span class="m-sub mono" id="mouse-scroll-total">0 total ticks</span>
 				</div>
 
-				<div class="metric-mini" title="Switch debounce threshold (30ms): Human fingers cannot click faster than ~70ms (~14 CPS). Successive click actuations under 30ms are physically impossible for humans and indicate microswitch contact bounce (worn leaf springs causing phantom double-clicks).">
+				<div class="metric-mini" title="Clicks under 30ms are faster than human fingers and usually mean switch bounce (double-clicking).">
 					<span class="m-label">Switch Chatter</span>
 					<div class="m-val-wrap">
 						<span class="m-val mono" id="mouse-chatter-status">Clean</span>
@@ -285,10 +285,10 @@
 					<div class="opt-ctrl-group">
 						<span class="opt-ctrl-label">Pattern</span>
 						<div class="opt-seg" role="group" aria-label="Stimulus Pattern">
-							<button type="button" class="opt-seg-btn active" data-opt-pattern="blocks" aria-pressed="true" title="50%-duty 2D binary blocks (Casiez et al. scale) — best all-around for laser, LED, and cover glass">Blocks</button>
-							<button type="button" class="opt-seg-btn" data-opt-pattern="speckle" aria-pressed="false" title="2D smoothed value-noise texture — gentle continuous gradients">Speckle</button>
-							<button type="button" class="opt-seg-btn" data-opt-pattern="noise" aria-pressed="false" title="Classic isolated 1–3px non-adjacent binary dots — tight-focus laser sensors">Noise</button>
-							<button type="button" class="opt-seg-btn" data-opt-pattern="grating" aria-pressed="false" title="1D vertical raised-cosine bars — extreme thick-glass defocus fallback">Grating</button>
+							<button type="button" class="opt-seg-btn active" data-opt-pattern="blocks" aria-pressed="true" title="50%-duty 2D binary blocks (Casiez et al. scale) - best all-around for laser, LED, and cover glass">Blocks</button>
+							<button type="button" class="opt-seg-btn" data-opt-pattern="speckle" aria-pressed="false" title="2D smoothed value-noise texture - gentle continuous gradients">Speckle</button>
+							<button type="button" class="opt-seg-btn" data-opt-pattern="noise" aria-pressed="false" title="Classic isolated 1–3px non-adjacent binary dots - tight-focus laser sensors">Noise</button>
+							<button type="button" class="opt-seg-btn" data-opt-pattern="grating" aria-pressed="false" title="1D vertical raised-cosine bars - extreme thick-glass defocus fallback">Grating</button>
 						</div>
 					</div>
 
@@ -339,7 +339,7 @@
 					<div class="opt-ctrl-group">
 						<span class="opt-ctrl-label">Canvas Mode</span>
 						<div class="opt-seg" role="group" aria-label="Canvas Presentation Mode">
-							<button type="button" class="opt-seg-btn active" data-opt-desync="off" aria-pressed="true" title="Standard compositor sync — zero mid-aperture tearing">Synced</button>
+							<button type="button" class="opt-seg-btn active" data-opt-desync="off" aria-pressed="true" title="Standard compositor sync - zero mid-aperture tearing">Synced</button>
 							<button type="button" class="opt-seg-btn" data-opt-desync="on" aria-pressed="false" title="Requests desynchronized low-latency buffer (may tear across sensor FOV on some GPUs)">Low-Lat (Tear)</button>
 						</div>
 					</div>
@@ -353,7 +353,7 @@
 				<ol class="opt-tips-list">
 					<li>Press mouse skates flat against the top target box (2&nbsp;mm LOD helps on thick glass). Default <strong>Blocks &middot; Med</strong> matches classic ~1&nbsp;mm sensor FOV; click <strong>Auto-Find</strong> to probe patterns automatically (try <strong>Noise &middot; Fine</strong> for laser mice, <strong>Grating</strong> for heavy defocus, or <strong>Red</strong> for IR-filtered sensors).</li>
 					<li>On glossy glass, OLED, or TV panels, place a tiny piece of black tape over the mouse&rsquo;s IR LED emitter hole (leaving the lens hole clear) if specular self-glare blocks tracking.</li>
-					<li>Hold lightly still&mdash;press <strong>Space</strong> or click <strong>Arm &amp; Start</strong> to lock the cursor and run a paired <strong>+X/&minus;X</strong> axis check after a 1.0&nbsp;s settle delay (<strong>Esc</strong> aborts anytime).</li>
+					<li>Hold lightly still - press <strong>Space</strong> or click <strong>Arm &amp; Start</strong> to lock the cursor and run a paired <strong>+X/&minus;X</strong> axis check after a 1.0&nbsp;s settle delay (<strong>Esc</strong> aborts anytime).</li>
 				</ol>
 			</div>
 
@@ -426,7 +426,7 @@
 					<div id="opt-modal-baseline-line" class="opt-baseline-line opt-baseline-dark mono hidden"></div>
 
 					<p class="opt-frame-note" id="opt-frame-note">
-						<strong>Est. +1 Frame Scanout/Compositor Note:</strong> Total loop bundles GPU flip + compositor/scanout (~0&ndash;1 frame) + pixel response + sensor DSP + USB/RF transport. Compare <strong>Run B &minus; Run A (&Delta;)</strong> for ground-truth differential latency.
+						<strong>Est. +1 Frame Scanout/Compositor Note:</strong> Total loop bundles GPU flip + compositor/scanout (~0&ndash;1 frame) + pixel response + sensor DSP + USB/RF transport. Compare <strong>Run B &minus; Run A (&Delta;)</strong> for relative latency.
 					</p>
 				</div>
 
@@ -1362,7 +1362,7 @@
 					strong1,
 					` Total loop bundles GPU flip + compositor/scanout${frameStr} + pixel response + sensor DSP + USB/RF transport. Compare `,
 					strong2,
-					' for ground-truth differential latency.'
+					' for relative latency.'
 				);
 			}
 		}
@@ -2112,7 +2112,7 @@
 						return;
 					}
 					finishProbe(
-						`Auto-Find checked ${OPTICAL_PROBE_CANDIDATES.length} patterns — no antiparallel lock (peak +X: ${Math.round(probeMaxPos)} ct, -X: ${Math.round(probeMaxNeg)} ct). Press skates flat, tape over the mouse IR LED hole on glossy/OLED panels, or verify pointer lock.`,
+						`Auto-Find checked ${OPTICAL_PROBE_CANDIDATES.length} patterns - no antiparallel lock (peak +X: ${Math.round(probeMaxPos)} ct, -X: ${Math.round(probeMaxNeg)} ct). Press skates flat, tape over the mouse IR LED hole on glossy/OLED panels, or verify pointer lock.`,
 						'warn'
 					);
 					return;
@@ -2478,9 +2478,9 @@
 				return;
 			}
 			if (!lockedEl && isProbing) {
-				finishProbe('Pointer Lock released (Esc) — Auto-Find stopped.', 'warn');
+				finishProbe('Pointer Lock released (Esc) - Auto-Find stopped.', 'warn');
 			} else if (!lockedEl && isRunActiveState(opticalSm.state)) {
-				opticalSm.abort('Pointer Lock released (Esc) — run stopped.');
+				opticalSm.abort('Pointer Lock released (Esc) - run stopped.');
 				finalizeRun(true, opticalSm.lastMessage);
 			}
 		});
@@ -2516,9 +2516,9 @@
 		document.addEventListener('visibilitychange', () => {
 			if (document.hidden && isBusy()) {
 				if (isProbing) {
-					finishProbe('Tab hidden — Auto-Find stopped.', 'warn');
+					finishProbe('Tab hidden - Auto-Find stopped.', 'warn');
 				} else {
-					opticalSm.abort('Tab hidden — run aborted to keep timing clean.');
+					opticalSm.abort('Tab hidden - run aborted to keep timing clean.');
 					finalizeRun(true, opticalSm.lastMessage);
 				}
 			}

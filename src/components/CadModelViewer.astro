@@ -17,7 +17,7 @@ const defaultTotalLayers = Math.max(1, Math.round(defaultHeightMm / 0.2));
 const defaultMeshVol = defaultModel.meshVolCm3 ?? 0;
 const defaultVolText =
 	defaultMeshVol <= 0.01
-		? '— cm³'
+		? '-- cm³'
 		: defaultMeshVol < 1
 			? `${defaultMeshVol.toFixed(2)} cm³`
 			: defaultMeshVol < 100
@@ -145,8 +145,8 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 		<div class="cad-color-picker" role="group" aria-label="Filament Color">
 			<span class="color-label">Color:</span>
 			<button type="button" class="color-dot active" data-color="#ea580c" title="Signal Orange" aria-label="Signal Orange" aria-pressed="true" style="background: #ea580c;"></button>
-			<button type="button" class="color-dot" data-color="#10b981" title="Cyber Green" aria-label="Cyber Green" aria-pressed="false" style="background: #10b981;"></button>
-			<button type="button" class="color-dot" data-color="#2563eb" title="Tech Blue" aria-label="Tech Blue" aria-pressed="false" style="background: #2563eb;"></button>
+			<button type="button" class="color-dot" data-color="#10b981" title="Emerald Green" aria-label="Emerald Green" aria-pressed="false" style="background: #10b981;"></button>
+			<button type="button" class="color-dot" data-color="#2563eb" title="Cobalt Blue" aria-label="Cobalt Blue" aria-pressed="false" style="background: #2563eb;"></button>
 			<button type="button" class="color-dot" data-color="#9333ea" title="Royal Purple" aria-label="Royal Purple" aria-pressed="false" style="background: #9333ea;"></button>
 			<button type="button" class="color-dot" data-color="#64748b" title="Cool Gray" aria-label="Cool Gray" aria-pressed="false" style="background: #64748b;"></button>
 			<button type="button" class="color-dot" data-color="#1e293b" title="Matte Black PETG" aria-label="Matte Black PETG" aria-pressed="false" style="background: #1e293b;"></button>
@@ -733,7 +733,7 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 			}, { signal });
 
 			function formatVolumeCm3(volCm3: number): string {
-				if (volCm3 <= 0.01) return '— cm³';
+				if (volCm3 <= 0.01) return '-- cm³';
 				if (volCm3 < 1) return `${volCm3.toFixed(2)} cm³`;
 				if (volCm3 < 100) return `${volCm3.toFixed(1)} cm³`;
 				return `${Math.round(volCm3)} cm³`;

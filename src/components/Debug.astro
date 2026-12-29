@@ -44,13 +44,13 @@
 			</summary>
 			<div class="privacy-body">
 				<p>
-					<strong>Network:</strong> Like all websites and content delivery networks, Cloudflare edge infrastructure receives standard HTTP connection metadata (such as your connecting IP address and Anycast routing headers) at the network layer to deliver web assets and protect against DDoS attacks. When evaluating dual-stack connectivity, your browser may also contact third-party lookup endpoints (<code>ipv4.icanhazip.com</code> / <code>ipv6.icanhazip.com</code>) directly if one IP family is missing from edge headers. When geolocation coordinates are available, the browser may emit DNS prefetch hints for <code>openstreetmap.org</code> and <code>tile.openstreetmap.org</code>, while public map tiles are loaded only when you open the interactive route map.
+					<strong>Network:</strong> Like any website behind Cloudflare, the edge sees standard connection info (IP address and Anycast routing headers) to serve pages and block abuse. For dual-stack checks, your browser may query <code>ipv4.icanhazip.com</code> or <code>ipv6.icanhazip.com</code> if one address family is missing from headers. When coordinates are available, the browser may prefetch DNS for <code>openstreetmap.org</code> and <code>tile.openstreetmap.org</code>; map tiles only load if you open the map.
 				</p>
 				<p>
-					<strong>Client-Side Evaluation:</strong> The hardware, GPU, CPU, screen, audio, and media metrics below are read ephemerally in your active browser session via standard WebGL, Screen, Audio, and Navigator APIs. <strong>No hardware or browser fingerprinting data is collected, stored, or transmitted to any server or database.</strong>
+					<strong>Client-Side Evaluation:</strong> The hardware, GPU, CPU, display, audio, and media readouts below come straight from standard browser APIs (WebGL, Screen, Audio, and Navigator). <strong>No device or browser fingerprint data is collected, stored, or sent anywhere.</strong>
 				</p>
 				<p>
-					<strong>Visitor Counter:</strong> The footer tally stores only an anonymous aggregate count in Cloudflare D1. To deduplicate repeat visits across tabs and devices on the same network without tracking individuals, an ephemeral one-way hash combining the normalized connection prefix (IPv4 or IPv6 /64) with a static server secret and a 30-day rotating epoch is evaluated in volatile memory. <strong>Raw IP addresses, user-agent strings, and device identifiers are never stored.</strong> Temporary deduplication hashes are automatically purged upon epoch rollover, while the total visitor count remains permanent.
+					<strong>Visitor Counter:</strong> The footer tally only stores a total count in Cloudflare D1. To avoid counting repeat visits from the same network on the same cycle, the server computes a one-way hash in memory from your connection prefix (IPv4 or IPv6 /64), a server secret, and a 30-day epoch. <strong>Raw IPs, user agents, and device IDs are never stored.</strong> Old hashes are deleted when the epoch rolls over.
 				</p>
 			</div>
 		</details>
@@ -199,21 +199,21 @@
 				</div>
 				<div class="telemetry-item telemetry-item-clickable" id="item-decoder">
 					<div class="t-subhead-pill-wrap">
-						<button id="open-decoder-btn" class="t-subhead-pill-btn interactive" type="button" title="Click to test Hardware Video Decoder in ASIC Codec Studio">
+						<button id="open-decoder-btn" class="t-subhead-pill-btn interactive" type="button" title="Open WebCodecs Studio in decode mode">
 							<span>Decoder</span>
 							<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>
 						</button>
 					</div>
-					<span id="t-codecs" class="t-val">Probing ASIC decoders...</span>
+					<span id="t-codecs" class="t-val">Probing decoders...</span>
 				</div>
 				<div class="telemetry-item telemetry-item-clickable" id="item-encoder">
 					<div class="t-subhead-pill-wrap">
-						<button id="open-encoder-btn" class="t-subhead-pill-btn interactive" type="button" title="Click to test Hardware Video Encoder in ASIC Codec Studio">
+						<button id="open-encoder-btn" class="t-subhead-pill-btn interactive" type="button" title="Open WebCodecs Studio in encode mode">
 							<span>Encoder</span>
 							<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8" fill="currentColor"/></svg>
 						</button>
 					</div>
-					<span id="t-encoder" class="t-val">Probing WebCodecs ASIC...</span>
+					<span id="t-encoder" class="t-val">Probing encoders...</span>
 				</div>
 			</div>
 		</div>

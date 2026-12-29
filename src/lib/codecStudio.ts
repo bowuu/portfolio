@@ -205,7 +205,7 @@ function formatQualityTooltip(psnr: number, ssim: number, frameLabel?: string): 
 	else if (psnr < 45) grade = 'High-Fidelity Broadcast';
 
 	const prefix = frameLabel ? `${frameLabel}: ` : 'Average Quality: ';
-	return `${prefix}${psnr.toFixed(1)} dB PSNR · ${ssim.toFixed(3)} SSIM (${grade}) — ${METRIC_PROXY_MAX_WIDTH} px metric proxy\n• Avg Pixel Deviation (RMSE): ±${rmse} / 255 levels\n• Decibel Scale: +3 dB cuts noise energy by 50% (2× cleaner); +6 dB cuts linear pixel error in half\n• Industry Standards: >45 dB Archive/Lossless | 38–45 dB High Fidelity | 30–37 dB Standard | <30 dB Artifacts`;
+	return `${prefix}${psnr.toFixed(1)} dB PSNR · ${ssim.toFixed(3)} SSIM (${grade}) - ${METRIC_PROXY_MAX_WIDTH} px metric proxy\n• Avg Pixel Deviation (RMSE): ±${rmse} / 255 levels\n• Decibel Scale: +3 dB cuts noise energy by 50% (2× cleaner); +6 dB cuts linear pixel error in half\n• Industry Standards: >45 dB Archive/Lossless | 38–45 dB High Fidelity | 30–37 dB Standard | <30 dB Artifacts`;
 }
 
 function computePsnrAndSsim(srcImgData: ImageData, decImgData: ImageData): FrameQuality {
@@ -1452,7 +1452,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			dot.className = `codec-badge-dot ${badge.kind}`;
 			if (badge.unsupported) btn.classList.add('unsupported');
 			dot.title = badge.description;
-			btn.setAttribute('title', baseTitle ? `${baseTitle} — ${badge.description}` : badge.description);
+			btn.setAttribute('title', baseTitle ? `${baseTitle} - ${badge.description}` : badge.description);
 			btn.appendChild(dot);
 		});
 	}
@@ -1760,7 +1760,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
 			decPlaceholder.innerHTML = `<span>Loaded local clip: <strong>${escapeHtml(customFileName)}</strong> (${sizeMb} MB). Click &ldquo;Start&rdquo; to test.</span>`;
 		}
-		setStatusBanner('success', `Custom clip loaded: ${customFileName} (Zero egress in memory). Click "Start" to test.`);
+		setStatusBanner('success', `Custom clip loaded: ${customFileName} (local only). Click "Start" to test.`);
 		syncTimelineUI(0);
 	}
 
@@ -2412,7 +2412,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			detailEl.textContent = '1920\u00d71080 Procedural Calibration Pattern';
 		} else {
 			labelEl.textContent = customFileName || 'Custom Clip';
-			detailEl.textContent = 'Local file (100% client-side)';
+			detailEl.textContent = 'Local file (in browser)';
 		}
 	}
 

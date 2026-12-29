@@ -35,7 +35,7 @@
 	<div class="section-content" id="codec-spotlight-content" hidden>
 		<div class="section-content-inner">
 		<p class="codec-spotlight-desc">
-			Benchmark hardware-preferred and software WebCodecs pipelines across H.264, VP9, HEVC, and AV1. Features dual-stream playback, split-view with up to 8&times; pixel loupe, Diff (8&times;), Heatmap, and frame timing telemetry on 1080p/4K targets or local files&mdash;100% client-side.
+			Benchmark hardware-preferred and software WebCodecs pipelines across H.264, VP9, HEVC, and AV1. Includes dual-stream playback, split-view with up to 8&times; pixel loupe, Diff (8&times;), Heatmap, and frame timing on 1080p/4K targets or local files. Runs in your browser.
 		</p>
 
 		<!-- SYSTEM RESOURCE WARNING & FULLSCREEN RECOMMENDATION BANNER -->
@@ -60,7 +60,7 @@
 						</span>
 					</div>
 					<div class="codec-warning-desc">
-						<strong>1080p/4K</strong> and <strong>Software (CPU)</strong> transcoding heavily stress GPU, CPU, and memory&mdash;expect battery drain and heat on mobile or unplugged laptops.
+						<strong>1080p/4K</strong> and <strong>Software (CPU)</strong> transcoding heavily stress GPU, CPU, and memory - expect battery drain and heat on mobile or unplugged laptops.
 					</div>
 				</div>
 
@@ -144,9 +144,9 @@
 						<span class="codec-ctrl-label">Source:</span>
 						<div class="codec-segmented" id="scene-selector" role="group" aria-label="Source frame selection">
 							<button type="button" class="codec-seg-btn" data-scene="smpte" aria-pressed="false" title="SMPTE BT.709 color calibration &amp; alignment pattern">Test</button>
-							<button type="button" class="codec-seg-btn active" data-scene="1080p" aria-pressed="true" title="Blender Studio 'Charge' (2022) 1080p excerpt — CC BY 4.0">1080</button>
+							<button type="button" class="codec-seg-btn active" data-scene="1080p" aria-pressed="true" title="Blender Studio 'Charge' (2022) 1080p excerpt - CC BY 4.0">1080</button>
 							<button type="button" class="codec-seg-btn" data-scene="4k" aria-pressed="false" title="Chief Morale Officer (Samoyed) 4K UHD Master (3840×2160)">4K</button>
-							<button type="button" class="codec-seg-btn" data-scene="custom" id="codec-source-custom-btn" aria-pressed="false" title="Drop or select local video clip (Zero Egress)">Custom</button>
+							<button type="button" class="codec-seg-btn" data-scene="custom" id="codec-source-custom-btn" aria-pressed="false" title="Drop or select a local video clip (stays in browser)">Custom</button>
 						</div>
 						<input type="file" id="codec-custom-file-input" accept="video/mp4,video/webm,video/quicktime,video/x-matroska" class="hidden" aria-hidden="true" style="display: none;" />
 					</div>
@@ -195,7 +195,7 @@
 							<button type="button" class="codec-seg-btn active" data-codec="avc" aria-pressed="true" title="AVC / H.264 baseline &amp; high profiles (broad compatibility)">H.264</button>
 							<button type="button" class="codec-seg-btn" data-codec="vp9" aria-pressed="false" title="Google VP9 Profile 0 8-bit web video standard">VP9</button>
 							<button type="button" class="codec-seg-btn" data-codec="hevc" aria-pressed="false" title="H.265 / HEVC high efficiency video coding (hardware-preferred)">HEVC</button>
-							<button type="button" class="codec-seg-btn" data-codec="av1" aria-pressed="false" title="AOMedia AV1 next-gen royalty-free open codec">AV1</button>
+							<button type="button" class="codec-seg-btn" data-codec="av1" aria-pressed="false" title="AOMedia AV1 royalty-free open codec">AV1</button>
 						</div>
 					</div>
 
@@ -349,7 +349,7 @@
 				<span class="map-footer-sep" aria-hidden="true">▪</span>
 				<span class="map-footer-note codec-footer-credit" id="codec-footer-source-detail">1080p excerpt by Blender Studio (<a href="https://studio.blender.org/films/charge/" target="_blank" rel="noopener noreferrer">Source</a> &middot; <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>)</span>
 			</div>
-			<div class="map-footer-note">In-Memory Zero Egress</div>
+			<div class="map-footer-note">Processed locally in browser</div>
 		</div>
 	</div>
 </div>

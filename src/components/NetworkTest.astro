@@ -129,7 +129,7 @@
 	let hasClientCoords = false;
 	let detectedColo = '';
 
-	type ProgressState = 'idle' | 'running' | 'complete' | 'warn' | 'error';
+	type ProgressState = 'idle' | 'running' | 'cancelled' | 'complete' | 'warn' | 'error';
 
 	function syncIdleEdgeLabel() {
 		if (isBenchmarking || hasRunOnce || !detectedColo) return;
@@ -297,7 +297,8 @@
 			finalizePendingSublabels('Cancelled');
 			if (statusText) statusText.textContent = 'Network benchmark cancelled.';
 			setFooterState('idle', IDLE_META_LABEL);
-			setProgress(0, 'idle');
+			const track = document.getElementById('benchmark-progress-track');
+			if (track) track.dataset.state = 'cancelled';
 		};
 
 		if (btn) {
@@ -1245,6 +1246,7 @@
 		transition: opacity 0.2s ease;
 	}
 	.progress-track[data-state="running"],
+	.progress-track[data-state="cancelled"],
 	.progress-track[data-state="complete"],
 	.progress-track[data-state="warn"],
 	.progress-track[data-state="error"] {
@@ -1301,7 +1303,7 @@
 	.status-dot {
 		width: 7px;
 		height: 7px;
-		margin-top: 0.36em;
+		margin-top: 0.26em;
 		border-radius: 999px;
 		flex-shrink: 0;
 		background: rgba(var(--gray), 0.55);

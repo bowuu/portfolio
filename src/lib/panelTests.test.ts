@@ -10,6 +10,7 @@ import {
 	ZONE_SWEEP_HALF_CYCLE_SEC,
 	computeAblRect,
 	computeZoneSweepState,
+	drawChroma444Pattern,
 	gammaMatchByte,
 	getAblStep,
 	getSubtitleCue
@@ -100,5 +101,33 @@ describe('panelTests catalog & calibration math', () => {
 		const multiline = getSubtitleCue(7.5);
 		expect(multiline.active).toBe(true);
 		expect(multiline.lines.length).toBe(2);
+	});
+
+	it('guards degenerate tiny canvas sizes in drawChroma444Pattern', () => {
+		const createImageDataCalls: Array<[number, number]> = [];
+		const stubCtx = {
+			fillStyle: '',
+			imageSmoothingEnabled: true,
+			font: '',
+			textAlign: '',
+			textBaseline: '',
+			fillRect() {},
+			save() {},
+			restore() {},
+			fillText() {},
+			measureText: () => ({ width: 20 }),
+			createImageData(w: number, h: number) {
+				createImageDataCalls.push([w, h]);
+				return { data: new Uint8ClampedArray(w * h * 4) };
+			},
+			putImageData() {},
+		} as unknown as CanvasRenderingContext2D;
+
+		drawChroma444Pattern(stubCtx, 0, 10, 1);
+		drawChroma444Pattern(stubCtx, 2, 2, 1);
+		for (const [w, h] of createImageDataCalls) {
+			expect(w).toBeGreaterThan(0);
+			expect(h).toBeGreaterThan(0);
+		}
 	});
 });

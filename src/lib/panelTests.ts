@@ -537,6 +537,7 @@ export function drawChroma444Pattern(
 	ch: number,
 	dpr: number
 ): void {
+	if (cw < 1 || ch < 1) return;
 	ctx.fillStyle = '#000000';
 	ctx.fillRect(0, 0, cw, ch);
 	ctx.imageSmoothingEnabled = false;
@@ -649,22 +650,24 @@ export function drawChroma444Pattern(
 		const th = row === rows - 1 ? ch - ty : tileH;
 
 		const halfH = Math.floor(th * 0.5);
-		const img = ctx.createImageData(tw, th);
-		const data = img.data;
-		for (let y = 0; y < th; y++) {
-			const rowOff = y * tw * 4;
-			const isTop = y < halfH;
-			for (let x = 0; x < tw; x++) {
-				const on = isTop ? (((x + y) & 1) === 0) : ((((x >> 1) + ((y - halfH) >> 1)) & 1) === 0);
-				const v = on ? 255 : 0;
-				const off = rowOff + x * 4;
-				data[off] = v;
-				data[off + 1] = v;
-				data[off + 2] = v;
-				data[off + 3] = 255;
+		if (tw > 0 && th > 0) {
+			const img = ctx.createImageData(tw, th);
+			const data = img.data;
+			for (let y = 0; y < th; y++) {
+				const rowOff = y * tw * 4;
+				const isTop = y < halfH;
+				for (let x = 0; x < tw; x++) {
+					const on = isTop ? (((x + y) & 1) === 0) : ((((x >> 1) + ((y - halfH) >> 1)) & 1) === 0);
+					const v = on ? 255 : 0;
+					const off = rowOff + x * 4;
+					data[off] = v;
+					data[off + 1] = v;
+					data[off + 2] = v;
+					data[off + 3] = 255;
+				}
 			}
+			ctx.putImageData(img, tx, ty);
 		}
-		ctx.putImageData(img, tx, ty);
 		drawTileHeader(tx, ty, tw, '1:1 1PX / 2PX GRID');
 	}
 

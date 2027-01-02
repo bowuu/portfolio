@@ -1863,6 +1863,8 @@ export function initTelemetry(): void {
 		};
 
 		try {
+			currentIpv4 = '';
+			currentIpv6 = '';
 			const data = await getVisitorInfoCached();
 			if (!data) throw new Error('Edge endpoint responded with non-200');
 			const edgeIp = (data.ip || '').trim();

@@ -352,10 +352,17 @@
 		initTelemetry();
 		triggerHeavyTelemetryProbes();
 		if (!codecStudioPromise) {
-			codecStudioPromise = import('../lib/codecStudio');
+			codecStudioPromise = import('../lib/codecStudio').catch((err) => {
+				codecStudioPromise = null;
+				throw err;
+			});
 		}
-		const { openCodecStudio } = await codecStudioPromise;
-		openCodecStudio(pipeline, { onBeforeOpen: () => { initTelemetry(); triggerHeavyTelemetryProbes(); } });
+		try {
+			const { openCodecStudio } = await codecStudioPromise;
+			openCodecStudio(pipeline, { onBeforeOpen: () => { initTelemetry(); triggerHeavyTelemetryProbes(); } });
+		} catch (err) {
+			console.error('Failed to load Codec Studio module:', err);
+		}
 	}
 
 	function bindCodecTriggersOnce() {

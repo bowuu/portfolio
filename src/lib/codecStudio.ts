@@ -1,7 +1,7 @@
 // src/lib/codecStudio.ts
 // WebCodecs Hardware & Software Transcoding Studio (Decode / Encode / Loopback + Pixel Loupe + Diff/Heatmap)
 
-import { escapeHtml, openModalFocus, closeModalFocus, requestElementFullscreen, exitAnyFullscreen } from './ui';
+import { escapeHtml, openModalFocus, closeModalFocus, hasActiveModal, requestElementFullscreen, exitAnyFullscreen } from './ui';
 import { pushModalHistory, popModalHistory } from './modalHistory';
 import { probeMcEncoderPower, buildWebrtcEncoderContentTypes } from './telemetry';
 
@@ -1911,7 +1911,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		lastDecFpsHtml = '';
 		sparklineTooltip?.classList.add('hidden');
 		codecNativeFsActive = false;
-		if (getFullscreenElement()) {
+		const fsEl = getFullscreenElement();
+		if (fsEl && codecModal.contains(fsEl)) {
 			void exitAnyFullscreen();
 		}
 
@@ -1919,8 +1920,10 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		closeModalFocus(codecModal);
 		codecModal.classList.add('hidden');
 		updateMaximizeUi(false);
-		document.documentElement.style.overflow = '';
-		document.body.style.overflow = '';
+		if (!hasActiveModal()) {
+			document.documentElement.style.overflow = '';
+			document.body.style.overflow = '';
+		}
 		setCapPopoverOpen(false);
 		forceHideLoupe();
 		popModalHistory('codec-modal');
@@ -2016,7 +2019,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		} else if (srcVideo) {
 			if (srcCanvas && !srcCanvas.classList.contains('hidden')) srcCanvas.classList.add('hidden');
 			srcVideo.classList.remove('hidden');
-			if (!isPlaying) {
+			if (!isPlaying && srcVideo.readyState >= 1) {
 				const rawTime = (globalFrame + 0.5) / 24;
 				srcVideo.currentTime =
 					Number.isFinite(srcVideo.duration) && srcVideo.duration > 0
@@ -2526,7 +2529,8 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 				setCapPopoverOpen(false);
 				return true;
 			}
-			if (getFullscreenElement()) {
+			const fsEl = getFullscreenElement();
+			if (fsEl && codecModal?.contains(fsEl)) {
 				void exitAnyFullscreen();
 				return true;
 			}

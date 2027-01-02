@@ -291,6 +291,17 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 		};
 
 		const loadingDismissEl = document.getElementById('cad-loading-dismiss');
+		function showCadOverlayError(message: string) {
+			const loadingOverlay = document.getElementById('cad-loading-overlay');
+			const loadingSpinner = document.getElementById('cad-loading-spinner');
+			const loadingText = document.getElementById('cad-loading-text');
+			if (loadingSpinner) loadingSpinner.style.display = 'none';
+			if (loadingText) loadingText.textContent = message;
+			loadingOverlay?.classList.add('is-error');
+			loadingOverlay?.setAttribute('role', 'alert');
+			loadingDismissEl?.classList.remove('hidden');
+			loadingOverlay?.classList.remove('hidden');
+		}
 		loadingDismissEl?.addEventListener('click', () => {
 			const loadingOverlay = document.getElementById('cad-loading-overlay');
 			loadingOverlay?.classList.add('hidden');
@@ -345,12 +356,7 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 			} catch (err) {
 				if (startToken !== sceneStartToken) return;
 				isSceneStarting = false;
-				if (loadingSpinner) loadingSpinner.style.display = 'none';
-				if (loadingText) loadingText.textContent = 'Unable to initialize 3D viewer. Please refresh or try again.';
-				loadingOverlay?.classList.add('is-error');
-				loadingOverlay?.setAttribute('role', 'alert');
-				loadingDismissEl?.classList.remove('hidden');
-				if (loadingOverlay) loadingOverlay.classList.remove('hidden');
+				showCadOverlayError('Unable to initialize 3D viewer. Please refresh or try again.');
 				console.error('Failed to load Three.js:', err);
 				return;
 			}
@@ -365,8 +371,26 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 			let camera: ThreeTypes.PerspectiveCamera;
 			let controls: InstanceType<typeof OrbitControls>;
 			try {
+				const glAttrs: WebGLContextAttributes = {
+					antialias: true,
+					alpha: true,
+					powerPreference: 'high-performance',
+				};
+				const glCtx =
+					canvas!.getContext('webgl2', glAttrs) ||
+					canvas!.getContext('webgl', glAttrs) ||
+					canvas!.getContext('experimental-webgl', glAttrs);
+				if (!glCtx) {
+					ac.abort();
+					if (startToken !== sceneStartToken) return;
+					isSceneStarting = false;
+					isViewerInitialized = false;
+					showCadOverlayError('WebGL is unavailable or blocked in this browser.');
+					return;
+				}
 				renderer = new THREE.WebGLRenderer({
 					canvas: canvas!,
+					context: glCtx as WebGLRenderingContext,
 					antialias: true,
 					alpha: true,
 					powerPreference: 'high-performance',
@@ -393,12 +417,7 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 				if (startToken !== sceneStartToken) return;
 				isSceneStarting = false;
 				isViewerInitialized = false;
-				if (loadingSpinner) loadingSpinner.style.display = 'none';
-				if (loadingText) loadingText.textContent = 'WebGL is unavailable or blocked in this browser.';
-				loadingOverlay?.classList.add('is-error');
-				loadingOverlay?.setAttribute('role', 'alert');
-				loadingDismissEl?.classList.remove('hidden');
-				if (loadingOverlay) loadingOverlay.classList.remove('hidden');
+				showCadOverlayError('WebGL is unavailable or blocked in this browser.');
 				console.error('Failed to initialize WebGL viewer:', err);
 				return;
 			}
@@ -425,6 +444,7 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 						cancelAnimationFrame(animationFrameId);
 						animationFrameId = null;
 					}
+					showCadOverlayError('WebGL context was lost. Restoring automatically, or refresh the page.');
 				},
 				{ signal }
 			);
@@ -1006,13 +1026,8 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 					if (err?.name !== 'AbortError') {
 						hadError = true;
 						console.error('Error loading CAD model:', err);
-						if (seq === activeLoadSeq && loadingOverlay) {
-							if (loadingSpinner) loadingSpinner.style.display = 'none';
-							if (loadingText) loadingText.textContent = 'Unable to load CAD mesh. Select another model or retry.';
-							loadingOverlay.classList.add('is-error');
-							loadingOverlay.setAttribute('role', 'alert');
-							loadingDismissBtn?.classList.remove('hidden');
-							loadingOverlay.classList.remove('hidden');
+						if (seq === activeLoadSeq) {
+							showCadOverlayError('Unable to load CAD mesh. Select another model or retry.');
 						}
 					}
 				} finally {
@@ -1140,13 +1155,8 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 					if (loadingOverlay) loadingOverlay.classList.add('hidden');
 				} catch (err: any) {
 					console.error('CAD upload conversion error:', err);
-					if (seq === activeLoadSeq && loadingOverlay) {
-						if (loadingSpinner) loadingSpinner.style.display = 'none';
-						if (loadingText) loadingText.textContent = err?.message || 'Unable to convert CAD file.';
-						loadingOverlay.classList.add('is-error');
-						loadingOverlay.setAttribute('role', 'alert');
-						loadingDismissBtn?.classList.remove('hidden');
-						loadingOverlay.classList.remove('hidden');
+					if (seq === activeLoadSeq) {
+						showCadOverlayError(err?.message || 'Unable to convert CAD file.');
 					}
 				}
 			}

@@ -292,6 +292,7 @@ export function initTelemetry(): void {
 	const legacyIpEl = document.getElementById('t-ip');
 	const locEl = document.getElementById('t-location');
 	const edgeEl = document.getElementById('t-edge');
+	const retryVisitorBtn = document.getElementById('retry-visitor-info-btn') as HTMLButtonElement | null;
 	const ispEl = document.getElementById('t-isp');
 	const openMapBtn = document.getElementById('open-map-btn') as HTMLButtonElement | null;
 
@@ -2005,6 +2006,10 @@ export function initTelemetry(): void {
 					new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
 				]);
 			}
+			if (retryVisitorBtn) {
+				retryVisitorBtn.classList.add('hidden');
+				retryVisitorBtn.disabled = false;
+			}
 			return true;
 		} catch {
 			currentIpv4 = 'Unavailable';
@@ -2014,8 +2019,21 @@ export function initTelemetry(): void {
 			if (locEl) locEl.textContent = 'Unavailable';
 			if (edgeEl) edgeEl.textContent = 'Edge unreachable';
 			if (ispEl) ispEl.textContent = 'Unavailable';
+			if (retryVisitorBtn) {
+				retryVisitorBtn.classList.remove('hidden');
+				retryVisitorBtn.disabled = false;
+			}
 			return false;
 		}
+	}
+
+	if (retryVisitorBtn) {
+		retryVisitorBtn.addEventListener('click', (e) => {
+			e.stopPropagation();
+			retryVisitorBtn.disabled = true;
+			if (edgeEl) edgeEl.textContent = 'Retrying...';
+			void runHeavyTelemetryProbes();
+		});
 	}
 
 	let heavyProbesPromise: Promise<void> | null = null;

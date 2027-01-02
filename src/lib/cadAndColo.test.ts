@@ -160,6 +160,14 @@ describe('colo & CAD invariants', () => {
 			expect(typeof entry.plasticVolCm3).toBe('number');
 		}
 	});
+	it('surfaces alert fallback overlay on WebGL unavailability and webglcontextlost', () => {
+		const cadSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/CadModelViewer.astro'), 'utf8');
+		expect(cadSrc).toContain('function showCadOverlayError(');
+		expect(cadSrc).toContain("loadingOverlay?.setAttribute('role', 'alert')");
+		expect(cadSrc).toContain("showCadOverlayError('WebGL is unavailable or blocked in this browser.')");
+		expect(cadSrc).toContain("showCadOverlayError('WebGL context was lost. Restoring automatically, or refresh the page.')");
+		expect(cadSrc).toContain("canvas!.getContext('webgl2', glAttrs)");
+	});
 });
 
 describe('getVisitorInfoCached', () => {

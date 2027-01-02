@@ -83,4 +83,25 @@ describe('Terminal & Lab Extras invariants', () => {
 		expect(extrasTs).toContain('Golden Sample: 6.00 GHz (Good Girl! 🐾)');
 		expect(extrasTs).toContain('scheduleIdleSuspend');
 	});
+
+	it('keeps Lab Extras drawer, Wafer, and Multiplier modals scrollable with pinned headers on short viewports', () => {
+		expect(extrasAstro).toMatch(/\.lab-extras-modal\s*\{[\s\S]*?max-height:\s*calc\(100dvh/);
+		expect(extrasAstro).toMatch(/\.extras-grid\s*\{[\s\S]*?overflow-y:\s*auto/);
+		expect(extrasAstro).toMatch(/\.mult-dialog\s*\{[\s\S]*?overflow:\s*hidden/);
+		expect(extrasAstro).toMatch(/\.mult-body\s*\{[\s\S]*?overflow-y:\s*auto/);
+		expect(extrasAstro).toMatch(/\.wafer-modal-body\s*\{[\s\S]*?overflow-y:\s*auto/);
+		expect(extrasAstro).toContain('@media (max-height: 520px)');
+		expect(extrasAstro).toContain('@media (max-height: 520px) and (min-width: 601px)');
+		expect(extrasTs).not.toContain("extrasModal.style.display = 'block'");
+	});
+
+	it('exposes user-facing Retry control and opaque map loader backdrop in Debug telemetry', () => {
+		const debugSrc = fs.readFileSync(path.join(root, 'src/components/Debug.astro'), 'utf8');
+		const telemetrySrc = fs.readFileSync(path.join(root, 'src/lib/telemetry.ts'), 'utf8');
+		expect(debugSrc).toContain('id="retry-visitor-info-btn"');
+		expect(telemetrySrc).toContain("getElementById('retry-visitor-info-btn')");
+		expect(telemetrySrc).toContain("retryVisitorBtn.classList.remove('hidden')");
+		expect(debugSrc).toMatch(/\.map-applet-loader\s*\{[\s\S]*?rgba\(14,\s*15,\s*18,\s*0\.96\)/);
+		expect(debugSrc).toMatch(/\.map-applet-loader\s*\{[\s\S]*?z-index:\s*1000/);
+	});
 });

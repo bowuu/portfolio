@@ -3410,7 +3410,7 @@ export function initAllEasterEggs(): void {
 		if (extrasModal.classList.contains('hidden')) {
 			updateDrawerActiveUI();
 			extrasModal.classList.remove('hidden');
-			extrasModal.style.display = 'block';
+			extrasModal.style.display = 'flex';
 			document.getElementById('footer-extras-btn')?.setAttribute('aria-expanded', 'true');
 			openModalFocus(extrasModal, document.getElementById('trigger-sphere-btn') || extrasCloseBtn);
 			pushModalHistory('lab-extras-modal', closeLabExtras);

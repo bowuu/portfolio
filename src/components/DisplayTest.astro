@@ -287,7 +287,7 @@
 </section>
 
 <script>
-	import { openModalFocus, closeModalFocus, requestElementFullscreen, exitAnyFullscreen } from '../lib/ui';
+	import { openModalFocus, closeModalFocus, requestElementFullscreen, exitAnyFullscreen, hasActiveModal } from '../lib/ui';
 	import { pushModalHistory, popModalHistory } from '../lib/modalHistory';
 	import { createStarfield, resizeStarfield, stepStarfield, type StarfieldState } from '../lib/starfield';
 	import {
@@ -1621,14 +1621,14 @@
 			const entered = await requestElementFullscreen(viewportWrap);
 			if (entered) {
 				if (!isMotionFullscreen) {
-					await exitAnyFullscreen();
+					await exitAnyFullscreen(viewportWrap);
 				} else {
 					motionEnteredNativeFs = true;
 				}
 			}
 		}
 
-		function exitMotionFullscreen(alsoExitNativeFs = true) {
+		function exitMotionFullscreen(alsoExitNativeFs = true, restoreFocus = true) {
 			if (!viewportWrap || !isMotionFullscreen) return;
 			isMotionFullscreen = false;
 			const shouldExitNative = alsoExitNativeFs && motionEnteredNativeFs;
@@ -1640,24 +1640,34 @@
 			motionFsHud?.classList.add('hidden');
 			document.documentElement.classList.remove('pixel-checker-active');
 			document.body.classList.remove('pixel-checker-active');
-			document.documentElement.style.overflow = '';
-			document.body.style.overflow = '';
+			if (!hasActiveModal()) {
+				document.documentElement.style.overflow = '';
+				document.body.style.overflow = '';
+			}
 			if (shouldExitNative) {
-				void exitAnyFullscreen();
+				void exitAnyFullscreen(viewportWrap);
 			}
 			popModalHistory('motion-fullscreen');
 			requestAnimationFrame(() => {
 				resizeCanvas();
 				drawFrame();
-				openMotionFsBtn?.focus({ preventScroll: true });
+				if (restoreFocus) openMotionFsBtn?.focus({ preventScroll: true });
 			});
+		}
+
+		let pixelEnteredNativeFs = false;
+
+		function isPixelFsOwned(): boolean {
+			const fsEl = getFullscreenElement();
+			return !!fsEl && !!pixelModal && (fsEl === pixelModal || pixelModal.contains(fsEl) || fsEl === document.documentElement);
 		}
 
 		async function openPixelChecker() {
 			if (!pixelModal) return;
 			if (isMotionFullscreen) {
-				exitMotionFullscreen(false);
+				exitMotionFullscreen(false, false);
 			}
+			pixelEnteredNativeFs = false;
 			pixelModal.classList.remove('hidden');
 			openModalFocus(pixelModal, pixelModal);
 			document.documentElement.classList.add('pixel-checker-active');
@@ -1684,19 +1694,27 @@
 			}
 			// Guard against closing while fullscreen transition settled asynchronously
 			if (entered && pixelModal.classList.contains('hidden')) {
-				await exitAnyFullscreen();
+				if (isPixelFsOwned()) await exitAnyFullscreen();
+			} else {
+				pixelEnteredNativeFs = entered;
 			}
 		}
 
 		function closePixelChecker() {
 			if (!pixelModal || pixelModal.classList.contains('hidden')) return;
+			const shouldExitNative = pixelEnteredNativeFs && isPixelFsOwned();
+			pixelEnteredNativeFs = false;
 			pixelModal.classList.add('hidden');
 			closeModalFocus(pixelModal);
 			document.documentElement.classList.remove('pixel-checker-active');
 			document.body.classList.remove('pixel-checker-active');
-			document.documentElement.style.overflow = '';
-			document.body.style.overflow = '';
-			void exitAnyFullscreen();
+			if (!hasActiveModal()) {
+				document.documentElement.style.overflow = '';
+				document.body.style.overflow = '';
+			}
+			if (shouldExitNative) {
+				void exitAnyFullscreen();
+			}
 			stopMovingShapes();
 			starfieldState = null;
 			patternElapsedSec = 0;
@@ -1724,6 +1742,7 @@
 		}
 
 		const onDocumentKeyDown = (e: KeyboardEvent) => {
+			if (e.ctrlKey || e.metaKey || e.altKey) return;
 			if (isMotionFullscreen) {
 				const target = e.target as HTMLElement | null;
 				if (e.key === ' ' && !target?.closest('button, a, input, select, [role="button"]')) {

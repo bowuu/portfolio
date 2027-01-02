@@ -1053,6 +1053,7 @@
 		if (!labEl || !btn || labEl.dataset.bound === '1') return;
 		labEl.dataset.bound = '1';
 		btn.addEventListener('click', runBenchmark);
+		window.addEventListener('pagehide', () => benchmarkAbortCtrl?.abort());
 		if ('IntersectionObserver' in window) {
 			const edgeObs = new IntersectionObserver(
 				(entries) => {

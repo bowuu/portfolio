@@ -99,7 +99,7 @@ const BCAD_HEADER_BYTES = 32;
  * estimates extruded PETG volume (cm³) assuming 6 walls + 20% crosshatch infill.
  */
 export function computeMeshVolumeMetrics(positions, indices, scaleToMm, fallbackBboxCm3 = 1) {
-	if (!positions || !positions.length || !indices || !indices.length || scaleToMm <= 0) {
+	if (!positions || !positions.length || !indices || !indices.length || !Number.isFinite(scaleToMm) || scaleToMm <= 0) {
 		return { meshVolCm3: 0, plasticVolCm3: fallbackBboxCm3 * 0.25 };
 	}
 	let signedVol = 0;

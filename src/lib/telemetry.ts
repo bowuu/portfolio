@@ -509,7 +509,10 @@ export function initTelemetry(): void {
 		});
 	}
 
+	let mapOpenSeq = 0;
+
 	async function openMapApplet(opts: MapAppletOptions) {
+		const seq = ++mapOpenSeq;
 		const { lat, lon, locName, edgeLat, edgeLon, edgeName } = opts;
 		const isRoute = edgeLat !== undefined && edgeLon !== undefined && !!edgeName;
 		const modal = document.getElementById('map-applet-modal');
@@ -570,6 +573,7 @@ export function initTelemetry(): void {
 		}
 		try {
 			const L = await ensureLeaflet();
+			if (seq !== mapOpenSeq || modal.classList.contains('hidden')) return;
 			if (!leafletMap) {
 				leafletMap = L.map(canvas, { zoomControl: true, attributionControl: true });
 				leafletTileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -640,6 +644,7 @@ export function initTelemetry(): void {
 			const hasLoadedTile = canvas.querySelector('.leaflet-tile-loaded') !== null;
 			if (loader && hasLoadedTile) loader.style.display = 'none';
 		} catch {
+			if (seq !== mapOpenSeq || modal.classList.contains('hidden')) return;
 			if (loader) {
 				loader.style.display = 'flex';
 				if (spinnerEl) spinnerEl.style.display = 'none';
@@ -665,28 +670,32 @@ export function initTelemetry(): void {
 		scheduleInvalidateSize();
 	}
 
-	function toggleMapMaximize() {
+	async function toggleMapMaximize() {
 		const modal = document.getElementById('map-applet-modal');
 		if (!modal) return;
 		const currentlyMaximized = !!document.fullscreenElement || modal.classList.contains('is-maximized');
 		const target = !currentlyMaximized;
 		if (target) {
 			updateMapMaximizeUi(true);
-			void requestElementFullscreen(modal);
+			const entered = await requestElementFullscreen(modal);
+			if (entered && modal.classList.contains('hidden')) {
+				await exitAnyFullscreen(modal);
+			}
 		} else {
 			mapNativeFsActive = false;
-			void exitAnyFullscreen();
+			void exitAnyFullscreen(modal);
 			updateMapMaximizeUi(false);
 		}
 	}
 
 	function closeMapApplet() {
+		mapOpenSeq++;
 		const modal = document.getElementById('map-applet-modal');
 		if (!modal || modal.classList.contains('hidden')) return;
 		cancelInvalidateSize();
 		mapNativeFsActive = false;
 		if (document.fullscreenElement === modal) {
-			void exitAnyFullscreen();
+			void exitAnyFullscreen(modal);
 		}
 		updateMapMaximizeUi(false);
 		closeModalFocus(modal);

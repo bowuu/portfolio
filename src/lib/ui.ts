@@ -19,7 +19,7 @@ export function escapeHtml(value: unknown): string {
 		.replace(/'/g, '&#39;');
 }
 
-/** Apply Obsidian Dark or Clean Light theme to the current document without client storage. */
+/** Apply Obsidian Dark or Daylight Neutral theme to the current document without client storage. */
 export function applyTheme(isDark: boolean): void {
 	if (typeof document === 'undefined') return;
 	if (isDark) {
@@ -318,16 +318,17 @@ export async function requestElementFullscreen(el: HTMLElement | null): Promise<
 	return false;
 }
 
-export async function exitAnyFullscreen(): Promise<void> {
+export async function exitAnyFullscreen(expectedEl?: Element | null): Promise<void> {
 	if (typeof document === 'undefined') return;
 	const anyDoc = document as any;
-	const isFs = !!(
+	const fsEl: Element | null =
 		document.fullscreenElement ||
 		anyDoc.webkitFullscreenElement ||
 		anyDoc.mozFullScreenElement ||
-		anyDoc.msFullscreenElement
-	);
-	if (!isFs) return;
+		anyDoc.msFullscreenElement ||
+		null;
+	if (!fsEl) return;
+	if (expectedEl && fsEl !== expectedEl && !expectedEl.contains(fsEl)) return;
 	try {
 		if (document.exitFullscreen) {
 			await document.exitFullscreen();

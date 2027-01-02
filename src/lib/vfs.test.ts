@@ -136,6 +136,14 @@ describe('vfs', () => {
 		expect(depth0.success).toBe(true);
 		expect(depth0.output).toContain('0 directories, 0 files');
 
+		const nanDepth = tree('src', Number.NaN);
+		expect(nanDepth.success).toBe(true);
+		expect(nanDepth.output).toContain('0 directories, 0 files');
+
+		const negDepth = tree('src', -2);
+		expect(negDepth.success).toBe(true);
+		expect(negDepth.output).toContain('0 directories, 0 files');
+
 		const dirsOnly = tree('src', 2, { dirsOnly: true });
 		expect(dirsOnly.success).toBe(true);
 		expect(dirsOnly.output).toContain('components/');

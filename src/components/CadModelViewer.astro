@@ -161,6 +161,7 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 <script>
 	import type * as ThreeTypes from 'three';
 	import { computeMeshVolumeMetrics, decodeBcadBinary } from '../lib/cadMeshCore.mjs';
+	import { hasActiveModal } from '../lib/ui';
 
 	interface ModelMeta {
 		id: string;
@@ -228,6 +229,7 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 		let isSceneStarting = false;
 		let isViewerVisible = false;
 		let isPausedByEasterEgg = false;
+		let sceneStartToken = 0;
 		let animationFrameId: number | null = null;
 		let startAnimationLoop: (() => void) | null = null;
 		let sceneCleanup: (() => void) | null = null;
@@ -293,9 +295,28 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 			if (loadingSpinner) loadingSpinner.style.display = '';
 		});
 
+		function resetCadControlButtons() {
+			document.getElementById('cad-slicer-btn')?.classList.remove('active-slicer');
+			document.getElementById('cad-slicer-btn')?.setAttribute('aria-pressed', 'false');
+			document.getElementById('cad-slicer-hud')?.classList.add('hidden');
+			document.getElementById('cad-centrifuge-btn')?.classList.remove('active-centrifuge');
+			document.getElementById('cad-centrifuge-btn')?.setAttribute('aria-pressed', 'false');
+			document.getElementById('cad-centrifuge-hud')?.classList.add('hidden');
+			document.getElementById('cad-grid-btn')?.classList.add('active');
+			document.getElementById('cad-grid-btn')?.setAttribute('aria-pressed', 'true');
+			document.getElementById('cad-wireframe-btn')?.classList.remove('active');
+			document.getElementById('cad-wireframe-btn')?.setAttribute('aria-pressed', 'false');
+			document.querySelectorAll('.color-dot').forEach((d) => {
+				const isDefault = d.getAttribute('data-color') === '#ea580c';
+				d.classList.toggle('active', isDefault);
+				d.setAttribute('aria-pressed', String(isDefault));
+			});
+		}
+
 		async function startCadScene() {
 			if (isViewerInitialized || isSceneStarting) return;
 			isSceneStarting = true;
+			const startToken = ++sceneStartToken;
 			const loadingOverlay = document.getElementById('cad-loading-overlay');
 			const loadingSpinner = document.getElementById('cad-loading-spinner');
 			const loadingText = document.getElementById('cad-loading-text');
@@ -314,6 +335,7 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 				THREE = threeMod;
 				OrbitControls = orbitMod.OrbitControls;
 			} catch (err) {
+				if (startToken !== sceneStartToken) return;
 				isSceneStarting = false;
 				if (loadingSpinner) loadingSpinner.style.display = 'none';
 				if (loadingText) loadingText.textContent = 'Unable to initialize 3D viewer. Please refresh or try again.';
@@ -323,35 +345,54 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 				return;
 			}
 
-			isSceneStarting = false;
-			isViewerInitialized = true;
+			if (startToken !== sceneStartToken) return;
 
 			const ac = new AbortController();
 			const { signal } = ac;
 
-			const renderer = new THREE.WebGLRenderer({
-				canvas: canvas!,
-				antialias: true,
-				alpha: true,
-				powerPreference: 'high-performance',
-			});
-			renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-			renderer.toneMapping = THREE.ACESFilmicToneMapping;
-			renderer.toneMappingExposure = 1.15;
-			renderer.localClippingEnabled = true;
+			let renderer: ThreeTypes.WebGLRenderer;
+			let scene: ThreeTypes.Scene;
+			let camera: ThreeTypes.PerspectiveCamera;
+			let controls: InstanceType<typeof OrbitControls>;
+			try {
+				renderer = new THREE.WebGLRenderer({
+					canvas: canvas!,
+					antialias: true,
+					alpha: true,
+					powerPreference: 'high-performance',
+				});
+				renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+				renderer.toneMapping = THREE.ACESFilmicToneMapping;
+				renderer.toneMappingExposure = 1.15;
+				renderer.localClippingEnabled = true;
 
-			const initW = Math.max(1, container!.clientWidth);
-			const initH = Math.max(1, container!.clientHeight);
-			const scene = new THREE.Scene();
-			const camera = new THREE.PerspectiveCamera(40, initW / initH, 0.1, 1000);
-			camera.position.set(45, 38, 55);
+				const initW = Math.max(1, container!.clientWidth);
+				const initH = Math.max(1, container!.clientHeight);
+				scene = new THREE.Scene();
+				camera = new THREE.PerspectiveCamera(40, initW / initH, 0.1, 1000);
+				camera.position.set(45, 38, 55);
 
-			const controls = new OrbitControls(camera, canvas!);
-			controls.enableDamping = true;
-			controls.dampingFactor = 0.06;
-			controls.minDistance = 15;
-			controls.maxDistance = 220;
-			controls.maxPolarAngle = Math.PI - 0.02;
+				controls = new OrbitControls(camera, canvas!);
+				controls.enableDamping = true;
+				controls.dampingFactor = 0.06;
+				controls.minDistance = 15;
+				controls.maxDistance = 220;
+				controls.maxPolarAngle = Math.PI - 0.02;
+			} catch (err) {
+				ac.abort();
+				if (startToken !== sceneStartToken) return;
+				isSceneStarting = false;
+				isViewerInitialized = false;
+				if (loadingSpinner) loadingSpinner.style.display = 'none';
+				if (loadingText) loadingText.textContent = 'WebGL is unavailable or blocked in this browser.';
+				loadingDismissEl?.classList.remove('hidden');
+				if (loadingOverlay) loadingOverlay.classList.remove('hidden');
+				console.error('Failed to initialize WebGL viewer:', err);
+				return;
+			}
+
+			isSceneStarting = false;
+			isViewerInitialized = true;
 
 			let isUserInteracting = false;
 			controls.addEventListener('start', () => {
@@ -378,25 +419,13 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 			canvas!.addEventListener(
 				'webglcontextrestored',
 				() => {
+					sceneStartToken++;
 					sceneCleanup?.();
+					sceneCleanup = null;
 					isViewerInitialized = false;
-					// Reset toggle buttons & HUDs to match the freshly recreated scene defaults
-					document.getElementById('cad-slicer-btn')?.classList.remove('active-slicer');
-					document.getElementById('cad-slicer-btn')?.setAttribute('aria-pressed', 'false');
-					document.getElementById('cad-slicer-hud')?.classList.add('hidden');
-					document.getElementById('cad-centrifuge-btn')?.classList.remove('active-centrifuge');
-					document.getElementById('cad-centrifuge-btn')?.setAttribute('aria-pressed', 'false');
-					document.getElementById('cad-centrifuge-hud')?.classList.add('hidden');
-					document.getElementById('cad-grid-btn')?.classList.add('active');
-					document.getElementById('cad-grid-btn')?.setAttribute('aria-pressed', 'true');
-					document.getElementById('cad-wireframe-btn')?.classList.remove('active');
-					document.getElementById('cad-wireframe-btn')?.setAttribute('aria-pressed', 'false');
-					document.querySelectorAll('.color-dot').forEach((d) => {
-						const isDefault = d.getAttribute('data-color') === '#ea580c';
-						d.classList.toggle('active', isDefault);
-						d.setAttribute('aria-pressed', String(isDefault));
-					});
-					startCadScene();
+					isSceneStarting = false;
+					resetCadControlButtons();
+					void startCadScene();
 				},
 				{ signal }
 			);
@@ -680,9 +709,16 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 			window.addEventListener(
 				'keydown',
 				(e) => {
-					if (e.code === 'Space' && isViewerHovered) {
-						const activeEl = document.activeElement;
-						if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')) {
+					if (e.code === 'Space' && isViewerHovered && !e.ctrlKey && !e.metaKey && !e.altKey) {
+						if (hasActiveModal()) return;
+						const activeEl = document.activeElement as HTMLElement | null;
+						const targetEl = e.target as HTMLElement | null;
+						const kbEl = document.getElementById('keyboard-lab');
+						if (kbEl && ((activeEl && kbEl.contains(activeEl)) || (targetEl && kbEl.contains(targetEl)))) {
+							return;
+						}
+						const interactiveSel = 'input, textarea, select, button, a, summary, [contenteditable="true"], [role="button"], [role="slider"]';
+						if (activeEl?.closest(interactiveSel) || targetEl?.closest(interactiveSel)) {
 							return;
 						}
 						e.preventDefault();
@@ -1363,14 +1399,35 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 		);
 		viewerObserver.observe(viewerContainer);
 
-		(canvas as any).__cleanup = () => {
+		const teardown = () => {
+			sceneStartToken++;
 			viewerObserver.disconnect();
 			if (animationFrameId !== null) {
 				cancelAnimationFrame(animationFrameId);
 				animationFrameId = null;
 			}
 			sceneCleanup?.();
+			sceneCleanup = null;
+			startAnimationLoop = null;
+			triggerCentrifugeExternal = null;
+			toggleGridExternal = null;
+			toggleSlicerExternal = null;
+			pendingActions = [];
+			isViewerInitialized = false;
+			isSceneStarting = false;
+			isViewerVisible = false;
+			isPausedByEasterEgg = false;
+			resetCadControlButtons();
 		};
+
+		(canvas as any).__cleanup = teardown;
+		window.addEventListener('pagehide', teardown);
+		window.addEventListener('pageshow', (e) => {
+			if (e.persisted) {
+				viewerObserver.observe(viewerContainer);
+			}
+		});
+		document.addEventListener('astro:before-swap', teardown, { once: true });
 	}
 
 	initCadViewer();

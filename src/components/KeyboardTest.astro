@@ -577,15 +577,25 @@
 		};
 		kbBoard?.addEventListener('scroll', updateScrollFade, { passive: true });
 		window.addEventListener('resize', updateScrollFade, { passive: true });
+		const clearHeldKeys = () => {
+			clearVirtualPulseTimers();
+			activeKeys.clear();
+			allKeyElements.forEach((k) => k.classList.remove('key-pressed'));
+			updateRolloverUI();
+		};
 		kbCard.addEventListener('section-toggle', (e: Event) => {
 			const open = (e as CustomEvent<{ open?: boolean }>)?.detail?.open;
 			if (!open) {
 				soundEngine.suspend();
+				clearHeldKeys();
 			} else {
 				requestAnimationFrame(updateScrollFade);
 			}
 		});
-		window.addEventListener('pagehide', () => soundEngine.dispose());
+		window.addEventListener('pagehide', () => {
+			clearHeldKeys();
+			soundEngine.dispose();
+		});
 		requestAnimationFrame(updateScrollFade);
 
 		// Dynamic Platform Keycap Localization (macOS: Cmd ⌘ & Opt ⌥)

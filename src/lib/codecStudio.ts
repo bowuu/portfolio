@@ -842,16 +842,19 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		}
 	}
 
-	function toggleMaximize() {
+	async function toggleMaximize() {
 		if (!codecModal) return;
 		const currentlyMaximized = !!getFullscreenElement() || codecModal.classList.contains('is-maximized');
 		const target = !currentlyMaximized;
 		if (target) {
 			updateMaximizeUi(true);
-			void requestElementFullscreen(codecModal);
+			const entered = await requestElementFullscreen(codecModal);
+			if (entered && codecModal.classList.contains('hidden')) {
+				await exitAnyFullscreen(codecModal);
+			}
 		} else {
 			codecNativeFsActive = false;
-			void exitAnyFullscreen();
+			void exitAnyFullscreen(codecModal);
 			updateMaximizeUi(false);
 		}
 	}
@@ -1913,7 +1916,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		codecNativeFsActive = false;
 		const fsEl = getFullscreenElement();
 		if (fsEl && codecModal.contains(fsEl)) {
-			void exitAnyFullscreen();
+			void exitAnyFullscreen(codecModal);
 		}
 
 		codecModal.classList.remove('is-maximized');
@@ -2531,7 +2534,7 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 			}
 			const fsEl = getFullscreenElement();
 			if (fsEl && codecModal?.contains(fsEl)) {
-				void exitAnyFullscreen();
+				void exitAnyFullscreen(codecModal);
 				return true;
 			}
 			const curPinBtn = document.getElementById('codec-pin-btn');
@@ -3219,11 +3222,25 @@ export function initCodecStudio(options: CodecStudioOptions = {}): void {
 		document.addEventListener('mozfullscreenchange', onCodecFullscreenChange);
 		document.addEventListener('MSFullscreenChange', onCodecFullscreenChange);
 
+		window.addEventListener('pagehide', () => {
+			activeRunId++;
+			closeActiveCodecs();
+			stopPlayback();
+		});
+
 		window.addEventListener('keydown', (e) => {
+			if (e.ctrlKey || e.metaKey || e.altKey) return;
 			const modal = document.getElementById('codec-applet-modal');
 			if (!modal || modal.classList.contains('hidden')) return;
 
-			if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+			if (
+				e.target instanceof HTMLInputElement ||
+				e.target instanceof HTMLTextAreaElement ||
+				e.target instanceof HTMLSelectElement ||
+				(e.target instanceof HTMLElement && e.target.isContentEditable)
+			) {
+				return;
+			}
 			if (e.code === 'Space') {
 				if (e.target instanceof HTMLElement && e.target.closest('button, a, [role="button"]')) return;
 				e.preventDefault();

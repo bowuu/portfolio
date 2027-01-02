@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isSupportedCadFile } from './cadConverter';
-import { decodeBcadBinary, encodeBcadBinary, mergeMeshesToCadJson, mergeMeshesToTypedCad } from './cadMeshCore.mjs';
+import { convertCadFileToTyped, isSupportedCadFile } from './cadConverter';
+import { computeMeshVolumeMetrics, decodeBcadBinary, encodeBcadBinary, mergeMeshesToCadJson, mergeMeshesToTypedCad } from './cadMeshCore.mjs';
 import { COLO_NAMES, getVisitorInfoCached, haversineKm } from './colo';
 import { COLO_COORDS } from './coloCoords';
 import * as threeCad from './threeCad';
@@ -100,6 +100,20 @@ describe('colo & CAD invariants', () => {
 				},
 			])
 		).toThrow(/non-finite/i);
+	});
+
+	it('handles non-finite scaleToMm in computeMeshVolumeMetrics and rejects 0-byte CAD uploads', async () => {
+		const positions = new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0]);
+		const indices = new Uint16Array([0, 1, 2]);
+		expect(computeMeshVolumeMetrics(positions, indices, Number.NaN, 8)).toEqual({
+			meshVolCm3: 0,
+			plasticVolCm3: 2,
+		});
+		expect(computeMeshVolumeMetrics(positions, indices, Number.POSITIVE_INFINITY, 12)).toEqual({
+			meshVolCm3: 0,
+			plasticVolCm3: 3,
+		});
+		await expect(convertCadFileToTyped(new File([], 'empty.stl'))).rejects.toThrow(/empty/i);
 	});
 
 	it('exports every THREE.* symbol referenced by CadModelViewer and cadConverter', () => {

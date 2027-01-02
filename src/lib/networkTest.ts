@@ -141,6 +141,7 @@ export function createUploadAccumulator(
 			return lastDoneTime;
 		},
 		recordCompletion(chunkBytes: number, reqStart: number, doneNow: number) {
+			if (!Number.isFinite(chunkBytes) || !Number.isFinite(reqStart) || !Number.isFinite(doneNow)) return;
 			if (chunkBytes <= 0 || doneNow < reqStart) return;
 			totalBytes += chunkBytes;
 			completedChunks++;
@@ -205,7 +206,7 @@ export function createUploadAccumulator(
 }
 
 export function formatTransferSize(bytes: number): string {
-	if (bytes <= 0) return '0 KiB';
+	if (!Number.isFinite(bytes) || bytes <= 0) return '0 KiB';
 	if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KiB`;
 	return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }

@@ -162,6 +162,9 @@ export async function convertCadFileToTyped(file: File): Promise<CadTypedModel> 
 		const ext = getFileExtension(file.name);
 		throw new Error(`Unsupported file format "${ext || 'unknown'}". Supported: ${SUPPORTED_CAD_EXTENSIONS.join(', ')}`);
 	}
+	if (file.size === 0) {
+		throw new Error('File is empty (0 bytes).');
+	}
 	if (file.size > MAX_CAD_UPLOAD_BYTES) {
 		throw new Error(`File exceeds the ${Math.round(MAX_CAD_UPLOAD_BYTES / (1024 * 1024))} MB client-side conversion limit.`);
 	}

@@ -6,7 +6,7 @@
 // - 8x8 Carry-Save Array Multiplier Simulator
 // - Zero-G Verlet Collapse, 3D Tilt, CRT Degauss, 3D Silicon Cyclone, Quantum Tunneling, Thermal Cam
 
-import { openModalFocus, closeModalFocus } from './ui';
+import { openModalFocus, closeModalFocus, hasActiveModal } from './ui';
 import { pushModalHistory, popModalHistory, registerEscapeFallback } from './modalHistory';
 
 declare global {
@@ -227,16 +227,20 @@ class ExtrasAudioEngine {
 		} catch {}
 	}
 
+	public stopDegauss() {
+		if (this.activeDegaussStoppers.length > 0) {
+			const prior = this.activeDegaussStoppers.splice(0);
+			prior.forEach((stop) => stop());
+		}
+	}
+
 	public playDegauss() {
 		try {
 			this.init();
 			const out = this.getOutputNode();
 			if (!this.ctx || !out) return;
 			// Stop and disconnect any prior overlapping degauss pulse
-			if (this.activeDegaussStoppers.length > 0) {
-				const prior = this.activeDegaussStoppers.splice(0);
-				prior.forEach((stop) => stop());
-			}
+			this.stopDegauss();
 			const t = this.ctx.currentTime;
 
 			const kickOsc = this.ctx.createOscillator();
@@ -1271,8 +1275,10 @@ export function initAllEasterEggs(): void {
 			zerogHud.classList.add('hidden');
 			zerogHud.style.display = 'none';
 		}
-		document.documentElement.style.overflow = '';
-		document.body.style.overflow = '';
+		if (!hasActiveModal()) {
+			document.documentElement.style.overflow = '';
+			document.body.style.overflow = '';
+		}
 		document.body.style.touchAction = '';
 		window.dispatchEvent(new CustomEvent('resume-cad-render'));
 
@@ -1558,6 +1564,7 @@ export function initAllEasterEggs(): void {
 			window.clearTimeout(degaussStaticTimer);
 			degaussStaticTimer = 0;
 		}
+		audioEngine.stopDegauss();
 		degaussCanvas.style.display = 'block';
 		degaussCanvas.classList.remove('hidden');
 		const ctx = sizeFullscreenCanvas(degaussCanvas);
@@ -1730,6 +1737,7 @@ export function initAllEasterEggs(): void {
 			window.clearTimeout(degaussStaticTimer);
 			degaussStaticTimer = 0;
 		}
+		audioEngine.stopDegauss();
 		if (degaussHud) {
 			degaussHud.classList.add('hidden');
 			degaussHud.style.display = 'none';
@@ -2003,8 +2011,10 @@ export function initAllEasterEggs(): void {
 			sphereCore.classList.add('hidden');
 			sphereCore.style.display = 'none';
 		}
-		document.documentElement.style.overflow = '';
-		document.body.style.overflow = '';
+		if (!hasActiveModal()) {
+			document.documentElement.style.overflow = '';
+			document.body.style.overflow = '';
+		}
 		document.body.style.touchAction = '';
 		window.dispatchEvent(new CustomEvent('resume-cad-render'));
 
@@ -3437,6 +3447,10 @@ export function initAllEasterEggs(): void {
 		easterEggsGlobalBound = true;
 		window.addEventListener('resize', handleResize, { passive: true });
 		window.addEventListener('orientationchange', handleResize);
+		window.addEventListener('pagehide', () => {
+			closeAllActiveModes(true);
+			updateDrawerActiveUI();
+		});
 
 		document.addEventListener('click', (e) => {
 			const target = e.target as HTMLElement;

@@ -154,9 +154,19 @@ describe('networkTest helpers', () => {
 
 	it('formats transfer sizes and classifies upload failures accurately', () => {
 		expect(formatTransferSize(0)).toBe('0 KiB');
+		expect(formatTransferSize(Number.NaN)).toBe('0 KiB');
+		expect(formatTransferSize(Number.POSITIVE_INFINITY)).toBe('0 KiB');
 		expect(formatTransferSize(64 * 1024)).toBe('64 KiB');
 		expect(formatTransferSize(1024 * 1024)).toBe('1.0 MiB');
 		expect(formatTransferSize(152.6 * 1024 * 1024)).toBe('152.6 MiB');
+
+		const acc = createUploadAccumulator(0, 1000);
+		acc.recordCompletion(Number.NaN, 1000, 1500);
+		acc.recordCompletion(1000, Number.NaN, 1500);
+		acc.recordCompletion(1000, 1000, Number.POSITIVE_INFINITY);
+		expect(acc.totalBytes).toBe(0);
+		expect(acc.completedChunks).toBe(0);
+		expect(acc.getThroughputMbps()).toBe(0);
 
 		expect(classifyUploadFailure({ hadProgress: false, timedOut: false })).toBe('blocked');
 		expect(classifyUploadFailure({ hadProgress: true, timedOut: false })).toBe('interrupted');

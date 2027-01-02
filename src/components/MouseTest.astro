@@ -482,6 +482,7 @@
 	import {
 		closeModalFocus,
 		exitAnyFullscreen,
+		hasActiveModal,
 		openModalFocus,
 		requestElementFullscreen,
 	} from '../lib/ui';
@@ -2373,7 +2374,7 @@
 
 			const fsEntered = await requestElementFullscreen(optModal);
 			if (!isModalOpen) {
-				if (fsEntered) await exitAnyFullscreen();
+				if (fsEntered) await exitAnyFullscreen(optModal);
 				return;
 			}
 			enteredFullscreen = fsEntered;
@@ -2389,6 +2390,7 @@
 		function closeOpticalModal() {
 			if (!optModal || !isModalOpen) return;
 			isModalOpen = false;
+			const shouldExitFs = enteredFullscreen;
 			enteredFullscreen = false;
 			stopRefreshProbe();
 			if (isRunActiveState(opticalSm.state)) {
@@ -2401,9 +2403,13 @@
 			closeModalFocus(optModal);
 			document.documentElement.classList.remove('optical-loop-active');
 			document.body.classList.remove('optical-loop-active');
-			document.documentElement.style.overflow = '';
-			document.body.style.overflow = '';
-			exitAnyFullscreen();
+			if (!hasActiveModal()) {
+				document.documentElement.style.overflow = '';
+				document.body.style.overflow = '';
+			}
+			if (shouldExitFs) {
+				void exitAnyFullscreen(optModal);
+			}
 			popModalHistory('optical-loop-modal');
 		}
 
@@ -2525,13 +2531,28 @@
 		});
 
 		window.addEventListener('pagehide', () => {
+			clearTimeout(decayTimer);
+			clearTimeout(stateTimer);
+			clearTimeout(wheelTimer);
+			activeTimers.forEach((t) => clearTimeout(t));
+			activeTimers.clear();
+			if (optResizeRaf) {
+				cancelAnimationFrame(optResizeRaf);
+				optResizeRaf = 0;
+			}
 			stopRefreshProbe();
+			if (isProbing) {
+				finishProbe('Page hidden - Auto-Find stopped.', 'warn');
+			} else if (isRunActiveState(opticalSm.state)) {
+				opticalSm.abort('Page hidden - run aborted.');
+				finalizeRun(true, opticalSm.lastMessage);
+			}
 			cleanupActiveRun(true);
 		});
 
 		// Space launches / arms when overlay is open (ignoring typing inputs and other buttons)
 		document.addEventListener('keydown', (e: KeyboardEvent) => {
-			if (!isModalOpen || e.repeat) return;
+			if (!isModalOpen || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
 			const target = e.target as HTMLElement | null;
 			if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
 				return;
@@ -2584,7 +2605,27 @@
 			window.addEventListener('resize', drawSparkline, { passive: true });
 		}
 
-		inputLabSection.addEventListener('section-toggle', () => {
+		inputLabSection.addEventListener('section-toggle', (e: Event) => {
+			const open = (e as CustomEvent<{ open?: boolean }>)?.detail?.open;
+			if (open === false) {
+				clearTimeout(decayTimer);
+				clearTimeout(wheelTimer);
+				activeTimers.forEach((t) => clearTimeout(t));
+				activeTimers.clear();
+				activePointerBtns.clear();
+				isButtonDown.clear();
+				[lmbEl, rmbEl, wheelEl, thumb1El, thumb2El].forEach((el) => el?.classList.remove('btn-active'));
+				if (notchUpEl) notchUpEl.classList.remove('notch-active');
+				if (notchDownEl) notchDownEl.classList.remove('notch-active');
+				if (reactionState === 'WAITING') {
+					clearTimeout(stateTimer);
+					reactionState = 'IDLE';
+					if (pollReflexBox) pollReflexBox.className = 'poll-reflex-box idle';
+					if (reactionHeadline) reactionHeadline.textContent = 'Click to Test Reflex';
+					if (reactionSub) reactionSub.textContent = 'Move cursor rapidly to test polling';
+				}
+				return;
+			}
 			requestAnimationFrame(() => {
 				drawSparkline();
 			});

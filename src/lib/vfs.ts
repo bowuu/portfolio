@@ -432,6 +432,7 @@ export function tree(pathInput: string = '', maxDepth = 3, options: { dirsOnly?:
 	const resolved = pathInput ? resolvePath(pathInput) : currentWorkingDir;
 	const node = getNode(resolved);
 	const dirsOnly = Boolean(options.dirsOnly);
+	const safeDepth = Number.isFinite(maxDepth) ? Math.max(0, Math.floor(maxDepth)) : 0;
 
 	if (!node) {
 		return { success: false, output: `<span class="term-err">tree: '${escapeHtml(pathInput)}': No such file or directory</span>` };
@@ -445,7 +446,7 @@ export function tree(pathInput: string = '', maxDepth = 3, options: { dirsOnly?:
 	let fileCount = 0;
 
 	function walk(currNode: VFSNode, prefix: string, depth: number) {
-		if (depth > maxDepth || !currNode.children) return;
+		if (depth > safeDepth || !currNode.children) return;
 		const entries = Array.from(currNode.children.values())
 			.filter(c => !c.name.startsWith('.') && (!dirsOnly || c.type === 'dir'))
 			.sort((a, b) => a.name.localeCompare(b.name));

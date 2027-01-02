@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyTheme, closeModalFocus, escapeHtml, openModalFocus } from './ui';
+import { applyTheme, closeModalFocus, escapeHtml, exitAnyFullscreen, openModalFocus } from './ui';
 
 function collectSourceFiles(dir: string): string[] {
 	const files: string[] = [];
@@ -156,6 +156,32 @@ describe('theme & zero-storage invariants', () => {
 			else (globalThis as any).HTMLElement = origHtmlElement;
 			if (origRaf === undefined) delete (globalThis as any).requestAnimationFrame;
 			else (globalThis as any).requestAnimationFrame = origRaf;
+			if (origDoc === undefined) delete (globalThis as any).document;
+			else (globalThis as any).document = origDoc;
+		}
+	});
+
+	it('scopes exitAnyFullscreen to expectedEl and its descendants', async () => {
+		const origDoc = (globalThis as any).document;
+		const exitFullscreen = vi.fn().mockResolvedValue(undefined);
+		const child = { id: 'child' };
+		const other = { id: 'other' };
+		const owner = { contains: (el: unknown) => el === child };
+		const mockDoc: any = { fullscreenElement: other, exitFullscreen };
+		(globalThis as any).document = mockDoc;
+
+		try {
+			await exitAnyFullscreen(owner as unknown as Element);
+			expect(exitFullscreen).not.toHaveBeenCalled();
+
+			mockDoc.fullscreenElement = owner;
+			await exitAnyFullscreen(owner as unknown as Element);
+			expect(exitFullscreen).toHaveBeenCalledTimes(1);
+
+			mockDoc.fullscreenElement = child;
+			await exitAnyFullscreen(owner as unknown as Element);
+			expect(exitFullscreen).toHaveBeenCalledTimes(2);
+		} finally {
 			if (origDoc === undefined) delete (globalThis as any).document;
 			else (globalThis as any).document = origDoc;
 		}

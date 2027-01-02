@@ -680,15 +680,14 @@ const personJsonLd = {
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.03em;
-		background: var(--bg-control);
-		border: 1px solid var(--border-subtle);
-		color: rgb(var(--gray-dark));
+		background: rgba(var(--accent-rgb), 0.12);
+		border: 1px solid rgba(var(--accent-rgb), 0.28);
+		color: #a13205;
 		padding: 0.2em 0.55em;
 		border-radius: 4px;
 	}
 	:global(html[data-theme="dark"]) .proj-badge {
-		background: var(--bg-control);
-		color: rgb(var(--gray-dark));
+		color: var(--accent-text);
 	}
 	.project-meta-strip {
 		margin-top: 0.6em;
@@ -716,9 +715,12 @@ const personJsonLd = {
 		font-weight: 600;
 		padding: 0.2em 0.55em;
 		border-radius: 4px;
-		background: rgba(var(--accent-rgb), 0.12);
-		color: var(--accent-text);
-		border: 1px solid rgba(var(--accent-rgb), 0.28);
+		background: rgba(15, 23, 42, 0.05);
+		color: rgb(var(--gray));
+		border: 1px solid var(--border-subtle);
+	}
+	:global(html[data-theme="dark"]) .tag {
+		background: rgba(255, 255, 255, 0.05);
 	}
 
 	.project-text {

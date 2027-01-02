@@ -11,6 +11,7 @@ import {
 	computeAblRect,
 	computeZoneSweepState,
 	drawChroma444Pattern,
+	drawSubtitleBloomFrame,
 	gammaMatchByte,
 	getAblStep,
 	getSubtitleCue
@@ -129,5 +130,29 @@ describe('panelTests catalog & calibration math', () => {
 			expect(w).toBeGreaterThan(0);
 			expect(h).toBeGreaterThan(0);
 		}
+	});
+
+	it('positions letterbox subtitles above the floating Panel Tests HUD band', () => {
+		const yPositions: number[] = [];
+		const stubCtx = {
+			fillStyle: '',
+			font: '',
+			textAlign: '',
+			textBaseline: '',
+			save() {},
+			restore() {},
+			fillRect() {},
+			fillText(_text: string, _x: number, y: number) {
+				yPositions.push(y);
+			},
+		} as unknown as CanvasRenderingContext2D;
+
+		drawSubtitleBloomFrame(stubCtx, 2560, 1600, 2, 0.2);
+		expect(yPositions.length).toBe(1);
+		expect(yPositions[0]).toBeLessThanOrEqual(1600 - 120 * 2);
+
+		yPositions.length = 0;
+		drawSubtitleBloomFrame(stubCtx, 750, 1624, 2, 0.2);
+		expect(yPositions[0]).toBeLessThanOrEqual(1624 - 120 * 2);
 	});
 });

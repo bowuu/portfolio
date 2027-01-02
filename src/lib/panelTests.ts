@@ -264,7 +264,7 @@ export function drawSubtitleBloomFrame(
 	const cssH = ch / dpr;
 	const fontPx = Math.max(18, Math.min(48, Math.round(cssW * 0.032)));
 	const lineHeight = Math.round(fontPx * 1.32);
-	const bottomMargin = Math.max(76, Math.round(cssH * 0.1));
+	const bottomMargin = Math.max(120, Math.round(cssH * 0.15));
 
 	ctx.save();
 	ctx.font = `700 ${Math.round(fontPx * dpr)}px "Atkinson", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;

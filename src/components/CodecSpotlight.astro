@@ -1508,10 +1508,14 @@
 	.codec-playhead-line {
 		width: 2px;
 		flex: 1;
-		background: #ffffff;
-		box-shadow: 0 0 4px rgba(0, 0, 0, 0.85);
+		background: #0f172a;
+		box-shadow: 0 0 3px rgba(255, 255, 255, 0.85);
 		border-radius: 1px;
 		pointer-events: none;
+	}
+	:global(html[data-theme="dark"]) .codec-playhead-line {
+		background: #ffffff;
+		box-shadow: 0 0 4px rgba(0, 0, 0, 0.85);
 	}
 	.codec-timeline-meta {
 		display: flex;

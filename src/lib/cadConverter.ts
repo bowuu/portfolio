@@ -153,6 +153,16 @@ export function isSupportedCadFile(filename: string): boolean {
 	return SUPPORTED_CAD_EXTENSIONS.includes(getFileExtension(filename));
 }
 
+export function formatCadParseError(formatLabel: string, err: unknown): Error {
+	const raw = err instanceof Error ? err.message : String(err ?? '');
+	if (
+		/no mesh geometry|contains no scene|unsupported file format|empty \(0 bytes\)|exceeds the/i.test(raw)
+	) {
+		return err instanceof Error ? err : new Error(raw);
+	}
+	return new Error(`Unable to parse ${formatLabel} file. The file may be malformed, truncated, or corrupted.`);
+}
+
 /**
  * Converts a user-uploaded CAD file (STEP, IGES, STL, OBJ, 3MF, GLB/GLTF)
  * into compact typed arrays entirely client-side without boxed JS number overhead.
@@ -182,22 +192,28 @@ export async function convertCadFileToTyped(file: File): Promise<CadTypedModel> 
 	};
 
 	if (ext === '.stp' || ext === '.step' || ext === '.igs' || ext === '.iges') {
+		const label = ext === '.igs' || ext === '.iges' ? 'IGES' : 'STEP';
 		const occt = await getOcctInstance();
 		const bytes = new Uint8Array(buffer);
-		const result =
-			ext === '.igs' || ext === '.iges'
-				? occt.ReadIgesFile(bytes, OCCT_TESSELLATION_PARAMS)
-				: occt.ReadStepFile(bytes, OCCT_TESSELLATION_PARAMS);
-		const meshInputs = occtResultToMeshInputs(result);
-		return mergeMeshesToTypedCad(meshInputs, meta) as CadTypedModel;
+		try {
+			const result =
+				label === 'IGES'
+					? occt.ReadIgesFile(bytes, OCCT_TESSELLATION_PARAMS)
+					: occt.ReadStepFile(bytes, OCCT_TESSELLATION_PARAMS);
+			const meshInputs = occtResultToMeshInputs(result);
+			return mergeMeshesToTypedCad(meshInputs, meta) as CadTypedModel;
+		} catch (err) {
+			throw formatCadParseError(label, err);
+		}
 	}
 
 	await import('./threeCad');
 
 	if (ext === '.stl') {
 		const { STLLoader } = await import('three/examples/jsm/loaders/STLLoader.js');
-		const geom = new STLLoader().parse(buffer);
+		let geom: ThreeTypes.BufferGeometry | null = null;
 		try {
+			geom = new STLLoader().parse(buffer);
 			const pos = geom.getAttribute('position');
 			if (!pos || pos.count < 3) {
 				throw new Error('No mesh geometry found in STL file.');
@@ -212,17 +228,22 @@ export async function convertCadFileToTyped(file: File): Promise<CadTypedModel> 
 				},
 			];
 			return mergeMeshesToTypedCad(inputs, meta) as CadTypedModel;
+		} catch (err) {
+			throw formatCadParseError('STL', err);
 		} finally {
-			geom.dispose();
+			geom?.dispose();
 		}
 	}
 
 	if (ext === '.obj') {
 		const { OBJLoader } = await import('three/examples/jsm/loaders/OBJLoader.js');
-		const text = new TextDecoder().decode(buffer);
-		const group = new OBJLoader().parse(text);
+		let group: ThreeTypes.Group | null = null;
 		try {
+			const text = new TextDecoder().decode(buffer);
+			group = new OBJLoader().parse(text);
 			return mergeMeshesToTypedCad(collectThreeObjectMeshes(group), meta) as CadTypedModel;
+		} catch (err) {
+			throw formatCadParseError('OBJ', err);
 		} finally {
 			disposeThreeObject(group);
 		}
@@ -230,9 +251,12 @@ export async function convertCadFileToTyped(file: File): Promise<CadTypedModel> 
 
 	if (ext === '.3mf') {
 		const { ThreeMFLoader } = await import('three/examples/jsm/loaders/3MFLoader.js');
-		const group = new ThreeMFLoader().parse(buffer);
+		let group: ThreeTypes.Group | null = null;
 		try {
+			group = new ThreeMFLoader().parse(buffer);
 			return mergeMeshesToTypedCad(collectThreeObjectMeshes(group), meta) as CadTypedModel;
+		} catch (err) {
+			throw formatCadParseError('3MF', err);
 		} finally {
 			disposeThreeObject(group);
 		}
@@ -240,14 +264,17 @@ export async function convertCadFileToTyped(file: File): Promise<CadTypedModel> 
 
 	if (ext === '.glb' || ext === '.gltf') {
 		const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
-		const gltf = await new Promise<any>((resolve, reject) => {
-			new GLTFLoader().parse(buffer, '', resolve, reject);
-		});
+		let gltf: any = null;
 		try {
+			gltf = await new Promise<any>((resolve, reject) => {
+				new GLTFLoader().parse(buffer, '', resolve, reject);
+			});
 			if (!gltf?.scene) {
 				throw new Error('GLTF/GLB file contains no scene.');
 			}
 			return mergeMeshesToTypedCad(collectThreeObjectMeshes(gltf.scene), meta) as CadTypedModel;
+		} catch (err) {
+			throw formatCadParseError(ext === '.glb' ? 'GLB' : 'GLTF', err);
 		} finally {
 			disposeThreeObject(gltf?.scene);
 		}

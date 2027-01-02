@@ -108,14 +108,17 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 		</div>
 		<div id="cad-slicer-hud" class="cad-slicer-hud hidden">
 			<div class="slicer-hud-info">
-				<span class="slicer-pulse-dot" aria-hidden="true"></span>
-				<span class="slicer-hud-title">FDM TOOLPATH SLICER:</span>
-				<strong id="slicer-hud-layer">Layer {defaultTotalLayers} / {defaultTotalLayers}</strong>
-				<span class="slicer-hud-sub" id="slicer-hud-mm">({defaultHeightMm.toFixed(1)} mm)</span>
-				<span class="slicer-hud-sep" aria-hidden="true">▪</span>
-				<span id="slicer-hud-filament">PETG: ~{defaultFilamentG}g</span>
-				<span class="slicer-hud-sep" aria-hidden="true">▪</span>
-				<span id="slicer-hud-time">Est: {defaultTimeText}</span>
+				<span class="slicer-hud-group">
+					<span class="slicer-pulse-dot" aria-hidden="true"></span>
+					<span class="slicer-hud-title">FDM TOOLPATH SLICER:</span>
+					<strong id="slicer-hud-layer">Layer {defaultTotalLayers} / {defaultTotalLayers}</strong>
+					<span class="slicer-hud-sub" id="slicer-hud-mm">({defaultHeightMm.toFixed(1)} mm)</span>
+				</span>
+				<span class="slicer-hud-group">
+					<span id="slicer-hud-filament">PETG: ~{defaultFilamentG}g</span>
+					<span class="slicer-hud-sep" aria-hidden="true">▪</span>
+					<span id="slicer-hud-time">Est: {defaultTimeText}</span>
+				</span>
 			</div>
 			<div class="slicer-slider-bar">
 				<span class="slicer-bound">0mm</span>
@@ -290,6 +293,8 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 		loadingDismissEl?.addEventListener('click', () => {
 			const loadingOverlay = document.getElementById('cad-loading-overlay');
 			loadingOverlay?.classList.add('hidden');
+			loadingOverlay?.classList.remove('is-error');
+			loadingOverlay?.setAttribute('role', 'status');
 			loadingDismissEl.classList.add('hidden');
 			const loadingSpinner = document.getElementById('cad-loading-spinner');
 			if (loadingSpinner) loadingSpinner.style.display = '';
@@ -321,6 +326,8 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 			const loadingSpinner = document.getElementById('cad-loading-spinner');
 			const loadingText = document.getElementById('cad-loading-text');
 			loadingDismissEl?.classList.add('hidden');
+			loadingOverlay?.classList.remove('is-error');
+			loadingOverlay?.setAttribute('role', 'status');
 			if (loadingSpinner) loadingSpinner.style.display = '';
 			if (loadingText) loadingText.textContent = 'Loading 3D CAD Mesh...';
 			if (loadingOverlay) loadingOverlay.classList.remove('hidden');
@@ -339,6 +346,8 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 				isSceneStarting = false;
 				if (loadingSpinner) loadingSpinner.style.display = 'none';
 				if (loadingText) loadingText.textContent = 'Unable to initialize 3D viewer. Please refresh or try again.';
+				loadingOverlay?.classList.add('is-error');
+				loadingOverlay?.setAttribute('role', 'alert');
 				loadingDismissEl?.classList.remove('hidden');
 				if (loadingOverlay) loadingOverlay.classList.remove('hidden');
 				console.error('Failed to load Three.js:', err);
@@ -385,6 +394,8 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 				isViewerInitialized = false;
 				if (loadingSpinner) loadingSpinner.style.display = 'none';
 				if (loadingText) loadingText.textContent = 'WebGL is unavailable or blocked in this browser.';
+				loadingOverlay?.classList.add('is-error');
+				loadingOverlay?.setAttribute('role', 'alert');
 				loadingDismissEl?.classList.remove('hidden');
 				if (loadingOverlay) loadingOverlay.classList.remove('hidden');
 				console.error('Failed to initialize WebGL viewer:', err);
@@ -458,6 +469,11 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 					secondary: dark ? 0x384556 : 0xb8c4d4,
 				};
 			}
+			function getToolpathGridColors(dark: boolean) {
+				return dark
+					? { primary: 0x38bdf8, secondary: 0x0ea5e9, opacity: 0.55 }
+					: { primary: 0x0284c7, secondary: 0x0369a1, opacity: 0.62 };
+			}
 			const { primary: gridPrimary, secondary: gridSecondary } = getGridColors(isDark);
 			let grid = new THREE.GridHelper(80, 20, gridPrimary, gridSecondary);
 			grid.position.y = -18;
@@ -478,6 +494,16 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 				grid.position.y = prevY;
 				grid.visible = prevVis;
 				scene.add(grid);
+
+				const tpColors = getToolpathGridColors(dark);
+				toolpathGroup.remove(toolpathGrid);
+				toolpathGrid.geometry.dispose();
+				disposeHelperMaterial(toolpathGrid.material);
+				toolpathGrid = new THREE.GridHelper(60, 30, tpColors.primary, tpColors.secondary);
+				(toolpathGrid.material as ThreeTypes.Material).transparent = true;
+				(toolpathGrid.material as ThreeTypes.Material).opacity = tpColors.opacity;
+				toolpathGroup.add(toolpathGrid);
+
 				if (isViewerVisible && !isPausedByEasterEgg) {
 					renderer.render(scene, camera);
 				}
@@ -497,9 +523,10 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 			// Slicer Toolpath Plane & Group
 			const slicePlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1000);
 			const toolpathGroup = new THREE.Group();
-			const toolpathGrid = new THREE.GridHelper(60, 30, 0x38bdf8, 0x0ea5e9);
+			const initTpColors = getToolpathGridColors(isDark);
+			let toolpathGrid = new THREE.GridHelper(60, 30, initTpColors.primary, initTpColors.secondary);
 			(toolpathGrid.material as ThreeTypes.Material).transparent = true;
-			(toolpathGrid.material as ThreeTypes.Material).opacity = 0.55;
+			(toolpathGrid.material as ThreeTypes.Material).opacity = initTpColors.opacity;
 			toolpathGroup.add(toolpathGrid);
 			scene.add(toolpathGroup);
 			toolpathGroup.visible = false;
@@ -934,6 +961,8 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 				}
 
 				loadingDismissBtn?.classList.add('hidden');
+				loadingOverlay?.classList.remove('is-error');
+				loadingOverlay?.setAttribute('role', 'status');
 				if (loadingSpinner) loadingSpinner.style.display = '';
 				if (loadingText) loadingText.textContent = 'Loading 3D CAD Mesh...';
 				if (loadingOverlay) loadingOverlay.classList.remove('hidden');
@@ -969,6 +998,8 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 						if (seq === activeLoadSeq && loadingOverlay) {
 							if (loadingSpinner) loadingSpinner.style.display = 'none';
 							if (loadingText) loadingText.textContent = 'Unable to load CAD mesh. Select another model or retry.';
+							loadingOverlay.classList.add('is-error');
+							loadingOverlay.setAttribute('role', 'alert');
 							loadingDismissBtn?.classList.remove('hidden');
 							loadingOverlay.classList.remove('hidden');
 						}
@@ -1051,6 +1082,8 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 				const loadingText = document.getElementById('cad-loading-text');
 				const loadingDismissBtn = document.getElementById('cad-loading-dismiss');
 				loadingDismissBtn?.classList.add('hidden');
+				loadingOverlay?.classList.remove('is-error');
+				loadingOverlay?.setAttribute('role', 'status');
 				if (loadingSpinner) loadingSpinner.style.display = '';
 				if (loadingText) loadingText.textContent = `Converting ${file.name}...`;
 				if (loadingOverlay) loadingOverlay.classList.remove('hidden');
@@ -1099,6 +1132,8 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 					if (seq === activeLoadSeq && loadingOverlay) {
 						if (loadingSpinner) loadingSpinner.style.display = 'none';
 						if (loadingText) loadingText.textContent = err?.message || 'Unable to convert CAD file.';
+						loadingOverlay.classList.add('is-error');
+						loadingOverlay.setAttribute('role', 'alert');
 						loadingDismissBtn?.classList.remove('hidden');
 						loadingOverlay.classList.remove('hidden');
 					}
@@ -1220,6 +1255,10 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 
 			if (resetCamBtn) {
 				resetCamBtn.addEventListener('click', () => {
+					if (centrifugeActive) setCentrifuge(false);
+					centrifugeSpeed = 0;
+					currentRpm = 0;
+					modelGroup.position.set(0, 0, 0);
 					modelGroup.rotation.y = 0;
 					camera.position.set(45, 38, 55);
 					controls.target.set(0, (activeModelMaxY + activeModelMinY) / 2, 0);
@@ -1632,7 +1671,7 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 	}
 	.cad-slicer-hud {
 		position: absolute;
-		top: 54px;
+		top: 12px;
 		left: 50%;
 		transform: translateX(-50%);
 		background: rgba(15, 23, 42, 0.92);
@@ -1644,13 +1683,13 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 		font-size: 0.74em;
 		letter-spacing: 0.03em;
-		padding: 0.5em 1em;
+		padding: 0.48em 0.95em;
 		border-radius: 12px;
 		display: flex;
 		flex-direction: column;
-		gap: 0.4em;
+		gap: 0.38em;
 		z-index: 10;
-		max-width: 90%;
+		max-width: 92%;
 		width: 440px;
 		pointer-events: auto;
 	}
@@ -1661,19 +1700,26 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		gap: 0.45em;
+		gap: 0.28em 0.65em;
 		flex-wrap: wrap;
+	}
+	.slicer-hud-group {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.42em;
+		white-space: nowrap;
 	}
 	.slicer-pulse-dot {
 		width: 8px;
 		height: 8px;
 		border-radius: 50%;
-		background: #0ea5e9;
+		background: #38bdf8;
 		box-shadow: 0 0 8px #0ea5e9;
 		animation: pulseDot 0.8s infinite alternate ease-in-out;
 	}
 	.slicer-hud-title {
-		color: #0ea5e9;
+		color: #38bdf8;
 		font-weight: 700;
 	}
 	.slicer-hud-sub {
@@ -1785,6 +1831,14 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 		background: rgba(22, 22, 25, 0.88);
 		color: #fafafa;
 	}
+	.cad-loading.is-error {
+		color: var(--danger-text);
+		background: rgba(254, 242, 242, 0.92);
+	}
+	:global(html[data-theme="dark"]) .cad-loading.is-error {
+		color: var(--danger-text);
+		background: rgba(24, 16, 18, 0.92);
+	}
 	.cad-loading.hidden {
 		display: none;
 	}
@@ -1888,10 +1942,14 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 		height: 24px;
 		border-radius: 50%;
 		border: none;
+		box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.22);
 		cursor: pointer;
 		padding: 0;
 		box-sizing: border-box;
 		transition: transform 0.15s ease, box-shadow 0.15s ease;
+	}
+	:global(html[data-theme="dark"]) .color-dot {
+		box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
 	}
 	@media (hover: hover) {
 		.color-dot:hover {
@@ -2002,6 +2060,24 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 		.cad-drag-hint .hint-mobile {
 			display: inline;
 		}
+		.cad-slicer-hud {
+			top: auto;
+			bottom: 10px;
+			width: calc(100% - 20px);
+			max-width: calc(100% - 20px);
+			padding: 0.42em 0.72em;
+			font-size: 0.68em;
+			box-sizing: border-box;
+		}
+		.slicer-hud-group {
+			flex-wrap: wrap;
+			white-space: normal;
+			row-gap: 0.15em;
+			column-gap: 0.35em;
+		}
+		.canvas-wrapper:has(.cad-slicer-hud:not(.hidden)) .cad-drag-hint {
+			display: none;
+		}
 		.cad-viewer-footer {
 			flex-direction: row;
 			flex-wrap: wrap;
@@ -2012,9 +2088,14 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 		}
 	}
 
-	@media (max-width: 380px) {
-		.cad-centrifuge-hud,
+	@media (max-width: 960px) and (min-width: 681px) {
 		.cad-slicer-hud {
+			top: 52px;
+		}
+	}
+
+	@media (max-width: 380px) {
+		.cad-centrifuge-hud {
 			top: 82px;
 		}
 	}

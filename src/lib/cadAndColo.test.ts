@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { convertCadFileToTyped, isSupportedCadFile } from './cadConverter';
+import { convertCadFileToTyped, formatCadParseError, isSupportedCadFile } from './cadConverter';
 import { computeMeshVolumeMetrics, decodeBcadBinary, encodeBcadBinary, mergeMeshesToCadJson, mergeMeshesToTypedCad } from './cadMeshCore.mjs';
 import { COLO_NAMES, getVisitorInfoCached, haversineKm } from './colo';
 import { COLO_COORDS } from './coloCoords';
@@ -114,6 +114,17 @@ describe('colo & CAD invariants', () => {
 			plasticVolCm3: 3,
 		});
 		await expect(convertCadFileToTyped(new File([], 'empty.stl'))).rejects.toThrow(/empty/i);
+	});
+
+	it('normalizes malformed CAD parser errors into readable messages while preserving explicit validation errors', async () => {
+		expect(formatCadParseError('STL', new RangeError('Offset is outside the bounds of the DataView')).message).toBe(
+			'Unable to parse STL file. The file may be malformed, truncated, or corrupted.'
+		);
+		const explicit = new Error('No mesh geometry found in STL file.');
+		expect(formatCadParseError('STL', explicit)).toBe(explicit);
+		await expect(convertCadFileToTyped(new File(['not a real stl'], 'broken.stl'))).rejects.toThrow(
+			/unable to parse stl file/i
+		);
 	});
 
 	it('exports every THREE.* symbol referenced by CadModelViewer and cadConverter', () => {

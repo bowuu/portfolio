@@ -182,7 +182,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
 		}
 
 		// Extract and normalize connection IP (prefer Cloudflare's verified cf-connecting-ip edge header)
-		const cfIp = request.headers.get('cf-connecting-ip');
+		const cfIp = request.headers.get('cf-connecting-ip')?.trim();
 		const rawIp = cfIp ||
 			(request.headers.get('x-forwarded-for')?.split(',')[0].trim()) ||
 			'127.0.0.1';

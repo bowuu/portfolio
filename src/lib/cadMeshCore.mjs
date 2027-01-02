@@ -183,6 +183,9 @@ export function mergeMeshesToTypedCad(meshInputs, meta = {}) {
 		const p = m.pos;
 		for (let i = 0; i < p.length; i += 3) {
 			const x = p[i], y = p[i + 1], z = p[i + 2];
+			if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+				throw new Error('Mesh contains non-finite vertex coordinates.');
+			}
 			if (x < minX) minX = x;
 			if (x > maxX) maxX = x;
 			if (y < minY) minY = y;

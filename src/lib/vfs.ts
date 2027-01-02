@@ -352,7 +352,7 @@ export function headFile(pathInput: string, numLines = 10): { success: boolean; 
 	}
 
 	const lines = (node.content ?? '').split('\n');
-	const count = Math.max(0, Math.floor(numLines));
+	const count = Number.isFinite(numLines) ? Math.max(0, Math.floor(numLines)) : 0;
 	if (count === 0) return { success: true, output: '' };
 	const slice = lines.slice(0, count);
 	return { success: true, output: escapeHtml(slice.join('\n')) };
@@ -373,7 +373,7 @@ export function tailFile(pathInput: string, numLines = 10): { success: boolean; 
 	}
 
 	const lines = (node.content ?? '').split('\n');
-	const count = Math.max(0, Math.floor(numLines));
+	const count = Number.isFinite(numLines) ? Math.max(0, Math.floor(numLines)) : 0;
 	if (count === 0) return { success: true, output: '' };
 	const slice = lines.slice(-count);
 	return { success: true, output: escapeHtml(slice.join('\n')) };

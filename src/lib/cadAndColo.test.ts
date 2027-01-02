@@ -81,6 +81,27 @@ describe('colo & CAD invariants', () => {
 		expect(Array.from(decoded.indices)).toEqual([0, 1, 2]);
 	});
 
+	it('rejects non-finite vertex coordinates in mergeMeshesToTypedCad', () => {
+		expect(() =>
+			mergeMeshesToTypedCad([
+				{
+					positions: new Float32Array([0, 0, 0, Number.NaN, 1, 0, 0, 0, 1]),
+					normals: null,
+					indices: null,
+				},
+			])
+		).toThrow(/non-finite/i);
+		expect(() =>
+			mergeMeshesToTypedCad([
+				{
+					positions: new Float32Array([0, 0, 0, Number.POSITIVE_INFINITY, 1, 0, 0, 0, 1]),
+					normals: null,
+					indices: null,
+				},
+			])
+		).toThrow(/non-finite/i);
+	});
+
 	it('exports every THREE.* symbol referenced by CadModelViewer and cadConverter', () => {
 		const files = [
 			path.resolve(process.cwd(), 'src/components/CadModelViewer.astro'),

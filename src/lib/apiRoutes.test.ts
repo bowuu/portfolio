@@ -343,4 +343,32 @@ describe('API routes', () => {
 		expect(await res.json()).toEqual({ count: 312 });
 		expect(runSpy).not.toHaveBeenCalled();
 	});
+
+	it('POST /api/visitor-counter ignores whitespace-only cf-connecting-ip and falls back to x-forwarded-for', async () => {
+		const { normalizeIpForHash, sha256Hex } = await import('./visitorHash');
+		const ownerHash = await sha256Hex(`${normalizeIpForHash('203.0.113.42')}::owner-salt`);
+
+		mockEnv.VISITOR_SALT = 'owner-salt';
+		mockEnv.OWNER_IP_HASHES = ownerHash;
+		const batchSpy = vi.fn();
+		mockEnv.DB = createMockD1({
+			onBatch: batchSpy,
+			onFirst: () => ({ count: 400 }),
+		});
+
+		const { POST } = await import('../pages/api/visitor-counter');
+		const req = new Request('https://brob.uk/api/visitor-counter', {
+			method: 'POST',
+			headers: {
+				'user-agent': 'Mozilla/5.0 Chrome/130.0',
+				'cf-connecting-ip': '   ',
+				'x-forwarded-for': '203.0.113.42, 10.0.0.1',
+				'sec-fetch-site': 'same-origin',
+			},
+		});
+		const res = await POST(asContext({ request: req, locals: {} }));
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ count: 400 });
+		expect(batchSpy).not.toHaveBeenCalled();
+	});
 });

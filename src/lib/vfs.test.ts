@@ -120,6 +120,11 @@ describe('vfs', () => {
 		expect(t0.success).toBe(true);
 		expect(t0.output).toBe('');
 
+		expect(headFile('package.json', Number.NaN)).toEqual({ success: true, output: '' });
+		expect(tailFile('package.json', Number.NaN)).toEqual({ success: true, output: '' });
+		expect(headFile('package.json', Number.POSITIVE_INFINITY)).toEqual({ success: true, output: '' });
+		expect(tailFile('package.json', Number.POSITIVE_INFINITY)).toEqual({ success: true, output: '' });
+
 		expect(headFile('src', 5).success).toBe(false);
 		expect(tailFile('src', 5).success).toBe(false);
 		expect(headFile('missing.txt', 5).success).toBe(false);

@@ -3385,6 +3385,7 @@ export function initAllEasterEggs(): void {
 	});
 	document.getElementById('trigger-multiplier-btn')?.addEventListener('click', () => {
 		closeLabExtras(false);
+		document.getElementById('footer-extras-btn')?.focus({ preventScroll: true });
 		if (isMultiplier) closeMultiplier();
 		else openMultiplier();
 	});
@@ -3410,6 +3411,7 @@ export function initAllEasterEggs(): void {
 	});
 	document.getElementById('trigger-wafer-btn')?.addEventListener('click', () => {
 		closeLabExtras(false);
+		document.getElementById('footer-extras-btn')?.focus({ preventScroll: true });
 		const waferModal = document.getElementById('wafer-modal');
 		if (waferModal && !waferModal.classList.contains('hidden')) window.__closeWaferMap?.();
 		else window.__openWaferMap?.();

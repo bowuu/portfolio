@@ -64,7 +64,7 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 			<button id="cad-slicer-btn" class="cad-mini-btn" type="button" aria-pressed="false" title="Interactive FDM Slicer Layer View">Slicer</button>
 			<button id="cad-orient-btn" class="cad-mini-btn hidden" type="button" aria-pressed="false" title="Toggle CAD Z-Up vs Three.js Y-Up axis">Axis: Y-Up</button>
 			<button id="cad-export-json-btn" class="cad-mini-btn cad-download-btn hidden" type="button" title="Export converted high-quality mesh as .JSON">Export .JSON</button>
-			<a id="cad-download-btn" class="cad-mini-btn cad-download-btn" href={defaultModel.stepFile} download={defaultModel.file} title={`Download ${defaultModel.name} (${defaultModel.file})`} aria-label="Download .STP (CAD STEP File)">
+			<a id="cad-download-btn" class="cad-mini-btn cad-download-btn" href={defaultModel.stepFile} download={defaultModel.file} title={`Download ${defaultModel.name} (${defaultModel.file})`}>
 				<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 					<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
 					<polyline points="7 10 12 15 17 10"></polyline>
@@ -102,7 +102,8 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 			<button id="cad-grid-btn" class="cad-mini-btn active" type="button" aria-pressed="true" title="Toggle XY Build Plate Grid">Grid</button>
 			<button id="cad-wireframe-btn" class="cad-mini-btn" type="button" aria-pressed="false" title="Toggle Wireframe Overlay">Wireframe</button>
 		</div>
-		<div id="cad-centrifuge-hud" class="cad-centrifuge-hud hidden" role="status" aria-live="polite">
+		<span id="cad-live-status" class="cad-sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
+		<div id="cad-centrifuge-hud" class="cad-centrifuge-hud hidden" aria-live="off">
 			<span class="hud-pulse-dot" aria-hidden="true"></span>
 			<span>CENTRIFUGE STRESS TEST: <strong id="hud-rpm-val">0 RPM</strong> ▪ PEAK LOAD: <strong id="hud-g-val">0G</strong> ▪ DYNAMIC IMBALANCE: <span id="hud-vib-val">0.0G</span></span>
 		</div>
@@ -693,6 +694,7 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 			};
 
 			function setCentrifuge(active: boolean) {
+				const changed = centrifugeActive !== active;
 				centrifugeActive = active;
 				if (slicerActive && active) setSlicer(false);
 				if (centrifugeBtn) {
@@ -701,6 +703,15 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 				}
 				if (centrifugeHud) {
 					centrifugeHud.classList.toggle('hidden', !active);
+				}
+				if (changed) {
+					const liveEl = document.getElementById('cad-live-status');
+					if (liveEl) {
+						liveEl.textContent = '';
+						requestAnimationFrame(() => {
+							liveEl.textContent = active ? 'Centrifuge stress test started' : 'Centrifuge stress test stopped';
+						});
+					}
 				}
 				startAnimationLoop?.();
 			}
@@ -1544,6 +1555,10 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 	.model-select:focus {
 		border-color: var(--accent);
 	}
+	.model-select:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
 	@media (hover: hover) {
 		.model-select:hover {
 			border-color: var(--accent);
@@ -1804,6 +1819,10 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 		display: block;
 		outline: none;
 		touch-action: none;
+	}
+	#cad-canvas:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
 	}
 
 	.cad-loading {

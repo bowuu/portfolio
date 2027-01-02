@@ -6,6 +6,7 @@ import { computeMeshVolumeMetrics, decodeBcadBinary, encodeBcadBinary, mergeMesh
 import { COLO_NAMES, getVisitorInfoCached, haversineKm } from './colo';
 import { COLO_COORDS } from './coloCoords';
 import * as threeCad from './threeCad';
+import { patchOcctNoEval } from '../../scripts/occtPatch.mjs';
 import manifest from '../../public/models/manifest.json';
 
 describe('colo & CAD invariants', () => {
@@ -218,5 +219,20 @@ describe('getVisitorInfoCached', () => {
 		expect(await getVisitorInfoCached()).toEqual({ coloCode: 'FRA' });
 		expect(await getVisitorInfoCached({ forceRefresh: true })).toEqual({ coloCode: 'AMS' });
 		expect(fetchMock).toHaveBeenCalledTimes(4);
+	});
+});
+
+describe('occt-import-js CSP zero-eval patch', () => {
+	it('removes both embind newFunc(Function) codegen sites and throws on drifted input', () => {
+		const raw = fs.readFileSync(
+			path.resolve(process.cwd(), 'node_modules/occt-import-js/dist/occt-import-js.js'),
+			'utf8'
+		);
+		expect(raw).toContain('newFunc(Function,');
+		const patched = patchOcctNoEval(raw);
+		expect(patched).not.toContain('newFunc(Function,');
+		expect(patched).toContain('cppInvokerFunc.apply(null,wired)');
+		expect(patched).toContain('reflectConstruct(func,argsList)');
+		expect(() => patchOcctNoEval('function drifted() {}')).toThrow(/craftInvokerFunction/);
 	});
 });

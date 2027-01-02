@@ -61,7 +61,7 @@
 					</svg>
 				</button>
 				<input type="range" id="audio-volume-slider" min="0" max="1" step="0.05" value="0.5" class="vol-slider" aria-label="Output Volume" />
-				<button type="button" id="audio-vol-text" class="vol-text mono" title="Set volume to 100%" aria-label="Toggle 100% Volume">50%</button>
+				<button type="button" id="audio-vol-text" class="vol-text mono" title="Set volume to 100%" aria-label="50% volume, set to 100%">50%</button>
 			</div>
 		</div>
 	</div>
@@ -494,10 +494,13 @@
 			const pct = Math.round(val * 100);
 			if (volText) {
 				volText.textContent = `${pct}%`;
-				const volLabel = pct >= 100
+				const volTitle = pct >= 100
 					? `Restore ${Math.round(lastPreMaxVol * 100)}% volume`
 					: 'Set volume to 100%';
-				volText.title = volLabel;
+				const volLabel = pct >= 100
+					? `${pct}% volume, restore ${Math.round(lastPreMaxVol * 100)}%`
+					: `${pct}% volume, set to 100%`;
+				volText.title = volTitle;
 				volText.setAttribute('aria-label', volLabel);
 			}
 
@@ -3335,7 +3338,7 @@
 	}
 	:global(html[data-theme="dark"]) .tone-pill.green {
 		background: rgba(34, 197, 94, 0.2) !important;
-		color: #22c55e !important;
+		color: #4ade80 !important;
 	}
 
 	.tone-pill.warn {
@@ -3344,7 +3347,7 @@
 	}
 	:global(html[data-theme="dark"]) .tone-pill.warn {
 		background: rgba(239, 68, 68, 0.2) !important;
-		color: #f87171 !important;
+		color: #fca5a5 !important;
 	}
 
 	.tone-pill.pink {
@@ -3353,7 +3356,7 @@
 	}
 	:global(html[data-theme="dark"]) .tone-pill.pink {
 		background: rgba(236, 72, 153, 0.2) !important;
-		color: #ec4899 !important;
+		color: #f9a8d4 !important;
 	}
 
 	.tone-pill.white {

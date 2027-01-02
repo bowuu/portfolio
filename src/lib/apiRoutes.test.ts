@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { APIContext } from 'astro';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -72,6 +74,9 @@ describe('API routes', () => {
 			expect(res.status).toBe(204);
 			expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
 			expect(res.headers.get('X-Frame-Options')).toBe('DENY');
+			expect(res.headers.get('X-Robots-Tag')).toBe('noindex');
+			expect(res.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
+			expect(res.headers.get('Content-Security-Policy')).toBe("default-src 'none'; frame-ancestors 'none'");
 			expect(res.headers.get('Strict-Transport-Security')).toContain('max-age=31536000');
 			expect(res.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
 			expect(res.headers.get('Cache-Control')).toContain('no-store');
@@ -103,6 +108,8 @@ describe('API routes', () => {
 		expect(res.status).toBe(200);
 		expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
 		expect(res.headers.get('X-Frame-Options')).toBe('DENY');
+		expect(res.headers.get('X-Robots-Tag')).toBe('noindex');
+		expect(res.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
 		expect(res.headers.get('Strict-Transport-Security')).toContain('max-age=31536000');
 		expect(res.headers.get('Content-Security-Policy')).toBe("default-src 'none'; frame-ancestors 'none'");
 		expect(res.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
@@ -119,6 +126,8 @@ describe('API routes', () => {
 		const localRes = await mod.GET(asContext({}));
 		expect(localRes.status).toBe(200);
 		expect(localRes.headers.get('Strict-Transport-Security')).toContain('max-age=31536000');
+		expect(localRes.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
+		expect(localRes.headers.get('X-Robots-Tag')).toBe('noindex');
 		expect(localRes.headers.get('Content-Security-Policy')).toBe("default-src 'none'; frame-ancestors 'none'");
 		expect(await localRes.json()).toEqual({ count: 100, mode: 'local' });
 
@@ -370,5 +379,23 @@ describe('API routes', () => {
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ count: 400 });
 		expect(batchSpy).not.toHaveBeenCalled();
+	});
+});
+
+describe('public/_headers security & caching invariants', () => {
+	it('keeps CSP free of unsafe-eval and avoids overlapping /models/* Cache-Control rules', () => {
+		const raw = fs.readFileSync(path.resolve(process.cwd(), 'public/_headers'), 'utf8');
+		expect(raw).toMatch(/Content-Security-Policy:.*'wasm-unsafe-eval'/);
+		expect(raw).not.toContain("'unsafe-eval'");
+		expect(raw).toContain('fullscreen=(self)');
+		expect(raw).toContain('midi=()');
+		expect(raw).toContain('magnetometer=()');
+		expect(raw).not.toMatch(/^\/api\//m);
+		expect(raw).not.toMatch(/^\/models\/\*$/m);
+		expect(raw).toMatch(/^\/models\/manifest\.json$/m);
+		expect(raw).toMatch(/^\/models\/\*\.bin$/m);
+		expect(raw).toMatch(/^\/models\/\*\.stp$/m);
+		expect(raw).toMatch(/^\/fonts\/\*\r?\n\s+Cache-Control: public, max-age=31536000/m);
+		expect(raw).toMatch(/^\/dog\.webp\r?\n\s+Cache-Control: public, max-age=2592000/m);
 	});
 });

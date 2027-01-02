@@ -3,6 +3,7 @@ import { defineConfig } from "astro/config";
 import sitemap from "@astrojs/sitemap";
 import cloudflare from "@astrojs/cloudflare";
 import { execSync } from "node:child_process";
+import { patchOcctNoEval } from "./scripts/occtPatch.mjs";
 
 // Automatically extract latest git commit information at build time
 let gitCommitDate = "";
@@ -48,6 +49,17 @@ function occtBrowserNodeShims() {
     /** @param {string} id */
     load(id) {
       if (id === STUB_ID) return "export default {};";
+      return null;
+    },
+    /**
+     * @param {string} code
+     * @param {string} id
+     */
+    transform(code, id) {
+      const normalized = id.replace(/\\/g, "/").split("?")[0];
+      if (normalized.endsWith("/occt-import-js/dist/occt-import-js.js")) {
+        return { code: patchOcctNoEval(code), map: null };
+      }
       return null;
     },
   };

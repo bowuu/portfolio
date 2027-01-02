@@ -586,4 +586,31 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 			background: rgba(var(--gray-light), 0.5);
 		}
 	}
+	@media (max-width: 680px) {
+		nav {
+			padding: 0.35em 0;
+		}
+		.header-tools {
+			gap: 0.375rem;
+		}
+	}
+	@media (max-width: 680px), (pointer: coarse) {
+		.social-links a {
+			min-width: 40px;
+			min-height: 40px;
+			justify-content: center;
+		}
+		.mobile-menu-btn,
+		.terminal-toggle-btn,
+		:global(#theme-toggle.theme-toggle) {
+			position: relative;
+		}
+		.mobile-menu-btn::after,
+		.terminal-toggle-btn::after,
+		:global(#theme-toggle.theme-toggle::after) {
+			content: "";
+			position: absolute;
+			inset: -3px;
+		}
+	}
 </style>

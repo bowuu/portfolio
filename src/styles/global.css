@@ -787,7 +787,23 @@ html[data-theme="dark"] .card-chevron-btn {
   }
 }
 
+@media (max-width: 680px), (pointer: coarse) {
+  .card.section-accordion > .card-header-summary {
+    padding-top: 0.45em;
+    padding-bottom: 0.45em;
+  }
+
+  .card.section-accordion > .card-header-summary .card-summary-toggle {
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 520px) {
+  #input-lab[data-open="true"] > .card-header-summary,
+  #keyboard-lab[data-open="true"] > .card-header-summary {
+    padding-bottom: 0.7em;
+  }
+
   #input-lab[data-open="true"] .card-summary-right,
   #keyboard-lab[data-open="true"] .card-summary-right {
     width: 100%;

@@ -44,9 +44,24 @@ describe('vfs', () => {
 		expect(getNode('/home/guest/portfolio/src/lib/opticalLoop.ts')).not.toBeNull();
 		expect(getNode('/home/guest/portfolio/wrangler.json')).toBeNull();
 		expect(getNode('/home/guest/portfolio/AGENTS.md')).toBeNull();
+		expect(getNode('/home/guest/portfolio/.github/workflows/ci.yml')).toBeNull();
+		expect(getNode('/home/guest/portfolio/.env')).toBeNull();
+		expect(getNode('/home/guest/portfolio/package-lock.json')).toBeNull();
+		expect(getNode('/home/guest/portfolio/worker-configuration.d.ts')).toBeNull();
 		expect(getNode('/home/guest/portfolio/src/pages/api/visitor-counter.ts')).toBeNull();
+		expect(getNode('/home/guest/portfolio/src/pages/api/visitor-info.ts')).toBeNull();
+		expect(getNode('/home/guest/portfolio/src/pages/api/ping.ts')).toBeNull();
 		expect(getNode('/home/guest/portfolio/src/env.d.ts')).toBeNull();
 		expect(getNode('/home/guest/portfolio/src/lib/vfs.test.ts')).toBeNull();
+	});
+
+	it('caps oversized grep results and rejects empty pattern or missing target', () => {
+		expect(grepFile('', 'package.json').success).toBe(false);
+		expect(grepFile('astro', '').success).toBe(false);
+		const huge = grepFile('a', '/home/guest/portfolio/src/lib/easterEggs.ts');
+		expect(huge.success).toBe(true);
+		expect(huge.output).toContain('[Truncated: showing first 200 of ');
+		expect(huge.output.split('\n')).toHaveLength(201);
 	});
 
 	it('escapes regex metacharacters in grepFile and truncates huge files in readFile', () => {
@@ -168,7 +183,12 @@ describe('vfs', () => {
 		expect(absMatches).toContain('/etc/hostname');
 
 		expect(autocompletePath('~')).toEqual(['~/']);
+		expect(autocompletePath('.')).toEqual(['./']);
+		expect(autocompletePath('..')).toEqual(['../']);
 		expect(autocompletePath('~/sr')).toContain('~/src/');
+
+		const dirList = autocompletePath('src/lib/');
+		expect(dirList).toEqual([...dirList].sort((a, b) => a.localeCompare(b)));
 
 		expect(autocompletePath('nonexistent-prefix-xyz')).toEqual([]);
 	});

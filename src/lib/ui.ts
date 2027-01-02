@@ -214,6 +214,12 @@ function ensureFocusTrapListener() {
 	});
 }
 
+export function getModalOpener(modalEl: HTMLElement | null): HTMLElement | null {
+	if (!modalEl) return null;
+	const found = openerStack.find((item) => item.modal === modalEl);
+	return found ? found.opener : null;
+}
+
 export function openModalFocus(modalEl: HTMLElement | null, initialFocus?: HTMLElement | null): void {
 	if (!modalEl) return;
 	ensureFocusTrapListener();

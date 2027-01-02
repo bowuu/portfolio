@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { API_JSON_SECURITY_HEADERS } from '../../lib/apiSecurity';
+import { API_JSON_SECURITY_HEADERS, methodNotAllowedResponse } from '../../lib/apiSecurity';
 import { computeEpochHash, isLikelyBot, normalizeIpForHash, sha256Hex, type CloudflareBotInfo } from '../../lib/visitorHash';
 
 export const prerender = false;
@@ -183,9 +183,10 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
 		// Extract and normalize connection IP (prefer Cloudflare's verified cf-connecting-ip edge header)
 		const cfIp = request.headers.get('cf-connecting-ip')?.trim();
-		const rawIp = cfIp ||
+		const candidateIp = cfIp ||
 			(request.headers.get('x-forwarded-for')?.split(',')[0].trim()) ||
 			'127.0.0.1';
+		const rawIp = candidateIp.length > 128 ? 'invalid' : candidateIp;
 		const normalizedIp = normalizeIpForHash(rawIp);
 		const ownerHashes = getOwnerIpHashes();
 		const now = Date.now();
@@ -247,3 +248,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
 		return jsonResponse({ error: 'Database write error' }, 503);
 	}
 };
+
+export const HEAD: APIRoute = async () =>
+	new Response(null, { status: 200, headers: API_JSON_SECURITY_HEADERS });
+export const ALL: APIRoute = async () => methodNotAllowedResponse(['GET', 'HEAD', 'POST']);

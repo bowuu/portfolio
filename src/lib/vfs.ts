@@ -133,14 +133,17 @@ alias cls='clear'
 // 2. Mount Repository Files
 for (const [key, content] of Object.entries(rawSourceFiles)) {
 	// Strictly skip any private agent rules, secrets, or internal configs
+	const lowerKey = key.toLowerCase();
 	if (
-		key.toLowerCase().includes('agent') ||
-		key.toLowerCase().includes('rule') ||
-		key.includes('.env') ||
-		key.includes('/pages/api/') ||
-		key.includes('wrangler.json') ||
-		key.includes('worker-configuration') ||
-		key.includes('package-lock')
+		lowerKey.includes('agent') ||
+		lowerKey.includes('rule') ||
+		lowerKey.includes('.env') ||
+		lowerKey.includes('/pages/api/') ||
+		lowerKey.includes('wrangler.') ||
+		lowerKey.includes('worker-configuration') ||
+		lowerKey.includes('package-lock') ||
+		lowerKey.endsWith('.test.ts') ||
+		lowerKey.endsWith('/env.d.ts')
 	) {
 		continue;
 	}
@@ -425,6 +428,12 @@ export function grepFile(pattern: string, pathInput: string): { success: boolean
 		return { success: true, output: `<span class="term-dim">[grep: 0 matches found for '${escapeHtml(pattern)}']</span>` };
 	}
 
+	const MAX_GREP_MATCHES = 200;
+	if (matches.length > MAX_GREP_MATCHES) {
+		const notice = `\n<span class="term-dim">[Truncated: showing first ${MAX_GREP_MATCHES} of ${matches.length} matches. Narrow your pattern.]</span>`;
+		return { success: true, output: matches.slice(0, MAX_GREP_MATCHES).join('\n') + notice };
+	}
+
 	return { success: true, output: matches.join('\n') };
 }
 
@@ -479,6 +488,8 @@ export function tree(pathInput: string = '', maxDepth = 3, options: { dirsOnly?:
 
 export function autocompletePath(partial: string, baseCwd: string = currentWorkingDir): string[] {
 	if (partial === '~') return ['~/'];
+	if (partial === '.') return ['./'];
+	if (partial === '..') return ['../'];
 	const lastSlash = partial.lastIndexOf('/');
 	let searchDirStr = '';
 	let prefix = partial;
@@ -505,7 +516,7 @@ export function autocompletePath(partial: string, baseCwd: string = currentWorki
 			matches.push(completed);
 		}
 	}
-	return matches;
+	return matches.sort((a, b) => a.localeCompare(b));
 }
 
 function escapeRegex(str: string): string {

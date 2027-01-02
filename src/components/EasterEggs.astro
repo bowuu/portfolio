@@ -1117,7 +1117,7 @@
 		right: 18px;
 		top: 50%;
 		transform: translateY(-50%);
-		width: 36px;
+		width: 48px;
 		height: 260px;
 		background: rgba(15, 23, 42, 0.92);
 		border: 1px solid rgba(255, 255, 255, 0.2);
@@ -1132,8 +1132,8 @@
 		pointer-events: none;
 	}
 	.ts-gradient { width: 10px; flex: 1; margin: 6px 0; border-radius: 3px; background: linear-gradient(to bottom, #ffffff 0%, #fde047 18%, #f97316 40%, #dc2626 62%, #7c3aed 82%, #0284c7 92%, #38bdf8 100%); }
-	.ts-val { font-size: 0.58em; font-weight: 700; color: #f8fafc; }
-	.ts-emissivity { font-size: 0.55em; color: rgb(var(--gray)); }
+	.ts-val { font-size: 0.58em; font-weight: 700; color: #f8fafc; white-space: nowrap; }
+	.ts-emissivity { font-size: 0.55em; color: #cbd5e1; white-space: nowrap; }
 	.thermal-spots { position: fixed; inset: 0; pointer-events: none; z-index: 999994; }
 	.thermal-spot { position: absolute; display: flex; align-items: center; gap: 6px; pointer-events: none; }
 	.spot-crosshair { width: 14px; height: 14px; border: 1px solid #ef4444; border-radius: 50%; position: relative; }
@@ -1174,6 +1174,23 @@
 		#thermal-tool-text {
 			min-width: 0;
 			width: auto;
+		}
+		.thermal-scale-bar {
+			right: 8px;
+		}
+		#t-spot-cpu {
+			left: 12px !important;
+		}
+		#t-spot-vrm {
+			left: auto !important;
+			right: 64px !important;
+			flex-direction: row-reverse;
+		}
+		#t-spot-mem {
+			left: 12px !important;
+		}
+		.spot-label {
+			font-size: 0.6em;
 		}
 		.hud-title { text-align: center; }
 		.lab-extras-modal {

@@ -16,3 +16,13 @@ export const API_JSON_SECURITY_HEADERS = {
 	...API_BASE_SECURITY_HEADERS,
 	'Content-Type': 'application/json',
 } as const;
+
+export function methodNotAllowedResponse(allow: readonly string[]): Response {
+	return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+		status: 405,
+		headers: {
+			...API_JSON_SECURITY_HEADERS,
+			Allow: allow.join(', '),
+		},
+	});
+}

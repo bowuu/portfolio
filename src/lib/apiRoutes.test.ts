@@ -66,8 +66,8 @@ describe('API routes', () => {
 		}
 	});
 
-	it('GET & HEAD /api/ping return 204 with security headers and no wildcard CORS', async () => {
-		const { GET, HEAD } = await import('../pages/api/ping');
+	it('GET, HEAD, and unsupported methods on /api/ping enforce security headers and 405 + Allow', async () => {
+		const { GET, HEAD, ALL } = await import('../pages/api/ping');
 		const getRes = await GET(asContext({}));
 		const headRes = await HEAD(asContext({}));
 		for (const res of [getRes, headRes]) {
@@ -83,10 +83,18 @@ describe('API routes', () => {
 			expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
 			expect(res.headers.get('Timing-Allow-Origin')).toBe('*');
 		}
+		const badMethod = await ALL(asContext({}));
+		expect(badMethod.status).toBe(405);
+		expect(badMethod.headers.get('Allow')).toBe('GET, HEAD');
+		expect(badMethod.headers.get('Cache-Control')).toContain('no-store');
+		expect(badMethod.headers.get('Content-Security-Policy')).toBe("default-src 'none'; frame-ancestors 'none'");
+		expect(badMethod.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
+		expect(badMethod.headers.get('X-Robots-Tag')).toBe('noindex');
+		expect(await badMethod.json()).toEqual({ error: 'Method not allowed' });
 	});
 
 	it('GET /api/visitor-info maps Cloudflare metadata, security headers, and loopback IPs', async () => {
-		const { GET } = await import('../pages/api/visitor-info');
+		const { GET, HEAD, ALL } = await import('../pages/api/visitor-info');
 		const req = new Request('https://brob.uk/api/visitor-info', {
 			headers: {
 				'cf-connecting-ip': '::1',
@@ -119,6 +127,39 @@ describe('API routes', () => {
 		expect(body.coloCode).toBe('IAD');
 		expect(body.isp).toBe('Cloudflare');
 		expect(body.protocol).toBe('HTTP/3');
+
+		// Whitespace cf-connecting-ip fallback, oversized header clamping, and bad cf-ray
+		const dirtyReq = new Request('https://brob.uk/api/visitor-info', {
+			headers: {
+				'cf-connecting-ip': '   ',
+				'x-forwarded-for': '203.0.113.7, 10.0.0.1',
+				'cf-ray': 'invalid-ray-no-iata',
+				'user-agent': 'BadAgent' + 'X'.repeat(1200),
+			},
+		});
+		const dirtyRes = await GET(asContext({ request: dirtyReq }));
+		const dirtyBody = (await dirtyRes.json()) as Record<string, unknown>;
+		expect(dirtyBody.ip).toBe('203.0.113.7');
+		expect(dirtyBody.coloCode).toBe('');
+		expect(dirtyBody.colo).toBe('Cloudflare Edge Node');
+		expect(String(dirtyBody.userAgent).length).toBe(512);
+
+		// Control-char stripping when a runtime supplies raw control bytes in headers
+		const ctrlHeaders = new Map<string, string>([['user-agent', 'Bad\u0000Agent\u0007\u007f/1.0']]);
+		const ctrlRes = await GET(asContext({ request: { headers: { get: (k: string) => ctrlHeaders.get(k) ?? null } } as unknown as Request }));
+		const ctrlBody = (await ctrlRes.json()) as Record<string, unknown>;
+		expect(ctrlBody.userAgent).toBe('BadAgent/1.0');
+
+		const headRes = await HEAD(asContext({}));
+		expect(headRes.status).toBe(200);
+		expect(headRes.headers.get('Cache-Control')).toContain('no-store');
+		expect(headRes.headers.get('Content-Security-Policy')).toBe("default-src 'none'; frame-ancestors 'none'");
+
+		const badMethod = await ALL(asContext({}));
+		expect(badMethod.status).toBe(405);
+		expect(badMethod.headers.get('Allow')).toBe('GET, HEAD');
+		expect(badMethod.headers.get('Cache-Control')).toContain('no-store');
+		expect(badMethod.headers.get('X-Robots-Tag')).toBe('noindex');
 	});
 
 	it('GET /api/visitor-counter falls back locally, self-heals missing tables, and returns 503 on D1 errors', async () => {
@@ -230,6 +271,10 @@ describe('API routes', () => {
 		});
 		const res = await POST(asContext({ request: req, locals: {} }));
 		expect(res.status).toBe(503);
+		expect(res.headers.get('Cache-Control')).toContain('no-store');
+		expect(res.headers.get('Content-Security-Policy')).toBe("default-src 'none'; frame-ancestors 'none'");
+		expect(res.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
+		expect(res.headers.get('X-Robots-Tag')).toBe('noindex');
 		expect(await res.json()).toEqual({ error: 'Counter secret unavailable' });
 		expect(batchSpy).not.toHaveBeenCalled();
 		expect(errSpy).toHaveBeenCalledTimes(1);
@@ -379,6 +424,50 @@ describe('API routes', () => {
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ count: 400 });
 		expect(batchSpy).not.toHaveBeenCalled();
+	});
+
+	it('HEAD & ALL /api/visitor-counter and oversized cf-connecting-ip behave safely without leaking IPs', async () => {
+		mockEnv.VISITOR_SALT = 'unit-test-salt';
+		const seenHashes: string[] = [];
+		mockEnv.DB = createMockD1({
+			onBatch(stmts) {
+				const list = stmts as Array<{ sql: string; bindings: unknown[] }>;
+				for (const s of list) {
+					if (s.sql.startsWith('INSERT OR IGNORE')) seenHashes.push(String(s.bindings[0]));
+				}
+				return [
+					{ success: true, meta: { changes: 0 } },
+					{ success: true, meta: { changes: 0 } },
+					{ success: true, results: [{ count: 150 }] },
+				];
+			},
+		});
+		const { HEAD, ALL, POST } = await import('../pages/api/visitor-counter');
+		const headRes = await HEAD(asContext({}));
+		expect(headRes.status).toBe(200);
+		expect(headRes.headers.get('Cache-Control')).toContain('no-store');
+		expect(headRes.headers.get('Content-Security-Policy')).toBe("default-src 'none'; frame-ancestors 'none'");
+
+		const badMethod = await ALL(asContext({}));
+		expect(badMethod.status).toBe(405);
+		expect(badMethod.headers.get('Allow')).toBe('GET, HEAD, POST');
+		expect(badMethod.headers.get('Cache-Control')).toContain('no-store');
+		expect(badMethod.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
+
+		const hugeIp = '9'.repeat(5000);
+		const req = new Request('https://brob.uk/api/visitor-counter', {
+			method: 'POST',
+			headers: {
+				'user-agent': 'Mozilla/5.0 Chrome/130.0',
+				'cf-connecting-ip': hugeIp,
+				origin: 'https://brob.uk',
+			},
+		});
+		const res = await POST(asContext({ request: req, locals: {} }));
+		const bodyText = await res.text();
+		expect(res.status).toBe(200);
+		expect(bodyText).not.toContain('99999');
+		expect(seenHashes[0]).toMatch(/^[a-f0-9]{64}$/);
 	});
 });
 

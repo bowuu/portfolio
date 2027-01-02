@@ -144,6 +144,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 
 		let history: string[] = [];
 		let historyIndex = -1;
+		let historyDraft = '';
 		const cadCount = modal.getAttribute('data-cad-count') || '0';
 		const focusTimers = new Set<number>();
 		const sudoTimers = new Set<number>();
@@ -471,7 +472,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 			const isTestingKeyboard = Boolean(
 				kbEl &&
 				!modal.classList.contains('open') &&
-				(kbEl.contains(target) || isKbVisible)
+				((target instanceof Node && kbEl.contains(target)) || isKbVisible)
 			);
 
 			if ((e.code === 'Backquote' || e.key === '`' || e.key === '~') && !isTypingField && !isTestingKeyboard && (modal.classList.contains('open') || !hasActiveModal())) {
@@ -591,7 +592,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
     <span class="term-hl">help</span> [COMMAND]
 
 <span class="term-head">DESCRIPTION</span>
-    Display two-column command table, or call <span class="term-hl">man [COMMAND]</span> when passed a target.`,
+    Display command table organized in 4 sections, or call <span class="term-hl">man [COMMAND]</span> when passed a target.`,
 
 			uname: `
 <span class="term-head">NAME</span>
@@ -668,7 +669,7 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
     theme - user interface display mode switcher
 
 <span class="term-head">SYNOPSIS</span>
-    <span class="term-hl">theme</span> [dark|light|toggle]
+    <span class="term-hl">theme</span> [dark|light|auto|toggle]
 
 <span class="term-head">DESCRIPTION</span>
     Inspect or alter the active color system across the portfolio.`,
@@ -1114,7 +1115,35 @@ const cadCatalogList = manifest.map((m, idx) => `  ${String(idx + 1).padStart(2,
 
 		function showManPage(page: string) {
 			const rawP = page.toLowerCase();
-			const aliasMap: Record<string, string> = { boot: 'uboot', zerog: 'gravity', export: 'diag' };
+			const aliasMap: Record<string, string> = {
+				backdrop: 'blur',
+				boot: 'uboot',
+				counter: 'visitor',
+				dac: 'audio',
+				dir: 'ls',
+				export: 'diag',
+				fastfetch: 'neofetch',
+				fps: 'display',
+				glass: 'blur',
+				keys: 'keyboard',
+				lab: 'tests',
+				m104: 'gcode',
+				opacity: 'transparency',
+				ping: 'network',
+				quit: 'exit',
+				screen: 'display',
+				slice: 'gcode',
+				sound: 'audio',
+				speed: 'network',
+				studio: 'codec',
+				telemetry: 'debug',
+				temp: 'sensors',
+				test: 'tests',
+				thermals: 'sensors',
+				transparent: 'transparency',
+				video: 'codec',
+				zerog: 'gravity',
+			};
 			const p = aliasMap[rawP] || rawP;
 			if (MAN_PAGES[p]) {
 				appendOutput(MAN_PAGES[p]);
@@ -1498,7 +1527,7 @@ ${escapeHtml(cadList)}
 				case 'counter': {
 					const counterEl = document.getElementById('visitor-count-val');
 					let currentCount = counterEl?.textContent?.trim() || '';
-					if (!currentCount || currentCount === '...') {
+					if (!currentCount || currentCount === '...' || currentCount === '--') {
 						try {
 							const res = await fetch('/api/visitor-counter', { method: 'GET' });
 							if (res.ok) {
@@ -1509,7 +1538,7 @@ ${escapeHtml(cadList)}
 							}
 						} catch {}
 					}
-					if (!currentCount || currentCount === '...') currentCount = 'unavailable';
+					if (!currentCount || currentCount === '...' || currentCount === '--') currentCount = 'unavailable';
 					appendOutput(`
 <span class="term-head">Cloudflare D1 Engagement Counter:</span>
   Total Verified Visitors: <span class="term-hl">${escapeHtml(currentCount)}</span>
@@ -2251,6 +2280,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 			e.preventDefault();
 			const cmd = input?.value || '';
 			if (input) input.value = '';
+			historyDraft = '';
 			void executeCommand(cmd);
 		});
 
@@ -2259,6 +2289,9 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 			if (e.key === 'ArrowUp') {
 				e.preventDefault();
 				if (history.length > 0 && historyIndex > 0) {
+					if (historyIndex === history.length) {
+						historyDraft = input.value;
+					}
 					historyIndex--;
 					input.value = history[historyIndex];
 				}
@@ -2269,16 +2302,17 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 					input.value = history[historyIndex];
 				} else {
 					historyIndex = history.length;
-					input.value = '';
+					input.value = historyDraft;
 				}
 			} else if (e.key === 'Tab') {
 				e.preventDefault();
 				e.stopPropagation();
 				const current = input.value;
-				if (!current.trim()) return;
+				const trimmedStart = current.trimStart();
+				if (!trimmedStart) return;
 
-				const tokens = current.split(/\s+/);
-				if (tokens.length <= 1 && !current.endsWith(' ')) {
+				const tokens = trimmedStart.split(/\s+/);
+				if (tokens.length <= 1 && !trimmedStart.endsWith(' ')) {
 					const prefix = tokens[0].toLowerCase();
 					const matches = COMMANDS.filter(c => c.startsWith(prefix));
 					if (matches.length === 1) {
@@ -2293,7 +2327,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 						if (lcp.length > prefix.length) {
 							input.value = lcp;
 						} else {
-							appendEchoLine(current);
+							appendEchoLine(trimmedStart);
 							appendOutput(matches.map(m => `<span class="term-cyan">${escapeHtml(m)}</span>`).join('  '));
 						}
 					}
@@ -2318,7 +2352,7 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 							tokens[tokens.length - 1] = lcp;
 							input.value = tokens.join(' ');
 						} else {
-							appendEchoLine(current);
+							appendEchoLine(trimmedStart);
 							appendOutput(matches.map(m => `<span class="term-cyan">${escapeHtml(m)}</span>`).join('  '));
 						}
 					}
@@ -2328,8 +2362,12 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 				clearOutput();
 			} else if (e.ctrlKey && e.key.toLowerCase() === 'c') {
 				e.preventDefault();
+				bringupRunId++;
+				clearTimerPool(sudoTimers);
 				appendEchoLine((input.value || '') + ' ^C');
 				input.value = '';
+				historyDraft = '';
+				historyIndex = history.length;
 			}
 		});
 	}
@@ -2724,6 +2762,16 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 		font-weight: 600;
 	}
 
+	:global(.term-green) {
+		color: #22c55e;
+		font-weight: 600;
+	}
+
+	:global(.term-yellow) {
+		color: #fbbf24;
+		font-weight: 600;
+	}
+
 	:global(.term-dim) {
 		color: #64748b;
 	}
@@ -2824,6 +2872,14 @@ Status:     Extruder pressure advance nominal ▪ Cooling fan 60%`);
 			width: auto;
 			min-width: 28px;
 			padding: 0 6px;
+		}
+		.terminal-prompt-row {
+			flex-wrap: wrap;
+			row-gap: 0.15em;
+		}
+		.term-input-wrap {
+			min-width: 120px;
+			flex: 1 1 120px;
 		}
 		.term-input {
 			font-size: 16px;

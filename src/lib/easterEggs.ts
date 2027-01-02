@@ -6,13 +6,13 @@
 // - 8x8 Carry-Save Array Multiplier Simulator
 // - Zero-G Verlet Collapse, 3D Tilt, CRT Degauss, 3D Silicon Cyclone, Quantum Tunneling, Thermal Cam
 
-import { openModalFocus, closeModalFocus, hasActiveModal } from './ui';
+import { openModalFocus, closeModalFocus, getModalOpener, hasActiveModal } from './ui';
 import { pushModalHistory, popModalHistory, registerEscapeFallback } from './modalHistory';
 
 declare global {
 	interface Window {
 		__openWaferMap?: () => void;
-		__closeWaferMap?: () => void;
+		__closeWaferMap?: (restoreFocus?: boolean) => void;
 		__toggleWaferMap?: () => void;
 		__boopDog?: () => void;
 		__closeAllEasterEggs?: () => void;
@@ -41,6 +41,26 @@ class ExtrasAudioEngine {
 	private thermalNoiseBuffer: AudioBuffer | null = null;
 	private shortNoiseBuffer: AudioBuffer | null = null;
 	private activeDegaussStoppers: (() => void)[] = [];
+	private idleSuspendTimer = 0;
+
+	private clearIdleSuspend() {
+		if (this.idleSuspendTimer) {
+			window.clearTimeout(this.idleSuspendTimer);
+			this.idleSuspendTimer = 0;
+		}
+	}
+
+	public scheduleIdleSuspend(delayMs = 2000) {
+		this.clearIdleSuspend();
+		if (!this.ctx || this.ctx.state !== 'running') return;
+		if (this.thermalSpraySource || this.activeDegaussStoppers.length > 0) return;
+		this.idleSuspendTimer = window.setTimeout(() => {
+			this.idleSuspendTimer = 0;
+			if (!this.ctx || this.ctx.state !== 'running') return;
+			if (this.thermalSpraySource || this.activeDegaussStoppers.length > 0) return;
+			this.ctx.suspend().catch(() => {});
+		}, delayMs);
+	}
 
 	private getShortNoiseBuffer(): AudioBuffer | null {
 		if (!this.ctx) return null;
@@ -58,6 +78,7 @@ class ExtrasAudioEngine {
 	}
 
 	private init() {
+		this.clearIdleSuspend();
 		if (!this.ctx) {
 			const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
 			if (AudioCtx) {
@@ -101,6 +122,7 @@ class ExtrasAudioEngine {
 		this.init();
 		if (!this.ctx) return;
 		this.playPlasticClack(this.ctx.currentTime, 2200 + Math.random() * 300, 3.5, 0.008, 0.06);
+		this.scheduleIdleSuspend(2000);
 	}
 
 	private playPlasticClack(time: number, freq: number, Q: number, dur: number, vol: number) {
@@ -224,6 +246,7 @@ class ExtrasAudioEngine {
 			};
 			osc.start(t);
 			osc.stop(t + 0.22);
+			this.scheduleIdleSuspend(1800);
 		} catch {}
 	}
 
@@ -327,6 +350,7 @@ class ExtrasAudioEngine {
 			this.playTone(t + 1.42, 1450, 'triangle', 0.01, 0.12);
 			this.playImpulse(t + 1.434, 2100, 0.005, 0.16);
 			this.playTone(t + 1.434, 820, 'square', 0.014, 0.1);
+			this.scheduleIdleSuspend(2000);
 		} catch {}
 	}
 
@@ -412,6 +436,7 @@ class ExtrasAudioEngine {
 					try { filt?.disconnect(); } catch {}
 					try { g?.disconnect(); } catch {}
 				}, 80);
+				this.scheduleIdleSuspend(120);
 			}
 		} catch {}
 	}
@@ -425,6 +450,7 @@ class ExtrasAudioEngine {
 			[880, 1174, 1567, 2093, 2793].forEach((f, idx) => {
 				this.playTone(t + idx * 0.06, f, 'sine', 0.25, 0.08);
 			});
+			this.scheduleIdleSuspend(1800);
 		} catch {}
 	}
 
@@ -435,6 +461,7 @@ class ExtrasAudioEngine {
 			const t = this.ctx.currentTime;
 			this.playTone(t, isHigh ? 2200 : 1400, 'sine', 0.022, 0.07);
 			this.playImpulse(t, 2800, 0.004, 0.05);
+			this.scheduleIdleSuspend(2000);
 		} catch {}
 	}
 
@@ -446,6 +473,7 @@ class ExtrasAudioEngine {
 			[523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
 				this.playTone(t + i * 0.035, f, 'sine', 0.11, 0.06);
 			});
+			this.scheduleIdleSuspend(1800);
 		} catch {}
 	}
 
@@ -457,6 +485,7 @@ class ExtrasAudioEngine {
 			const freq = 340 + (step / total) * 440;
 			this.playTone(t, freq, 'sine', 0.035, 0.045);
 			this.playImpulse(t, freq * 2, 0.003, 0.03);
+			this.scheduleIdleSuspend(2000);
 		} catch {}
 	}
 }
@@ -496,6 +525,7 @@ function initDogBoop() {
 		void (avatarImg as HTMLElement).offsetWidth;
 		avatarImg!.classList.add('booped');
 
+		avatarWrap!.querySelectorAll('.morale-boost-pill').forEach((el) => el.remove());
 		const pill = document.createElement('div');
 		const tier = Math.min(streak, 5);
 		pill.className = `morale-boost-pill mono bin-tier-${tier}`;
@@ -940,7 +970,12 @@ function initWaferInspector() {
 	canvas.addEventListener('keydown', handleCanvasKeydown);
 
 	function openWaferModal() {
+		const multEl = document.getElementById('multiplier-modal');
+		const preservedOpener = multEl && !multEl.classList.contains('hidden') ? getModalOpener(multEl) : null;
 		window.__closeAllEasterEggs?.();
+		if (preservedOpener?.isConnected) {
+			preservedOpener.focus({ preventScroll: true });
+		}
 		modal!.classList.remove('hidden');
 		modal!.style.display = 'flex';
 		openModalFocus(modal, closeBtn);
@@ -953,7 +988,7 @@ function initWaferInspector() {
 		drawWafer();
 	}
 
-	function closeWaferModal() {
+	function closeWaferModal(restoreFocus = true) {
 		if (!modal || modal.classList.contains('hidden')) return;
 		if (scanRafId) {
 			cancelAnimationFrame(scanRafId);
@@ -972,15 +1007,15 @@ function initWaferInspector() {
 				if (d0El) d0El.textContent = `D₀: ${(0.068 + (bxCount / dies.length) * 0.14).toFixed(3)}/cm²`;
 			}
 		}
-		closeModalFocus(modal);
+		closeModalFocus(modal, restoreFocus);
 		modal.classList.add('hidden');
 		modal.style.display = 'none';
 		window.__updateDrawerActiveUI?.();
 		popModalHistory('wafer-modal');
 	}
 
-	closeBtn?.addEventListener('click', closeWaferModal);
-	backdrop?.addEventListener('click', closeWaferModal);
+	closeBtn?.addEventListener('click', () => closeWaferModal());
+	backdrop?.addEventListener('click', () => closeWaferModal());
 
 	scanBtn?.addEventListener('click', () => {
 		if (isScanning) return;
@@ -1045,7 +1080,7 @@ function initWaferInspector() {
 	});
 
 	window.__openWaferMap = openWaferModal;
-	window.__closeWaferMap = closeWaferModal;
+	window.__closeWaferMap = (restoreFocus?: boolean) => closeWaferModal(restoreFocus);
 	window.__toggleWaferMap = () => (modal.classList.contains('hidden') ? openWaferModal() : closeWaferModal());
 	return drawWafer;
 }
@@ -1162,13 +1197,13 @@ export function initAllEasterEggs(): void {
 
 	function closeAllActiveModes(immediate = false) {
 		if (isZeroG) resetZeroG(immediate);
-		if (isTilt) toggleTilt(false);
+		if (isTilt) toggleTilt(false, immediate);
 		if (isDegauss) resetDegauss();
 		if (isSphere) resetSphere(immediate);
 		if (isQuantum) resetQuantum();
 		if (isThermal) resetThermal();
-		if (isMultiplier) closeMultiplier();
-		window.__closeWaferMap?.();
+		if (isMultiplier) closeMultiplier(!immediate);
+		window.__closeWaferMap?.(!immediate);
 	}
 	window.__closeAllEasterEggs = () => closeAllActiveModes(true);
 
@@ -1480,7 +1515,7 @@ export function initAllEasterEggs(): void {
 		const ny = Math.max(-15, Math.min(15, (e.beta - 45) * 0.7));
 		scheduleTiltTransform(nx, -ny);
 	}
-	function toggleTilt(force?: boolean) {
+	function toggleTilt(force?: boolean, immediate = false) {
 		const next = typeof force === 'boolean' ? force : !isTilt;
 		if (next === isTilt) return;
 		if (next) closeAllActiveModes(true);
@@ -1528,12 +1563,17 @@ export function initAllEasterEggs(): void {
 			window.removeEventListener('mousemove', handleTiltMove);
 			window.removeEventListener('deviceorientation', handleOrientation);
 			if (mainEl) {
-				mainEl.style.transition = 'transform 0.4s ease';
-				mainEl.style.transform = '';
-				tiltExitTimer = window.setTimeout(() => {
-					tiltExitTimer = 0;
-					if (mainEl && !isTilt) mainEl.style.transition = '';
-				}, 400);
+				if (immediate) {
+					mainEl.style.transition = '';
+					mainEl.style.transform = '';
+				} else {
+					mainEl.style.transition = 'transform 0.4s ease';
+					mainEl.style.transform = '';
+					tiltExitTimer = window.setTimeout(() => {
+						tiltExitTimer = 0;
+						if (mainEl && !isTilt) mainEl.style.transition = '';
+					}, 400);
+				}
 			}
 		}
 		updateDrawerActiveUI();
@@ -1738,6 +1778,7 @@ export function initAllEasterEggs(): void {
 			degaussStaticTimer = 0;
 		}
 		audioEngine.stopDegauss();
+		audioEngine.scheduleIdleSuspend(0);
 		if (degaussHud) {
 			degaussHud.classList.add('hidden');
 			degaussHud.style.display = 'none';
@@ -3316,7 +3357,12 @@ export function initAllEasterEggs(): void {
 	let multiplierSvgBuilt = false;
 
 	function openMultiplier() {
+		const waferEl = document.getElementById('wafer-modal');
+		const preservedOpener = waferEl && !waferEl.classList.contains('hidden') ? getModalOpener(waferEl) : null;
 		closeAllActiveModes(true);
+		if (preservedOpener?.isConnected) {
+			preservedOpener.focus({ preventScroll: true });
+		}
 		if (!multiplierSvgBuilt) {
 			buildMultiplierSvg();
 			multiplierSvgBuilt = true;
@@ -3332,13 +3378,13 @@ export function initAllEasterEggs(): void {
 		updateMultiplier(false);
 	}
 
-	function closeMultiplier() {
+	function closeMultiplier(restoreFocus = true) {
 		if (!isMultiplier && (!multiplierModal || multiplierModal.classList.contains('hidden'))) return;
 		clearCascadeTimeouts();
 		isMultiplier = false;
 		pinnedMultiplierTargetId = null;
 		if (multiplierModal) {
-			closeModalFocus(multiplierModal);
+			closeModalFocus(multiplierModal, restoreFocus);
 			multiplierModal.classList.add('hidden');
 			multiplierModal.style.display = 'none';
 		}
@@ -3346,8 +3392,8 @@ export function initAllEasterEggs(): void {
 		popModalHistory('multiplier-modal');
 	}
 
-	multCloseBtn?.addEventListener('click', closeMultiplier);
-	multBackdrop?.addEventListener('click', closeMultiplier);
+	multCloseBtn?.addEventListener('click', () => closeMultiplier());
+	multBackdrop?.addEventListener('click', () => closeMultiplier());
 
 	// --- Wire Global API ---
 	window.__toggleZeroG = () => (isZeroG ? resetZeroG() : startZeroG());

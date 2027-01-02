@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
 	computeStarCount,
@@ -95,5 +97,46 @@ describe('starfield', () => {
 
 		resizeStarfield(state, 2560, 1440, rng);
 		expect(state.stars.length).toBe(180);
+	});
+
+	it('handles non-finite/negative dimensions, caps oversized dtSec, wraps negative coords, and tears down cleanly in DisplayTest', () => {
+		expect(computeStarCount(-100, 500)).toBe(50);
+		expect(computeStarCount(Number.NaN, 1080)).toBe(50);
+		expect(computeStarCount(Number.POSITIVE_INFINITY, 1080)).toBe(50);
+
+		const state = createStarfield(0, -10, makeSeededRng(5));
+		expect(state.width).toBe(1);
+		expect(state.height).toBe(1);
+		expect(state.stars.length).toBe(50);
+
+		// Large dtSec clamps to 0.1s; negative position wraps back inside padded bounds
+		const s = state.stars[0];
+		s.x = -50;
+		s.y = -50;
+		s.vx = 100;
+		s.vy = 100;
+		stepStarfield(state, 10);
+		const pad = s.tier === 'pinpoint' ? Math.max(2, s.size) : Math.max(4, s.size + 1);
+		expect(s.x).toBeGreaterThanOrEqual(-pad);
+		expect(s.x).toBeLessThanOrEqual(state.width + pad);
+		expect(s.y).toBeGreaterThanOrEqual(-pad);
+		expect(s.y).toBeLessThanOrEqual(state.height + pad);
+
+		// Resize scales positions proportionally and clamps zero targets to >= 1
+		const wide = createStarfield(1000, 500, makeSeededRng(8));
+		wide.stars[0].x = 500;
+		wide.stars[0].y = 250;
+		resizeStarfield(wide, 2000, 1000, makeSeededRng(8));
+		expect(wide.stars[0].x).toBeCloseTo(1000, 5);
+		expect(wide.stars[0].y).toBeCloseTo(500, 5);
+		resizeStarfield(wide, 0, 0, makeSeededRng(8));
+		expect(wide.width).toBe(1);
+		expect(wide.height).toBe(1);
+
+		// Confirm DisplayTest.astro resizes, steps, and releases starfieldState cleanly on close
+		const displaySrc = fs.readFileSync(path.join(process.cwd(), 'src/components/DisplayTest.astro'), 'utf8');
+		expect(displaySrc).toContain('resizeStarfield(starfieldState, w, h);');
+		expect(displaySrc).toContain('stepStarfield(starfieldState, dt);');
+		expect(displaySrc).toContain('starfieldState = null;');
 	});
 });

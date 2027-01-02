@@ -173,4 +173,45 @@ describe('networkTest helpers', () => {
 		expect(classifyUploadFailure({ hadProgress: false, timedOut: true })).toBe('timed_out');
 		expect(classifyUploadFailure({ hadProgress: true, timedOut: true })).toBe('timed_out');
 	});
+
+	it('clamps upload plan boundaries and ignores invalid/zero-duration accumulator edge cases', () => {
+		expect(getNextUploadPlan(1024, 50, 0)).toEqual({
+			nextChunkBytes: UPLOAD_MIN_CHUNK_BYTES * 4,
+			nextTargetStreams: UPLOAD_MAX_STREAMS,
+		});
+		expect(getNextUploadPlan(UPLOAD_MAX_CHUNK_BYTES * 4, 900, 99)).toEqual({
+			nextChunkBytes: UPLOAD_MAX_CHUNK_BYTES,
+			nextTargetStreams: UPLOAD_MAX_STREAMS,
+		});
+		// Boundary thresholds: 80ms enters 2x tier, 200ms enters steady-chunk tier, 750ms holds size
+		expect(getNextUploadPlan(UPLOAD_MIN_CHUNK_BYTES, 80, 1).nextChunkBytes).toBe(UPLOAD_MIN_CHUNK_BYTES * 2);
+		expect(getNextUploadPlan(UPLOAD_MIN_CHUNK_BYTES, 200, 1)).toEqual({
+			nextChunkBytes: UPLOAD_MIN_CHUNK_BYTES,
+			nextTargetStreams: 2,
+		});
+		expect(getNextUploadPlan(128 * 1024, 750, 3)).toEqual({
+			nextChunkBytes: 128 * 1024,
+			nextTargetStreams: 3,
+		});
+
+		const acc = createUploadAccumulator(0, 1000, 500);
+		acc.recordCompletion(0, 0, 100);
+		acc.recordCompletion(-50, 0, 100);
+		acc.recordCompletion(1000, 500, 400); // doneNow < reqStart ignored
+		expect(acc.completedChunks).toBe(0);
+
+		// Zero-duration completion distributes into bucket without dividing by zero
+		acc.recordCompletion(125_000, 1100, 1100);
+		expect(acc.completedChunks).toBe(1);
+		expect(acc.steadyBytes).toBe(125_000);
+		expect(Number.isFinite(acc.getThroughputMbps())).toBe(true);
+		expect(formatTransferSize(1)).toBe('1 KiB');
+
+		// Rolling duration window caps at 16 samples and falls back cleanly with < 3 steady buckets
+		for (let i = 0; i < 20; i++) {
+			acc.recordCompletion(100_000, 1100 + i * 50, 1150 + i * 50);
+		}
+		expect(acc.completedChunks).toBe(21);
+		expect(acc.getThroughputMbps()).toBeCloseTo(acc.getRawCumulativeMbps(), 4);
+	});
 });

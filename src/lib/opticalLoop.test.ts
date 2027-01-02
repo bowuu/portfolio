@@ -14,6 +14,9 @@ import {
 	SETTLE_QUIET_MS,
 	SETTLE_TIMEOUT_MS,
 	STIMULUS_MAX_DURATION_MS,
+	STIMULUS_MAX_FRAMES,
+	CALIBRATION_EARLY_COUNTS,
+	CALIBRATION_EARLY_MS,
 	checkAndUpdateAxis,
 	computeDeltaMs,
 	computeHistogramBins,
@@ -29,7 +32,11 @@ import {
 	generateSpeckleRgba,
 	generateStimulusPattern,
 	getAxisAngleDeg,
+	getBlockCellPx,
+	getChannelRgb,
 	getDirectionConsistencyPct,
+	getGratingPeriodPx,
+	getSpeckleCellPx,
 	isStrongCalibration,
 	resolveEventTimestamp,
 	sampleRefreshRateHz,
@@ -428,5 +435,101 @@ describe('opticalLoop state machine', () => {
 		}
 		expect(sm.state).toBe('PARTIAL');
 		expect(sm.rejected.timeout).toBe(sm.maxRetries);
+	});
+
+	it('covers sizing/channel helpers, pattern dispatch, invalid stats, and axis guard thresholds', () => {
+		expect(getChannelRgb('white')).toEqual([255, 255, 255]);
+		expect(getChannelRgb('rg')).toEqual([255, 255, 0]);
+		expect(getChannelRgb('red')).toEqual([255, 0, 0]);
+		expect(getBlockCellPx(1)).toBeLessThan(getBlockCellPx(2));
+		expect(getBlockCellPx(2)).toBeLessThan(getBlockCellPx(3));
+		expect(getGratingPeriodPx(1)).toBeLessThan(getGratingPeriodPx(3));
+		expect(getSpeckleCellPx(1)).toBeLessThan(getSpeckleCellPx(3));
+
+		for (const p of ['blocks', 'speckle', 'noise', 'grating'] as const) {
+			const res = generateStimulusPattern(64, p, 2, 'white', 9);
+			expect(res.pattern).toBe(p);
+			expect(res.rgba.length).toBe(res.width * res.height * 4);
+		}
+
+		expect(computeOpticalStats([Number.NaN, -5, Number.POSITIVE_INFINITY])).toBeNull();
+		expect(formatSignedDelta(Number.NaN)).toBe('-- ms');
+		expect(computeHistogramBins([])).toBeNull();
+		const identicalHist = computeHistogramBins([20, 20, 20]);
+		expect(identicalHist).not.toBeNull();
+		expect(identicalHist!.bins.length).toBeGreaterThanOrEqual(6);
+		expect(identicalHist!.bins.reduce((s, b) => s + b.baselineCount, 0)).toBe(0);
+
+		expect(detectCoarsenedTimestamps([10, 20, 30])).toBe(false);
+		expect(sampleRefreshRateHz([0.5, 1, 200, Number.NaN, 16, 16, 16, 16, 16, 16, 16])).toBeNull();
+		expect(sampleRefreshRateHz(new Array(10).fill(50))).toBeCloseTo(20, 2);
+
+		const tracker = createAxisTracker();
+		expect(getAxisAngleDeg(tracker)).toBeNull();
+		expect(getDirectionConsistencyPct(tracker)).toBeNull();
+		expect(checkAndUpdateAxis(tracker, 0, 0, 1)).toEqual({ consistent: false, cosSim: null, mag: 0 });
+		expect(checkAndUpdateAxis(tracker, 3, 0, 1).consistent).toBe(true);
+		expect(getAxisAngleDeg(tracker)).toBeNull(); // still only 1 sample
+		expect(checkAndUpdateAxis(tracker, -3, 0, 1).consistent).toBe(true); // samples < 2 -> not enforced yet
+		expect(getDirectionConsistencyPct(tracker)).toBeNull();
+	});
+
+	it('supports early calibration completion, weak one-sided failures, axis/late rejects, frame cap, abort, and reset', () => {
+		// Early shortcut when CALIBRATION_EARLY_COUNTS arrive after CALIBRATION_EARLY_MS
+		const smEarly = createOpticalStateMachine(DEFAULT_OPTICAL_CONFIG, createSeededRng(7));
+		let now = 0;
+		smEarly.arm(now, 0);
+		smEarly.onFrame(now, now);
+		smEarly.onPointerDelta(CALIBRATION_EARLY_COUNTS, 0, now + 10, now + 10);
+		now += CALIBRATION_EARLY_MS;
+		smEarly.onFrame(now, now);
+		expect(smEarly.calibrationPhase).toBe('gap');
+
+		// Weak one-sided calibration failure (+X strong, -X zero)
+		now += CALIBRATION_GAP_MAX_MS;
+		smEarly.onFrame(now, now);
+		expect(smEarly.calibrationPhase).toBe('neg');
+		now += CALIBRATION_SWEEP_MS;
+		expect(smEarly.onFrame(now, now).type).toBe('calibration_failed');
+		expect(smEarly.lastMessage).toContain('Weak/one-sided');
+
+		// Full paired cal -> axis mismatch, late response, frame cap, abort, reset
+		const sm = createOpticalStateMachine({ ...DEFAULT_OPTICAL_CONFIG, trials: 25, minCounts: 1 }, createSeededRng(5));
+		now = runPairedCalibration(sm, 0, 6, 0);
+		now += SETTLE_DWELL_MAX_MS + 10;
+		sm.onFrame(now, now);
+
+		const axisFail = sm.onPointerDelta(-sm.currentDir * 5, 0, now + 20, now + 20);
+		expect(axisFail.type).toBe('trial_rejected');
+		expect(axisFail.reason).toBe('axis');
+		expect(sm.rejected.axis).toBe(1);
+
+		now += SETTLE_DWELL_MAX_MS + 10;
+		sm.onFrame(now, now);
+		const lateFail = sm.onPointerDelta(sm.currentDir * 5, 0, now + OUTLIER_MAX_MS + 5, now + 20);
+		expect(lateFail.type).toBe('trial_rejected');
+		expect(lateFail.reason).toBe('timeout');
+
+		// STIMULUS_MAX_FRAMES caps frames even at ultra-high refresh rate (< 220ms elapsed)
+		now += SETTLE_DWELL_MAX_MS + 10;
+		sm.onFrame(now, now);
+		for (let f = 1; f <= STIMULUS_MAX_FRAMES + 10; f++) {
+			sm.onFrame(now + f * 0.5, now + f * 0.5);
+		}
+		expect(sm.stimulusFrames).toBe(STIMULUS_MAX_FRAMES);
+
+		// Abort active run -> ABORTED; stays ABORTED on repeat abort
+		expect(sm.abort('User stopped').type).toBe('aborted');
+		expect(sm.state).toBe('ABORTED');
+		expect(sm.lastMessage).toBe('User stopped');
+		expect(sm.abort('Again').type).toBe('aborted');
+		expect(sm.state).toBe('ABORTED');
+
+		// Reset restores clean IDLE state
+		sm.reset();
+		expect(sm.state).toBe('IDLE');
+		expect(sm.samples).toHaveLength(0);
+		expect(sm.rejected.total).toBe(0);
+		expect(sm.abort('Idle abort').type).toBe('none');
 	});
 });

@@ -289,4 +289,79 @@ describe('modalHistory', () => {
 		vi.runAllTimers();
 		expect((globalThis as any).window.history.scrollRestoration).toBe('auto');
 	});
+
+	it('decays ignoredPopEvents via safety timer if the browser suppresses synthetic popstate', async () => {
+		pushModalHistory('modal-a', vi.fn());
+		popModalHistory('modal-a');
+		await Promise.resolve();
+		expect(goSpy).toHaveBeenCalledWith(-1);
+		expect((globalThis as any).window.history.scrollRestoration).toBe('manual');
+
+		// Browser never fires synthetic popstate; safety timer (250ms) clears ignoredPopEvents and restores scrollRestoration
+		vi.advanceTimersByTime(260);
+		expect((globalThis as any).window.history.scrollRestoration).toBe('auto');
+
+		// Subsequent real Back on a newly opened modal must not be swallowed
+		const closeB = vi.fn();
+		pushModalHistory('modal-b', closeB);
+		handleBrowserPopState();
+		expect(closeB).toHaveBeenCalledTimes(1);
+	});
+
+	it('uses pushState (not replaceState) when opening a modal after a multi-entry unwind', async () => {
+		pushModalHistory('modal-a', vi.fn());
+		pushModalHistory('modal-b', vi.fn());
+		popModalHistory('modal-b');
+		popModalHistory('modal-a');
+		pushStateSpy.mockClear();
+		replaceStateSpy.mockClear();
+
+		// pendingHistoryUnwind === 2: must pushState instead of replaceState
+		pushModalHistory('modal-c', vi.fn());
+		expect(pushStateSpy).toHaveBeenCalledTimes(1);
+		expect(replaceStateSpy).not.toHaveBeenCalled();
+	});
+
+	it('strips modal fields to null when replaceForNavigation leaves no state keys, and ignores unknown pops', () => {
+		handleBrowserPopState(); // empty stack no-op
+		popModalHistory('missing-modal'); // unknown id no-op
+
+		currentState = null;
+		pushModalHistory('mobile-menu', vi.fn());
+		popModalHistory('mobile-menu', { replaceForNavigation: true });
+		expect(replaceStateSpy).toHaveBeenCalledWith(null, '');
+	});
+
+	it('deduplicates Escape fallbacks, runs them in LIFO order, and tolerates throwing close hooks', () => {
+		const order: string[] = [];
+		const fb1 = vi.fn(() => {
+			order.push('fb1');
+			return false;
+		});
+		const fb2 = vi.fn(() => {
+			order.push('fb2');
+			return true;
+		});
+		registerEscapeFallback(fb1);
+		registerEscapeFallback(fb1); // duplicate ignored
+		registerEscapeFallback(fb2);
+
+		expect(handleEscapeKey()).toBe(true);
+		expect(order).toEqual(['fb2']);
+		expect(fb1).not.toHaveBeenCalled();
+
+		// Throwing close during browser Back must still reset internal isPoppingFromBrowser guard
+		pushModalHistory('modal-throw', () => {
+			throw new Error('close boom');
+		});
+		expect(() => handleBrowserPopState()).toThrow('close boom');
+
+		const closeNext = vi.fn();
+		pushModalHistory('modal-next', closeNext);
+		popModalHistory('modal-next');
+		// If isPoppingFromBrowser remained stuck true, go(-1) would never be queued
+		return Promise.resolve().then(() => {
+			expect(goSpy).toHaveBeenCalledWith(-1);
+		});
+	});
 });

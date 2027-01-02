@@ -1966,6 +1966,13 @@
 		// -------------------------------------------------------------
 		function updateSpectrogramBuffer() {
 			if (!heroCanvas) return;
+			const isProducingSound = activeMode !== 'none' || isSweeping || (currentSourceMode !== 'sim' && !!micStream);
+			const shouldRecordWaterfall = isProducingSound || spectrumDecayFactor > 0;
+			if (!shouldRecordWaterfall) {
+				lastSpecTime = 0;
+				return;
+			}
+
 			const w = heroCanvas.width;
 			const h = heroCanvas.height;
 			const isDark = isDarkTheme;
@@ -1974,6 +1981,7 @@
 			const waterfallH = Math.max(1, bottomY);
 
 			if (!specHistoryCanvas || specHistoryCanvas.width !== w || specHistoryCanvas.height !== waterfallH) {
+				const prevCanvas = specHistoryCanvas;
 				specHistoryCanvas = document.createElement('canvas');
 				specHistoryCanvas.width = w;
 				specHistoryCanvas.height = waterfallH;
@@ -1981,16 +1989,19 @@
 				if (specHistoryCtx) {
 					specHistoryCtx.fillStyle = isDark ? '#090a0d' : '#d9dee5';
 					specHistoryCtx.fillRect(0, 0, w, waterfallH);
+					if (prevCanvas && prevCanvas.width > 0 && prevCanvas.height > 0) {
+						specHistoryCtx.drawImage(
+							prevCanvas,
+							0, 0, prevCanvas.width, prevCanvas.height,
+							0, 0, w, waterfallH
+						);
+					}
 				}
 				specRowImgData = null;
 				specRowData32 = null;
 			}
 
 			if (!specHistoryCtx || !specHistoryCanvas) return;
-
-			const isProducingSound = activeMode !== 'none' || isSweeping || (currentSourceMode !== 'sim' && !!micStream);
-			const shouldRecordWaterfall = isProducingSound || spectrumDecayFactor > 0;
-			if (!shouldRecordWaterfall) return;
 
 			const now = performance.now();
 			const rawDt = lastSpecTime > 0 ? Math.min(100, now - lastSpecTime) : 16.667;
@@ -2083,7 +2094,11 @@
 
 			// Blit waterfall history (unavailable before audio engine initializes)
 			if (specHistoryCanvas) {
-				heroCtx.drawImage(specHistoryCanvas, 0, 0);
+				heroCtx.drawImage(
+					specHistoryCanvas,
+					0, 0, specHistoryCanvas.width, specHistoryCanvas.height,
+					0, 0, w, Math.max(1, bottomY)
+				);
 			}
 
 			const minFreq = 20;
@@ -2343,7 +2358,7 @@
 			lastFrameTime = now;
 
 			// Handle sound production and frame-rate-independent decay when stopped
-			const isProducingSound = activeMode !== 'none' || (currentSourceMode !== 'sim' && !!micStream);
+			const isProducingSound = activeMode !== 'none' || isSweeping || (currentSourceMode !== 'sim' && !!micStream);
 			if (isProducingSound) {
 				spectrumDecayFactor = 1.0;
 			} else if (spectrumDecayFactor > 0) {
@@ -2368,9 +2383,11 @@
 				frameTimeR = timeBufR;
 			}
 
-			// Only update spectrogram waterfall buffer when spectrogram mode is active
-			if (activeHeroMode === 'spectrogram' && audioCtx) {
+			// Continuously accumulate spectrogram waterfall history while audio is active (even on Spectrum or Waveform)
+			if (audioCtx && (isProducingSound || spectrumDecayFactor > 0)) {
 				updateSpectrogramBuffer();
+			} else {
+				lastSpecTime = 0;
 			}
 
 			if (activeHeroMode === 'waveform') {

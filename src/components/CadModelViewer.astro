@@ -1810,6 +1810,8 @@ const defaultTimeText = `${defaultEstHours > 0 ? `${defaultEstHours}h ` : ''}${d
 		gap: 0.35em;
 		max-width: calc(100% - 28px);
 		z-index: 10;
+		isolation: isolate;
+		transform: translateZ(0);
 	}
 	.cad-viewport-overlay .cad-mini-btn {
 		background: rgba(255, 255, 255, 0.85);

@@ -511,20 +511,23 @@ const { activeNav = true, showTerminal = true } = Astro.props;
 		}
 		.mobile-menu-btn {
 			display: inline-flex;
-			width: 34px;
-			height: 34px;
+			width: 36px;
+			height: 36px;
 		}
 		.terminal-toggle-btn,
 		:global(#theme-toggle.theme-toggle) {
-			width: 34px;
-			height: 34px;
+			width: 36px;
+			height: 36px;
 		}
 		.social-links {
 			display: flex;
 			align-items: center;
-			gap: 0.35rem;
+			gap: 0.15rem;
 		}
 		.social-links a {
+			min-width: 32px;
+			min-height: 36px;
+			justify-content: center;
 			padding: 0.3rem;
 		}
 		.social-links svg {

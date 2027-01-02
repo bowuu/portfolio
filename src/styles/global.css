@@ -1077,7 +1077,7 @@ html[data-theme="dark"] .webgpu-tile-val {
 
 @media print {
   @page {
-    margin: 1.5cm;
+    margin: 1.1cm 1.25cm;
     size: letter portrait;
   }
 
@@ -1091,11 +1091,19 @@ html[data-theme="dark"] .webgpu-tile-val {
   html, body {
     background: #ffffff !important;
     color: #111827 !important;
-    font-size: 11pt !important;
-    line-height: 1.4 !important;
+    font-size: 9.8pt !important;
+    line-height: 1.38 !important;
+    min-height: 0 !important;
   }
 
-  /* Hide interactive, client-only, and navigation UI */
+  code {
+    padding: 0.05em 0.25em !important;
+    border: 1px solid #e5e7eb !important;
+    border-radius: 3px !important;
+    font-size: 0.9em !important;
+  }
+
+  /* Hide interactive, client-only, modal, and navigation UI */
   header,
   #debug,
   #lab,
@@ -1114,6 +1122,10 @@ html[data-theme="dark"] .webgpu-tile-val {
   .theme-toggle,
   .model-select-wrapper,
   .cad-drag-hint,
+  .terminal-modal,
+  .map-applet-modal,
+  #lab-extras-modal,
+  .skip-link,
   .no-print {
     display: none !important;
   }
@@ -1145,23 +1157,32 @@ html[data-theme="dark"] .webgpu-tile-val {
   }
   #skills .card-header-summary,
   #projects .card-header-summary {
-    border-bottom: 1px solid #e5e7eb !important;
-    padding: 0 0 0.5rem 0 !important;
-    margin-bottom: 0.75rem !important;
+    display: flex !important;
+    border-bottom: 1px solid #d1d5db !important;
+    padding: 0 0 0.35rem 0 !important;
+    margin: 0 0 0.65rem 0 !important;
+    border-radius: 0 !important;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+  .card-summary-left {
+    cursor: default !important;
+    gap: 0 !important;
   }
 
   main {
     max-width: 100% !important;
     padding: 0 !important;
     margin: 0 !important;
+    flex: none !important;
   }
 
   /* Hero Section Print Styling */
   .hero {
-    padding: 0 0 1.25rem 0 !important;
+    padding: 0 0 0.85rem 0 !important;
     text-align: left !important;
-    border-bottom: 2px solid #e5e7eb !important;
-    margin-bottom: 1.25rem !important;
+    border-bottom: 1.5px solid #d1d5db !important;
+    margin: 0 0 0.85rem 0 !important;
   }
 
   .avatar-wrap {
@@ -1169,44 +1190,71 @@ html[data-theme="dark"] .webgpu-tile-val {
   }
 
   .name {
-    font-size: 24pt !important;
+    font-size: 21pt !important;
     font-weight: 800 !important;
     color: #000000 !important;
+    line-height: 1.1 !important;
     margin: 0 0 0.1em 0 !important;
   }
 
   .role-title {
-    font-size: 14pt !important;
+    font-size: 12pt !important;
     font-weight: 700 !important;
-    color: #c2410c !important;
-    margin: 0 0 0.25em 0 !important;
+    color: #b83b07 !important;
+    margin: 0 0 0.2em 0 !important;
+  }
+  .role-title::after {
+    content: "  ·  brob.uk";
+    font-size: 9.5pt !important;
+    font-weight: 500 !important;
+    color: #4b5563 !important;
   }
 
   .tagline {
-    font-size: 11pt !important;
-    color: #4b5563 !important;
-    margin: 0 0 0.75em 0 !important;
+    font-size: 9.8pt !important;
+    color: #374151 !important;
+    margin: 0 0 0.55rem 0 !important;
   }
 
   .contact-links {
     justify-content: flex-start !important;
-    gap: 0.6em !important;
+    gap: 0.45rem !important;
   }
 
   .pill {
     border: 1px solid #d1d5db !important;
     background: #f9fafb !important;
-    color: #1f2937 !important;
-    padding: 0.25em 0.65em !important;
-    font-size: 9pt !important;
+    color: #111827 !important;
+    padding: 0.2em 0.55em !important;
+    font-size: 8.2pt !important;
+    border-radius: 999px !important;
+  }
+  .pill svg {
+    width: 13px !important;
+    height: 13px !important;
+  }
+  .pill[href="https://www.linkedin.com/in/bowu/"]::after {
+    content: "· linkedin.com/in/bowu";
+    color: #4b5563 !important;
+    font-weight: 500 !important;
+  }
+  .pill[href="https://github.com/bowuu"]::after {
+    content: "· github.com/bowuu";
+    color: #4b5563 !important;
+    font-weight: 500 !important;
+  }
+  .pill[href="https://makerworld.com/en/@brob"]::after {
+    content: "· makerworld.com/en/@brob";
+    color: #4b5563 !important;
+    font-weight: 500 !important;
   }
 
   /* Cards & Sections */
   .card {
-    border: 1px solid #e5e7eb !important;
+    border: 1px solid #d1d5db !important;
     background: #ffffff !important;
-    padding: 1.25rem !important;
-    margin-bottom: 1.25rem !important;
+    padding: 0.85rem 1rem !important;
+    margin: 0 0 0.85rem 0 !important;
     border-radius: 6px !important;
   }
   #skills.card {
@@ -1215,82 +1263,173 @@ html[data-theme="dark"] .webgpu-tile-val {
   }
 
   .card-title {
-    font-size: 13.5pt !important;
-    border-bottom: 1px solid #e5e7eb !important;
-    padding-bottom: 0.35em !important;
-    margin-bottom: 0.75em !important;
+    font-size: 12pt !important;
+    border-bottom: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
     color: #000000 !important;
+    gap: 0.4em !important;
+  }
+  .card-icon {
+    width: 17px !important;
+    height: 17px !important;
+  }
+
+  /* Projects */
+  .projects-list {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0.65rem !important;
   }
 
   .project-box {
-    border: 1px solid #e5e7eb !important;
-    background: #fafafa !important;
-    padding: 1rem !important;
-    margin-bottom: 1rem !important;
+    border: 1px solid #d1d5db !important;
+    background: #ffffff !important;
+    padding: 0.75rem 0.9rem !important;
+    margin: 0 !important;
     break-inside: avoid;
     page-break-inside: avoid;
     border-radius: 6px !important;
   }
 
-  .project-name {
-    font-size: 12pt !important;
-    font-weight: 700 !important;
+  .project-head {
+    margin-bottom: 0.4rem !important;
+    gap: 0.4rem !important;
+  }
+
+  .project-links {
+    gap: 0.4rem !important;
+  }
+
+  .shield-badge {
+    height: auto !important;
+    border: 1px solid #9ca3af !important;
+    border-radius: 4px !important;
+    background: #ffffff !important;
+    padding: 0.18em 0.48em !important;
+    font-size: 7.4pt !important;
+    font-weight: 600 !important;
     color: #111827 !important;
+    overflow: visible !important;
+  }
+  .shield-label {
+    padding: 0 !important;
+    gap: 0.28em !important;
+    color: #111827 !important;
+  }
+  .shield-badge svg {
+    width: 11px !important;
+    height: 11px !important;
+  }
+  .shield-gh[href="https://github.com/bowuu/wrist-tunes"] .shield-label::after {
+    content: "· bowuu/wrist-tunes";
+    font-weight: 500 !important;
+    color: #4b5563 !important;
+  }
+  .shield-gh[href="https://github.com/bowuu/playkeys"] .shield-label::after {
+    content: "· bowuu/playkeys";
+    font-weight: 500 !important;
+    color: #4b5563 !important;
+  }
+
+  .project-name {
+    font-size: 11pt !important;
+    font-weight: 700 !important;
+    color: #000000 !important;
+  }
+  .project-icon {
+    width: 19px !important;
+    height: 19px !important;
   }
 
   .proj-badge {
-    border: 1px solid #d1d5db !important;
-    background: #ffffff !important;
-    color: #374151 !important;
-    font-size: 8pt !important;
+    border: 1px solid #374151 !important;
+    background: #f3f4f6 !important;
+    color: #111827 !important;
+    font-size: 7pt !important;
+    font-weight: 700 !important;
+    padding: 0.14em 0.48em !important;
+    border-radius: 4px !important;
   }
 
   .tag {
-    border: 1px solid #e5e7eb !important;
+    border: 1px solid #d1d5db !important;
     background: #ffffff !important;
     color: #4b5563 !important;
-    font-size: 8pt !important;
+    font-size: 7.2pt !important;
+    font-weight: 600 !important;
+    padding: 0.12em 0.45em !important;
+    border-radius: 4px !important;
+  }
+
+  .project-text {
+    font-size: 8.8pt !important;
+    line-height: 1.4 !important;
+    margin: 0 0 0.45rem 0 !important;
+    color: #1f2937 !important;
   }
 
   .project-meta-strip {
-    border-left: 3px solid #d1d5db !important;
-    background: #ffffff !important;
-    font-size: 9pt !important;
+    margin-top: 0 !important;
+    padding: 0.4rem 0.65rem !important;
+    border: 1px solid #e5e7eb !important;
+    border-left: 3px solid #6b7280 !important;
+    background: #f9fafb !important;
+    border-radius: 4px !important;
+    font-size: 8.2pt !important;
+    line-height: 1.38 !important;
+    color: #1f2937 !important;
+  }
+
+  .project-tags {
+    margin-top: 0.5rem !important;
+    gap: 0.32rem !important;
   }
 
   /* Skills Grid */
   .skills-grid {
     display: grid !important;
     grid-template-columns: repeat(3, 1fr) !important;
-    gap: 0.75rem !important;
+    gap: 0.6rem !important;
   }
 
   .skill-category {
     border: 1px solid #e5e7eb !important;
-    background: #fafafa !important;
-    padding: 0.75rem !important;
+    background: #f9fafb !important;
+    padding: 0.55rem 0.7rem !important;
+    border-radius: 5px !important;
+    gap: 0.2em !important;
     break-inside: avoid;
     page-break-inside: avoid;
   }
 
   .skill-label {
-    font-size: 9.5pt !important;
+    font-size: 7.8pt !important;
     font-weight: 700 !important;
     color: #111827 !important;
+    letter-spacing: 0.03em !important;
   }
 
   .skill-items {
-    font-size: 8.5pt !important;
+    font-size: 8.3pt !important;
     line-height: 1.35 !important;
     color: #374151 !important;
   }
 
   /* Footer */
   footer {
-    border-top: 1px solid #e5e7eb !important;
-    padding: 1rem 0 !important;
-    font-size: 8.5pt !important;
-    color: #6b7280 !important;
+    border-top: 1px solid #d1d5db !important;
+    padding: 0.6rem 0 0 0 !important;
+    margin-top: 0.4rem !important;
+    font-size: 7.8pt !important;
+    color: #4b5563 !important;
+  }
+  .footer-meta {
+    gap: 0.2em 0.5em !important;
+  }
+  .copyright {
+    margin-top: 0.25em !important;
+    font-size: 7.5pt !important;
   }
 
   .print-only {
